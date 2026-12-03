@@ -54,6 +54,73 @@ body:has([data-page="attractions-landing"]) {
   }
 }
 
+/* The homepage keeps a browse row available on desktop during discovery. */
+@media (width >= 64rem) {
+  html:has([data-page="homepage"]) {
+    scroll-padding-top: 7.75rem;
+  }
+
+  body:has([data-page="homepage"]) {
+    [data-slot="marketplace-header"] {
+      position: sticky;
+      top: 0;
+      z-index: var(--layer-sticky);
+    }
+
+    [data-slot="marketplace-category-row"] {
+      flex-wrap: nowrap;
+      gap: 0.125rem;
+      min-height: 3rem;
+      padding-block: 0.25rem;
+
+      > :is(button, a) {
+        padding-inline: 0.625rem;
+      }
+    }
+
+    [data-slot="home-supplier-link"] {
+      display: inline-flex;
+    }
+  }
+}
+
+@media (width >= 80rem) {
+  body:has([data-page="homepage"]) [data-slot="home-destinations-link"] {
+    display: inline-flex;
+  }
+}
+
+@media (64rem <= width < 80rem) {
+  body:has([data-page="homepage"]) [data-slot="marketplace-category-row"] > :is(button, a) {
+    gap: 0.375rem;
+    padding-inline: 0.375rem;
+    font-size: 0.8125rem;
+  }
+}
+
+@media (width < 40rem) {
+  body:has([data-page="homepage"]) [data-slot="marketplace-logo"] {
+    gap: 0.375rem;
+
+    span {
+      display: inline;
+      font-size: 1.125rem;
+    }
+  }
+}
+
+body:has([data-page="homepage"]) [data-slot="marketplace-footer"] {
+  background: var(--background);
+}
+
+.home-category-tile:nth-child(3n + 2) {
+  --category-icon: var(--brand-blue);
+}
+
+.home-category-tile:nth-child(3n) {
+  --category-icon: var(--foreground);
+}
+
 @utility focus-ring {
   &:focus-visible {
     outline: 2px solid var(--ring);

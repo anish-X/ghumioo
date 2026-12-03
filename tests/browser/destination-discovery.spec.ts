@@ -50,7 +50,7 @@ test("suggests typed destinations and shows them in submitted marketplace search
   await page.goto("/");
   const search = page.getByRole("combobox", { name: "Search Ghumioo" });
   await search.fill("Bhaktapur");
-  await expect(page.getByRole("option", { name: "Bhaktapur" })).toHaveAccessibleDescription("Destination");
+  await expect(page.getByRole("option", { name: "Bhaktapur Destination", exact: true })).toBeVisible();
   await search.press("ArrowDown");
   await search.press("Enter");
   await expect(page).toHaveURL(/\/destinations\/bhaktapur$/);
@@ -106,6 +106,8 @@ test.describe("touch discovery", () => {
     const viewport = carousel.locator("ul");
     const box = await viewport.boundingBox();
     if (!box) throw new Error("Missing destination carousel track");
+    const first = carousel.getByRole("link", { name: /Pokhara/ });
+    const initialX = (await first.boundingBox())?.x ?? 0;
     const y = Math.round(box.y + box.height / 2);
     const cdp = await page.context().newCDPSession(page);
     const x = Math.round(box.x + 320);
@@ -114,7 +116,7 @@ test.describe("touch discovery", () => {
       await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x - offset, y }] });
     }
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    await expect(carousel.getByRole("button", { name: "Previous in Popular destinations" })).toBeEnabled();
+    await expect.poll(async () => (await first.boundingBox())?.x).toBeLessThan(initialX - 100);
     await expect(page).toHaveURL(/\/$/);
     await bhaktapurCard(page).tap();
     await expect(page).toHaveURL(/\/destinations\/bhaktapur$/);

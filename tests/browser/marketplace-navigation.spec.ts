@@ -5,7 +5,12 @@ test("opens all desktop categories with the keyboard and preserves canonical lin
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await page.keyboard.press("Tab");
-  await expect(page.getByRole("link", { name: "Skip to main content" })).toBeFocused();
+  const skip = page.getByRole("link", { name: "Skip to main content" });
+  await expect(skip).toBeFocused();
+  expect(await skip.evaluate((link) => {
+    const { x, y, width, height } = link.getBoundingClientRect();
+    return document.elementFromPoint(x + width / 2, y + height / 2) === link;
+  })).toBe(true);
   await page.keyboard.press("Enter");
   await expect(page.getByRole("main")).toBeFocused();
 
@@ -35,7 +40,7 @@ test("selects a keyboard suggestion or submits a free-text query", async ({ page
   await page.goto("/");
   const search = page.getByRole("combobox", { name: "Search Ghumioo" });
   await search.fill("airport transfer");
-  const option = page.getByRole("option", { name: "Transport", exact: true });
+  const option = page.getByRole("option", { name: "Transport Category", exact: true });
   await expect(option).toBeVisible();
   await search.press("ArrowDown");
   await expect(option).toHaveAttribute("aria-selected", "true");
@@ -43,13 +48,13 @@ test("selects a keyboard suggestion or submits a free-text query", async ({ page
   await expect(page).toHaveURL(/\/categories\/transport$/);
 
   await search.fill("unlisted term");
-  await expect(page.getByText("No matching destinations or categories. Submit to open search.")).toBeVisible();
+  await expect(page.getByText("No matching destinations, listings or categories.")).toBeVisible();
   await search.press("Escape");
   await expect(search).toHaveAttribute("aria-expanded", "false");
   await expect(search).toHaveValue("unlisted term");
   await search.press("Enter");
   await expect(page).toHaveURL(/\/search\?q=unlisted\+term$/);
-  await expect(page.getByRole("heading", { name: "No matching destinations or categories" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "No matches found" })).toBeVisible();
 });
 
 test("shows available preferences and future customer entry points", async ({ page }) => {
@@ -75,8 +80,49 @@ test("shows available preferences and future customer entry points", async ({ pa
   await account.click();
   await page.getByRole("menu", { name: "Account", exact: true }).getByRole("menuitem", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign in");
-  await page.getByRole("contentinfo").getByRole("link", { name: "Partner with us" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Partner with us");
+  await page.getByRole("contentinfo").getByRole("link", { name: "Become a Supplier" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Become a Supplier");
+  await header.getByRole("link", { name: "Help", exact: true }).click();
+  await expect(page).toHaveURL("/help");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Help");
+});
+
+test("opens grouped categories on hover and keeps direct keyboard access", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const trigger = page.getByRole("button", { name: "Things to do", exact: true });
+  const menu = page.getByRole("dialog", { name: "Things to do", exact: true });
+  await trigger.hover();
+  await expect(menu).toBeVisible();
+  const adventure = menu.getByRole("link", { name: "Adventure", exact: true });
+  await adventure.hover();
+  await expect(adventure).toBeInViewport();
+  await page.getByRole("heading", { level: 1 }).hover();
+  await expect(menu).toBeHidden();
+  await trigger.focus();
+  await trigger.press("Enter");
+  await expect(menu.getByRole("link").first()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+});
+
+test("ranks a matching place first and exposes canonical and preview links from search", async ({ page }) => {
+  await page.goto("/");
+  const search = page.getByRole("combobox", { name: "Search Ghumioo" });
+  await search.fill("Bhaktapur");
+  await expect(page.getByRole("option").first()).toHaveAccessibleName("Bhaktapur Destination");
+  const tour = page.getByRole("option", { name: "Bhaktapur old-town walk Experience", exact: true });
+  await expect(tour).toHaveAttribute("href", "/listings/demo-tour-001/bhaktapur-old-town-walk");
+  await tour.click();
+  await expect(page).toHaveURL("/listings/demo-tour-001/bhaktapur-old-town-walk");
+
+  await search.fill("Pokhara family stay");
+  await expect(page.getByRole("option", { name: "Pokhara family stay Stay preview", exact: true })).toBeVisible();
+  await search.press("Enter");
+  const result = page.getByRole("link", { name: "Pokhara family stay Stay preview" });
+  await result.click();
+  await expect(page).toHaveURL(/\/categories\/hotels-stays\/search\?destination=pokhara&example=pokhara-family#stay-example$/);
+  await expect(page.getByRole("heading", { level: 2, name: "Pokhara family stay", exact: true })).toBeVisible();
 });
 
 test.describe("phone navigation", () => {
@@ -88,16 +134,16 @@ test.describe("phone navigation", () => {
     const mobileMenu = page.getByRole("button", { name: "Open marketplace navigation" });
     await mobileMenu.tap();
     const sheet = page.getByRole("dialog", { name: "Marketplace navigation" });
-    await expect(sheet.getByRole("link")).toHaveCount(categories.length + 6);
+    await expect(sheet.getByRole("link")).toHaveCount(categories.length + 8);
     await sheet.getByRole("button", { name: "Language: English" }).tap();
     await expect(page.getByRole("menu", { name: "Language" })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("menu", { name: "Language" })).toBeHidden();
-    await sheet.getByRole("link", { name: "Request a custom trip" }).tap();
+    await sheet.getByRole("link", { name: "Travel Bidding" }).tap();
     await expect(sheet).toBeHidden();
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Request a custom trip");
-    await page.getByRole("banner").getByRole("link", { name: "My bookings" }).tap();
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("My bookings");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Travel Bidding");
+    await page.getByRole("banner").getByRole("link", { name: "My Trips" }).tap();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("My Trips");
 
     await page.setViewportSize({ width: 320, height: 650 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);

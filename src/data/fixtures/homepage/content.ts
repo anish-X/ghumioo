@@ -32,13 +32,6 @@ export const featuredDestinations = [
   { id: "annapurna", media: homepageMedia.poonHill },
 ] satisfies readonly { id: DestinationId; media: (typeof homepageMedia)[keyof typeof homepageMedia] }[];
 
-export const recommendedExperiences = [
-  { id: "pokhara", sourceKey: "phewa-walk", title: "Phewa lakeside walk", location: "Pokhara", duration: "2 hours", experienceType: "Guided walk", category: "tours-experiences", media: homepageMedia.phewa, price: { amountMinor: 180000, from: true } },
-  { id: "kathmandu", sourceKey: "boudhanath-walk", title: "Boudhanath heritage walk", location: "Kathmandu", duration: "Half day", experienceType: "Culture & heritage", category: "tours-experiences", media: homepageMedia.kathmandu, price: { amountMinor: 220000, from: true } },
-  { id: "chitwan", sourceKey: "chitwan-jeep", title: "Chitwan wildlife outing", location: "Chitwan", duration: "Half day", experienceType: "Wildlife", category: "wildlife", media: homepageMedia.chitwan, price: { amountMinor: 420000, from: true } },
-  { id: "bhaktapur", sourceKey: "bhaktapur-walk", title: "Bhaktapur old-town walk", location: "Bhaktapur", duration: "3 hours", experienceType: "Culture & heritage", category: "tours-experiences", media: homepageMedia.bhaktapur, price: { amountMinor: 210000, from: true } },
-] as const;
-
 export const popularStays = [
   { id: "pokhara", title: "Pokhara lakeside stay", location: "Pokhara", roomType: "Double room", occupancy: "2 guests", media: homepageMedia.phewa, price: { amountMinor: 540000, from: true } },
   { id: "bandipur", title: "Bandipur heritage stay", location: "Bandipur", roomType: "Double room", occupancy: "2 guests", media: homepageMedia.bandipur, price: { amountMinor: 460000, from: true } },

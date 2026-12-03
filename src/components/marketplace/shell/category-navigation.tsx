@@ -1,14 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactElement } from "react";
+import { useEffect, useRef, type PointerEvent, type ReactElement } from "react";
 import { usePathname } from "next/navigation";
 import { ChevronDown, LayoutGrid, Menu } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { categoryGroups, type CategoryGroup } from "@/config/categories";
-import { marketplaceLinks } from "@/config/marketplace-navigation";
+import { marketplaceDestinationsHref, marketplaceHelp, marketplaceLinks } from "@/config/marketplace-navigation";
 import { Container } from "@/components/layout/layout";
 import { cn } from "@/lib/utils";
 import { PreferenceMenu } from "./header-menus";
@@ -46,18 +46,68 @@ function CategoryLinks({ groups = categoryGroups, onNavigate, className }: Categ
 export function CategoryMenu({ group, trigger }: { group?: CategoryGroup; trigger?: ReactElement }) {
   const [open, setOpen] = useResponsiveMenu();
   const label = group?.label ?? "All categories";
+  const content = useRef<HTMLDivElement>(null);
+  const hoverOpened = useRef(false);
+  const hoverTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  useEffect(() => () => clearTimeout(hoverTimer.current), []);
+
+  function onOpenChange(next: boolean) {
+    clearTimeout(hoverTimer.current);
+    if (next) hoverOpened.current = false;
+    setOpen(next);
+  }
+
+  function onPointerEnter(event: PointerEvent) {
+    if (!group || event.pointerType !== "mouse") return;
+    clearTimeout(hoverTimer.current);
+    if (open) return;
+    hoverTimer.current = setTimeout(() => {
+      hoverOpened.current = true;
+      setOpen(true);
+    }, 140);
+  }
+
+  function onPointerLeave(event: PointerEvent) {
+    if (!group || event.pointerType !== "mouse") return;
+    clearTimeout(hoverTimer.current);
+    if (!hoverOpened.current) return;
+    hoverTimer.current = setTimeout(() => {
+      if (!content.current?.contains(document.activeElement)) {
+        setOpen(false);
+      }
+    }, 180);
+  }
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
-        {trigger ?? <Button type="button" variant={group ? "ghost" : "secondary"} size="sm" className="gap-2 whitespace-nowrap">
+        {trigger ?? <Button type="button" variant={group ? "ghost" : "secondary"} size="sm" className="gap-2 whitespace-nowrap"
+          onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}
+          onClick={(event) => {
+            if (!open || !hoverOpened.current) return;
+            event.preventDefault();
+            hoverOpened.current = false;
+            clearTimeout(hoverTimer.current);
+            content.current?.querySelector("a")?.focus();
+          }}>
           {!group && <LayoutGrid aria-hidden />}{label}<ChevronDown aria-hidden />
         </Button>}
       </PopoverTrigger>
-      <PopoverContent aria-label={label} align="start" sideOffset={8} collisionPadding={16}
+      <PopoverContent ref={content} aria-label={label} align="start" sideOffset={8} collisionPadding={16}
+        onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          if (!hoverOpened.current) content.current?.querySelector("a")?.focus();
+        }}
+        onCloseAutoFocus={(event) => {
+          if (!hoverOpened.current) return;
+          event.preventDefault();
+          hoverOpened.current = false;
+        }}
         className={cn("max-h-[min(75dvh,var(--radix-popover-content-available-height))] overflow-auto overscroll-contain", group ? "w-64 p-2" : "w-220 max-w-[calc(100vw-2rem)] p-3 sm:p-4")}>
         <CategoryLinks groups={group ? [group] : categoryGroups}
-          onNavigate={() => setOpen(false)} className={group ? "grid" : "grid grid-cols-2 lg:grid-cols-4"} />
+          onNavigate={() => onOpenChange(false)} className={group ? "grid" : "grid grid-cols-2 lg:grid-cols-4"} />
       </PopoverContent>
     </Popover>
   );
@@ -70,6 +120,9 @@ export function CategoryNavigation() {
     <nav aria-label="Marketplace categories" className="hidden border-t lg:block">
       <Container data-slot="marketplace-category-row" className="flex min-h-14 flex-wrap items-center gap-x-1 gap-y-2 py-2 max-xl:[&>*]:px-3 xl:gap-x-2">
         <CategoryMenu />
+        <Button asChild size="sm" variant="ghost" data-slot="home-destinations-link" className="hidden">
+          <Link href={marketplaceDestinationsHref}>Destinations</Link>
+        </Button>
         {categoryGroups.map((group) => {
           const only = group.categories.length === 1 ? group.categories[0] : undefined;
           return only ? (
@@ -78,8 +131,11 @@ export function CategoryNavigation() {
             </Button>
           ) : <CategoryMenu key={group.id} group={group} />;
         })}
-        <Button asChild size="sm" variant="outline" className="ml-auto">
+        <Button asChild size="sm" variant="ghost" className="ml-auto text-muted-foreground">
           <Link href={marketplaceLinks.quotations.href}>{marketplaceLinks.quotations.label}</Link>
+        </Button>
+        <Button asChild size="sm" variant="ghost" data-slot="home-supplier-link" className="hidden text-muted-foreground">
+          <Link href={marketplaceLinks.partners.href}>{marketplaceLinks.partners.label}</Link>
         </Button>
       </Container>
     </nav>
@@ -89,6 +145,7 @@ export function CategoryNavigation() {
 const mobileEntries = [
   marketplaceLinks.signIn, marketplaceLinks.register, marketplaceLinks.wishlist, marketplaceLinks.bookings,
   marketplaceLinks.quotations, marketplaceLinks.partners,
+  marketplaceHelp, { href: marketplaceDestinationsHref, label: "Destinations" },
 ];
 
 export function MobileNavigation() {
@@ -99,7 +156,7 @@ export function MobileNavigation() {
     <div className="lg:hidden">
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetTrigger asChild>
-          <Button type="button" variant="ghost" size="icon-sm" aria-label="Open marketplace navigation">
+          <Button type="button" variant="ghost" size="icon-sm" className="size-touch" aria-label="Open marketplace navigation">
             <Menu aria-hidden />
           </Button>
         </SheetTrigger>

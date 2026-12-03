@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Container } from "@/components/layout/layout";
 import { categoryGroups } from "@/config/categories";
-import { marketplaceLinks } from "@/config/marketplace-navigation";
+import { marketplaceHelp, marketplaceLinks } from "@/config/marketplace-navigation";
 import { MarketplaceLogo } from "./marketplace-logo";
 
 interface FooterLink {
@@ -16,13 +16,13 @@ const featuredCategories = categoryGroups.flatMap(({ categories }) => {
 
 const footerGroups: { label: string; links: readonly FooterLink[] }[] = [
   { label: "Explore", links: featuredCategories },
-  { label: "Traveller tools", links: [marketplaceLinks.quotations, marketplaceLinks.wishlist, marketplaceLinks.bookings] },
+  { label: "Traveller tools", links: [marketplaceLinks.quotations, marketplaceLinks.wishlist, marketplaceLinks.bookings, marketplaceHelp] },
   { label: "Ghumioo", links: [marketplaceLinks.partners, marketplaceLinks.signIn, marketplaceLinks.register] },
 ];
 
 export function MarketplaceFooter() {
   return (
-    <footer className="border-t bg-muted">
+    <footer data-slot="marketplace-footer" className="border-t bg-muted">
       <Container className="space-y-5 py-6 sm:space-y-6 sm:py-8">
         <nav aria-label="Footer" className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-4 sm:gap-6">
           <div className="col-span-2 space-y-2 sm:col-span-1">

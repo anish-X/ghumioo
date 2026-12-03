@@ -11,7 +11,7 @@ interface HorizontalCarouselProps {
   title: string;
   description?: string;
   children: ReactNode;
-  size?: "browse" | "compact" | "attraction-discovery";
+  size?: "browse" | "compact" | "attraction-discovery" | "homepage-destinations" | "homepage-products";
   action?: ReactNode;
 }
 
@@ -19,6 +19,8 @@ const trackSizes = {
   browse: "basis-[78%] sm:basis-[calc((100%-2.5rem)/3)] lg:basis-[calc((100%-3.75rem)/4)]",
   compact: "basis-[58%] sm:basis-54",
   "attraction-discovery": "basis-(--attractions-card-touch-width) sm:basis-(--attractions-card-width)",
+  "homepage-destinations": "basis-[42%] sm:basis-[calc((100%-3rem)/4)] lg:basis-[calc((100%-4rem)/5)]",
+  "homepage-products": "basis-[68%] sm:basis-[calc((100%-2rem)/3)] lg:basis-[calc((100%-3rem)/4)]",
 };
 
 export function HorizontalCarousel({
@@ -41,6 +43,8 @@ export function HorizontalCarousel({
     () => Number(api?.canScrollPrev() ?? false) + 2 * Number(api?.canScrollNext() ?? false),
     () => 0,
   );
+  const homepage = size === "homepage-destinations" || size === "homepage-products";
+  const showControls = controls !== 0 || (!homepage && size !== "attraction-discovery");
 
   return (
     <section aria-labelledby={titleId} aria-roledescription="carousel" className="space-y-4">
@@ -49,10 +53,10 @@ export function HorizontalCarousel({
         title={title}
         description={description}
         action={
-          <div className={cn("flex gap-2", action && "flex-wrap items-center")}>
+          <div className={cn("flex items-center gap-2", !homepage && action && "flex-wrap")}>
             {action}
-            {(size !== "attraction-discovery" || controls !== 0) && (
-              <>
+            {showControls && (
+              <div className={cn("flex gap-2", homepage && "hidden sm:flex")}>
                 <Button type="button" variant="outline" size="icon-sm" aria-label={`Previous in ${title}`}
                   aria-controls={trackId} disabled={(controls & 1) === 0} onClick={() => api?.scrollPrev()}>
                   <ChevronLeft aria-hidden />
@@ -61,14 +65,15 @@ export function HorizontalCarousel({
                   aria-controls={trackId} disabled={(controls & 2) === 0} onClick={() => api?.scrollNext()}>
                   <ChevronRight aria-hidden />
                 </Button>
-              </>
+              </div>
             )}
           </div>
         }
       />
       <div ref={ref} className="-mx-1 overflow-hidden">
         <ul id={trackId} className={cn("flex touch-pan-y touch-pinch-zoom p-1",
-          size === "attraction-discovery" ? "gap-3 sm:gap-(--attractions-rail-gap)" : "gap-5")}>
+          size === "attraction-discovery" ? "gap-3 sm:gap-(--attractions-rail-gap)"
+            : homepage ? "gap-3 sm:gap-4" : "gap-5")}>
           {Children.toArray(children).map((child, index) => (
             <li key={isValidElement(child) ? child.key : index} className={cn(
               "min-w-0 shrink-0 grow-0 [&>article]:h-full",

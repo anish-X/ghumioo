@@ -6,7 +6,7 @@ export default function MarketplaceLayout({ children }: { children: ReactNode })
   return (
     <>
       <a href="#marketplace-content"
-        className="sr-only z-(--layer-sticky) rounded-lg bg-background px-4 py-3 text-link focus:not-sr-only focus:fixed focus:top-3 focus:left-3">
+        className="sr-only z-(--layer-popover) rounded-lg bg-background px-4 py-3 text-link focus:not-sr-only focus:fixed focus:top-3 focus:left-3">
         Skip to main content
       </a>
       <MarketplaceHeader />
