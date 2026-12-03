@@ -1,0 +1,108 @@
+"use client";
+
+import { useId, useState, useTransition, type ReactNode } from "react";
+import { format, parseISO } from "date-fns";
+import { CalendarDays, ChevronDown } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { DateSelector, GuestSelector } from "@/components/search/date-and-guest-selectors";
+import { DestinationSelector, type DestinationOption } from "@/components/search/destination-selector";
+import { SearchInput } from "@/components/search/search-fields";
+import { Button } from "@/components/ui/button";
+import { normalizeMarketplaceQuery } from "@/config/marketplace-navigation";
+import { cn } from "@/lib/utils";
+import { dayPeriods, defaultLeisureCriteria, leisureHref, leisureToday, maxLeisureGuests, validLeisureDate, type LeisureCriteria } from "./search";
+
+function SelectField({ label, value, onChange, children }: {
+  label: string; value: string; onChange: (value: string) => void; children: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <div className="grid min-w-0 content-start gap-2">
+      <label className="field-label" htmlFor={id}>{label}</label>
+      <select id={id} className="form-control h-search w-full" value={value} onChange={(event) => onChange(event.target.value)}>
+        {children}
+      </select>
+    </div>
+  );
+}
+
+interface LeisureSearchFormProps {
+  path: string;
+  label: string;
+  keywordLabel: string;
+  placeholder: string;
+  destinations: readonly DestinationOption[];
+  pool: boolean;
+  initial?: LeisureCriteria;
+  className?: string;
+}
+
+export function LeisureSearchForm({
+  path, label, keywordLabel, placeholder, destinations, pool, initial = defaultLeisureCriteria, className,
+}: LeisureSearchFormProps) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [query, setQuery] = useState(initial.q);
+  const [destination, setDestination] = useState(initial.destination);
+  const [date, setDate] = useState(initial.date ? parseISO(initial.date) : undefined);
+  const [period, setPeriod] = useState(initial.period);
+  const [guests, setGuests] = useState({ adults: initial.adults, children: initial.children });
+  const [open, setOpen] = useState(false);
+  const [invalidDate, setInvalidDate] = useState(false);
+  const preferencesId = useId();
+  const preferencesLabel = pool ? "Visit details" : "Session details";
+
+  return (
+    <form role="search" aria-label={label} aria-busy={pending}
+      className={cn("grid w-full max-w-(--container-search) grid-cols-[minmax(0,1fr)_auto] items-end gap-2 rounded-xl border bg-card p-3 text-foreground sm:gap-3 sm:px-4", className)}
+      onSubmit={(event) => {
+        event.preventDefault();
+        const preferredDate = date ? format(date, "yyyy-MM-dd") : "";
+        if (!validLeisureDate(preferredDate)) {
+          setOpen(true);
+          setInvalidDate(true);
+          return;
+        }
+        startTransition(() => router.push(leisureHref(path, {
+          ...initial, q: normalizeMarketplaceQuery(query), destination, date: preferredDate, period, ...guests,
+        })));
+      }}>
+      <SearchInput label={keywordLabel} value={query} onChange={setQuery} placeholder={placeholder} />
+      <Button size="lg" type="submit" className="px-4 sm:min-w-35" disabled={pending}>{pending ? "Searching…" : "Search"}</Button>
+      <div className="col-span-full grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2 sm:gap-3">
+        <DestinationSelector options={destinations} value={destination} onChange={setDestination} placeholder="Anywhere" />
+        <Button type="button" variant="outline" size="lg" aria-expanded={open} aria-controls={preferencesId}
+          aria-label={`${preferencesLabel}: date, time and guests`}
+          className="gap-1 px-2 text-label sm:gap-2 sm:px-4" onClick={() => setOpen(!open)}>
+          <CalendarDays className="hidden sm:block" aria-hidden />
+          {preferencesLabel} <ChevronDown className={cn("max-sm:size-3", open && "rotate-180")} aria-hidden />
+        </Button>
+      </div>
+
+      <div id={preferencesId} hidden={!open} className="col-span-full border-t pt-3">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <DateSelector label={pool ? "Visit date" : "Preferred date"} value={date} earliest={parseISO(leisureToday())}
+            onChange={(next) => { setDate(next); setInvalidDate(false); }} />
+          <SelectField label="Preferred time (Nepal time)" value={period}
+            onChange={(value) => setPeriod(dayPeriods.find(({ id }) => id === value)?.id ?? "")}>
+            <option value="">Any time</option>
+            {dayPeriods.map(({ id, label }) => <option value={id} key={id}>{label}</option>)}
+          </SelectField>
+          {pool ? (
+            <GuestSelector value={guests} maxGuests={maxLeisureGuests}
+              onChange={({ adults, children }) => setGuests({ adults, children })} />
+          ) : (
+            <SelectField label="Guests" value={String(guests.adults)}
+              onChange={(value) => setGuests({ adults: Number(value), children: 0 })}>
+              {Array.from({ length: maxLeisureGuests }, (_, i) => (
+                <option key={i + 1} value={i + 1}>{i + 1} {i === 0 ? "guest" : "guests"}</option>
+              ))}
+            </SelectField>
+          )}
+        </div>
+        <p className="mt-2 text-meta text-muted-foreground">Dates are planning preferences. Times filter the example windows.</p>
+        {invalidDate && <p role="alert" className="mt-2 field-error">Choose today or a future date.</p>}
+      </div>
+    </form>
+  );
+}

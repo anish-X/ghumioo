@@ -1,0 +1,111 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "./tokens.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html {
+    @apply font-sans;
+  }
+
+  body {
+    @apply bg-background text-body text-foreground;
+  }
+
+  :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :root {
+      --motion-feedback: 0ms;
+      --motion-enter: 0ms;
+      --motion-exit: 0ms;
+    }
+  }
+}
+
+@utility page-container {
+  width: min(calc(100% - 2 * var(--page-gutter)), var(--container-page));
+  margin-inline: auto;
+}
+
+body:has([data-page="attractions-landing"]) {
+  [data-slot="marketplace-utility"],
+  [data-slot="marketplace-category-row"] {
+    --container-page: var(--attractions-content-width);
+  }
+
+  [data-slot="marketplace-utility"] {
+    min-height: 3.25rem;
+  }
+
+  @media (width >= 40rem) {
+    [data-slot="marketplace-utility"] {
+      min-height: 3.75rem;
+    }
+  }
+}
+
+@utility focus-ring {
+  &:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+@utility control-transition {
+  transition: background-color var(--motion-feedback) var(--ease-standard),
+    color var(--motion-feedback) var(--ease-standard),
+    border-color var(--motion-feedback) var(--ease-standard);
+}
+
+@utility form-control {
+  @apply control-transition focus-ring min-w-0 rounded-lg border border-input bg-background px-4 text-body text-foreground placeholder:text-muted-foreground hover:border-muted-foreground focus-visible:border-ring aria-invalid:border-destructive disabled:cursor-not-allowed disabled:border-border disabled:bg-disabled disabled:text-disabled-foreground;
+}
+
+@utility field-label {
+  @apply text-label font-medium text-foreground;
+}
+
+@utility field-description {
+  @apply text-label text-muted-foreground;
+}
+
+@utility field-error {
+  @apply text-label text-destructive;
+}
+
+@utility popup-surface {
+  @apply overlay-motion rounded-lg border border-border bg-popover text-popover-foreground shadow-float;
+  z-index: var(--layer-popover);
+}
+
+@utility overlay-motion {
+  @media (prefers-reduced-motion: no-preference) {
+    &[data-state="open"], &[data-state="delayed-open"], &[data-state="instant-open"] {
+      animation: ghumioo-fade-in var(--motion-enter) var(--ease-standard) both;
+    }
+
+    &[data-state="closed"] {
+      animation: ghumioo-fade-out var(--motion-exit) var(--ease-standard) both;
+    }
+  }
+}
+
+@keyframes ghumioo-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes ghumioo-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}

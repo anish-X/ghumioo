@@ -1,0 +1,84 @@
+"use client";
+
+import { Children, isValidElement, useCallback, useId, useSyncExternalStore, type ReactNode } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import useEmblaCarousel from "embla-carousel-react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { SectionHeading } from "./layout";
+
+interface HorizontalCarouselProps {
+  title: string;
+  description?: string;
+  children: ReactNode;
+  size?: "browse" | "compact" | "attraction-discovery";
+  action?: ReactNode;
+}
+
+const trackSizes = {
+  browse: "basis-[78%] sm:basis-[calc((100%-2.5rem)/3)] lg:basis-[calc((100%-3.75rem)/4)]",
+  compact: "basis-[58%] sm:basis-54",
+  "attraction-discovery": "basis-(--attractions-card-touch-width) sm:basis-(--attractions-card-width)",
+};
+
+export function HorizontalCarousel({
+  title, description, children, size = "browse", action,
+}: HorizontalCarouselProps) {
+  const titleId = useId();
+  const trackId = useId();
+  const [ref, api] = useEmblaCarousel({
+    align: "start",
+    slidesToScroll: "auto",
+    breakpoints: { "(prefers-reduced-motion: reduce)": { duration: 0 } },
+  });
+
+  const subscribe = useCallback((notify: () => void) => {
+    api?.on("select", notify).on("reInit", notify);
+    return () => { api?.off("select", notify).off("reInit", notify); };
+  }, [api]);
+  const controls = useSyncExternalStore(
+    subscribe,
+    () => Number(api?.canScrollPrev() ?? false) + 2 * Number(api?.canScrollNext() ?? false),
+    () => 0,
+  );
+
+  return (
+    <section aria-labelledby={titleId} aria-roledescription="carousel" className="space-y-4">
+      <SectionHeading
+        id={titleId}
+        title={title}
+        description={description}
+        action={
+          <div className={cn("flex gap-2", action && "flex-wrap items-center")}>
+            {action}
+            {(size !== "attraction-discovery" || controls !== 0) && (
+              <>
+                <Button type="button" variant="outline" size="icon-sm" aria-label={`Previous in ${title}`}
+                  aria-controls={trackId} disabled={(controls & 1) === 0} onClick={() => api?.scrollPrev()}>
+                  <ChevronLeft aria-hidden />
+                </Button>
+                <Button type="button" variant="outline" size="icon-sm" aria-label={`Next in ${title}`}
+                  aria-controls={trackId} disabled={(controls & 2) === 0} onClick={() => api?.scrollNext()}>
+                  <ChevronRight aria-hidden />
+                </Button>
+              </>
+            )}
+          </div>
+        }
+      />
+      <div ref={ref} className="-mx-1 overflow-hidden">
+        <ul id={trackId} className={cn("flex touch-pan-y touch-pinch-zoom p-1",
+          size === "attraction-discovery" ? "gap-3 sm:gap-(--attractions-rail-gap)" : "gap-5")}>
+          {Children.toArray(children).map((child, index) => (
+            <li key={isValidElement(child) ? child.key : index} className={cn(
+              "min-w-0 shrink-0 grow-0 [&>article]:h-full",
+              trackSizes[size],
+            )}>
+              {child}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}

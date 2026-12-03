@@ -1,0 +1,214 @@
+@theme static {
+  --breakpoint-sm: 40rem;
+  --breakpoint-lg: 64rem;
+  --container-page: 75rem;
+  --container-search: 50rem;
+  --container-filter-rail: 16rem;
+  --container-booking-rail: 20rem;
+
+  --spacing: 0.25rem;
+  --spacing-control: 3rem;
+  --spacing-touch: 2.75rem;
+  --spacing-search: 3.5rem;
+
+  --radius-sm: 0.5rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --radius-2xl: 1.5rem;
+  --radius-pill: 9999px;
+
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-title: 650;
+  --font-weight-bold: 700;
+
+  --shadow-sticky: 0 -2px 12px rgb(11 27 77 / 0.08);
+  --shadow-float: 0 6px 20px rgb(11 27 77 / 0.12);
+  --shadow-modal: 0 16px 48px rgb(11 27 77 / 0.18);
+
+  --aspect-hero: 3 / 1;
+  --aspect-destination: 4 / 5;
+  --aspect-activity: 3 / 2;
+  --aspect-stay: 4 / 3;
+  --aspect-vehicle: 8 / 5;
+  --aspect-gallery: 16 / 9;
+
+  --ease-standard: cubic-bezier(0.2, 0, 0.2, 1);
+}
+
+:root {
+  color-scheme: light;
+
+  --brand-navy: #0b1b4d;
+  --brand-orange: #ff8a34;
+  --brand-yellow: #ffc328;
+  --brand-pink: #ff2461;
+  --brand-cyan: #00c5f4;
+  --brand-blue: #164dc7;
+  --brand-warm: linear-gradient(125deg, var(--brand-yellow), var(--brand-orange), var(--brand-pink));
+  --brand-cool: linear-gradient(125deg, var(--brand-cyan), var(--brand-blue));
+
+  --background: #ffffff;
+  --foreground: var(--brand-navy);
+  --card: var(--background);
+  --card-foreground: var(--foreground);
+  --popover: var(--background);
+  --popover-foreground: var(--foreground);
+  --muted: #f5f7fb;
+  --muted-foreground: #48556f;
+  --primary: #b93812;
+  --primary-foreground: #ffffff;
+  --primary-hover: #972c0e;
+  --primary-pressed: #762709;
+  --secondary: #fff0e5;
+  --secondary-foreground: var(--primary-hover);
+  --secondary-hover: #ffe5d2;
+  --secondary-pressed: #ffdbc1;
+  --accent: #eef3fc;
+  --accent-foreground: var(--foreground);
+  --accent-pressed: #e1eaf9;
+  --destructive: #a62a24;
+  --destructive-surface: #fff0ef;
+  --destructive-hover: #ffe2e0;
+  --destructive-pressed: #ffd4d1;
+  --success: #116348;
+  --success-surface: #edf8f3;
+  --warning: #855000;
+  --warning-surface: #fff5db;
+  --border: #dce2ec;
+  --input: #7b879d;
+  --link: var(--brand-blue);
+  --ring: var(--brand-blue);
+  --disabled: var(--muted);
+  --disabled-foreground: #606d84;
+  --scrim: rgb(11 27 77 / 0.46);
+
+  --page-gutter: 1rem;
+  --section-gap: 2.5rem;
+  --control-dense: var(--spacing-touch);
+  --type-hero: 2.125rem;
+  --leading-hero: 2.5rem;
+  --type-title: 1.75rem;
+  --leading-title: 2.25rem;
+  --type-section: 1.375rem;
+  --leading-section: 1.875rem;
+
+  --layer-sticky: 20;
+  --layer-scrim: 40;
+  --layer-modal: 50;
+  --layer-popover: 60;
+  --layer-tooltip: 70;
+
+  --motion-feedback: 120ms;
+  --motion-enter: 180ms;
+  --motion-exit: 120ms;
+}
+
+/* Attraction Tickets landing roles. These values do not set shared defaults. */
+body:has([data-page="attractions-landing"]) {
+  --attractions-content-width: 72.5rem;
+  --attractions-hero-height: 21.25rem;
+  --attractions-hero-touch-height: 14.75rem;
+  --attractions-display-size: 2.75rem;
+  --attractions-display-leading: 3.625rem;
+  --attractions-search-width: 50rem;
+  --attractions-search-action-width: 8.75rem;
+  --attractions-subtype-width: 9.25rem;
+  --attractions-subtype-height: 7.4375rem;
+  --attractions-subtype-icon: 2.5rem;
+  --attractions-card-width: 13.5rem;
+  --attractions-card-touch-width: 10.1875rem;
+  --attractions-card-height: 17.125rem;
+  --attractions-card-aspect: 8 / 5;
+  --attractions-card-radius: 0.75rem;
+  --attractions-card-title-size: 0.875rem;
+  --attractions-card-title-leading: 1.3125rem;
+  --attractions-rail-gap: 1.25rem;
+}
+
+@media (width >= 40rem) {
+  :root {
+    --page-gutter: 1.5rem;
+    --section-gap: 3rem;
+  }
+}
+
+@media (width >= 64rem) {
+  :root {
+    --page-gutter: 2rem;
+    --section-gap: 4rem;
+    --control-dense: 2.5rem;
+    --type-hero: 3.25rem;
+    --leading-hero: 3.625rem;
+    --type-title: 2.25rem;
+    --leading-title: 2.75rem;
+    --type-section: 1.75rem;
+    --leading-section: 2.25rem;
+  }
+}
+
+@theme inline {
+  --font-sans: var(--font-geist-sans), system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), monospace;
+  --font-heading: var(--font-geist-sans), system-ui, sans-serif;
+
+  --text-hero: var(--type-hero);
+  --text-hero--line-height: var(--leading-hero);
+  --text-title: var(--type-title);
+  --text-title--line-height: var(--leading-title);
+  --text-section: var(--type-section);
+  --text-section--line-height: var(--leading-section);
+  --text-card-title: 1rem;
+  --text-card-title--line-height: 1.375rem;
+  --text-body: 1rem;
+  --text-body--line-height: 1.5rem;
+  --text-label: 0.875rem;
+  --text-label--line-height: 1.25rem;
+  --text-meta: 0.75rem;
+  --text-meta--line-height: 1.125rem;
+
+  --spacing-dense: var(--control-dense);
+  --spacing-section: var(--section-gap);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-pressed: var(--primary-pressed);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary-hover: var(--secondary-hover);
+  --color-secondary-pressed: var(--secondary-pressed);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent-pressed: var(--accent-pressed);
+  --color-destructive: var(--destructive);
+  --color-destructive-surface: var(--destructive-surface);
+  --color-destructive-hover: var(--destructive-hover);
+  --color-destructive-pressed: var(--destructive-pressed);
+  --color-success: var(--success);
+  --color-success-surface: var(--success-surface);
+  --color-warning: var(--warning);
+  --color-warning-surface: var(--warning-surface);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-link: var(--link);
+  --color-ring: var(--ring);
+  --color-disabled: var(--disabled);
+  --color-disabled-foreground: var(--disabled-foreground);
+  --color-scrim: var(--scrim);
+  --color-brand-navy: var(--brand-navy);
+  --color-brand-orange: var(--brand-orange);
+  --color-brand-yellow: var(--brand-yellow);
+  --color-brand-pink: var(--brand-pink);
+  --color-brand-blue: var(--brand-blue);
+  --color-brand-cyan: var(--brand-cyan);
+}
