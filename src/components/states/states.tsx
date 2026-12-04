@@ -3,10 +3,10 @@ import { ImageOff, SearchX, TriangleAlert } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
-export function ImageFallback({ label = "Image unavailable" }: { label?: string }) {
+export function ImageFallback({ label = "Image unavailable", compact }: { label?: string; compact?: boolean }) {
   return (
-    <div className="flex size-full flex-col items-center justify-center gap-2 bg-muted p-3 text-center text-meta text-muted-foreground">
-      <ImageOff className="size-6" aria-hidden />
+    <div className={cn("flex size-full flex-col items-center justify-center bg-muted text-center text-muted-foreground", compact ? "px-1 text-xs leading-tight" : "gap-2 p-3 text-meta")}>
+      <ImageOff className={compact ? "size-4" : "size-6"} aria-hidden />
       <span>{label}</span>
     </div>
   );

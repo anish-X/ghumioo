@@ -6,7 +6,7 @@ import scooterExterior from "./scooter-exterior.webp";
 export const rentalPhotos = {
   carRoad: { src: carRoad, alt: "A jeep on the road from Jomsom to Muktinath" },
   bikeRoad: { src: bikeRoad, alt: "Motorcyclists riding through Mustang, Nepal" },
-  suvInterior: { src: suvInterior, alt: "Illustrative compact SUV dashboard and front cabin" },
+  suvInterior: { src: suvInterior, alt: "Illustrative automatic SUV dashboard and front cabin" },
   scooterExterior: { src: scooterExterior, alt: "Illustrative automatic scooter, seen from the side" },
 };
 

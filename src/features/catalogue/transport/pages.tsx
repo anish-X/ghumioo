@@ -1,8 +1,10 @@
-import Image from "next/image";
+import { DiscoveryHero, DiscoveryProducts, DiscoverySearchPanel, DiscoveryShortcuts } from "@/components/marketplace/discovery-layout";
+import { CatalogueDiscoveryCard } from "../discovery-listing-card";
 import Link from "next/link";
-import { ArrowRight, CarFront, Plane } from "lucide-react";
+import { CarFront, Plane } from "lucide-react";
 import { HorizontalCarousel } from "@/components/layout/horizontal-carousel";
-import { Breadcrumb, Container, Section, SectionHeading } from "@/components/layout/layout";
+import { ResultsPage } from "@/components/search/results-layout";
+import { Container } from "@/components/layout/layout";
 import { DestinationCard, PlaceCard } from "@/components/marketplace/discovery-cards";
 import { EmptyState } from "@/components/states/states";
 import { Button } from "@/components/ui/button";
@@ -33,52 +35,35 @@ export function TransportPhotoCredits({ titles = transportContent.photoCredits }
 export function TransportLanding() {
   const types = transportContent.filters.find(({ id }) => id === "route")?.options ?? [];
   return (
-    <>
-      <section aria-labelledby="transport-title" className="relative isolate bg-foreground text-white" data-slot="transport-hero">
-        <Image src={transportContent.hero.src} alt="" fill sizes="100vw" preload className="object-cover object-[center_56%]" />
-        <div aria-hidden className="absolute inset-0 bg-black/50" />
-        <Container className="relative flex min-h-47 flex-col justify-end gap-1.5 pt-8 pb-14 sm:min-h-63 sm:pb-16">
-          <h1 id="transport-title" className="text-title font-bold tracking-tight sm:text-hero">Transport</h1>
-          <p className="max-w-xl text-balance text-body">Private airport and city-to-city transfers in Nepal</p>
-        </Container>
-      </section>
-      <Container className="relative -mt-8 space-y-8 pb-section sm:space-y-10">
-        <div className="space-y-2">
-          <TransportSearchForm places={transportPlaces} routes={transportRoutes} />
-          <p className="text-meta text-muted-foreground">One-way rides. Example fares and capacities for trip planning.</p>
-        </div>
-        <nav aria-label="Transport types" className="flex flex-wrap gap-2">
-          {types.map(({ id, label }) => {
-            const Icon = id === "airport" ? Plane : CarFront;
-            return <Button key={id} asChild variant="outline" className="h-touch rounded-pill">
-              <Link href={transportHref(transportSearchPath, { filters: [id] })}><Icon aria-hidden />{label}</Link>
-            </Button>;
-          })}
-        </nav>
-        <HorizontalCarousel title="Explore popular routes" size="compact">
+    <div data-discovery="transport">
+      <DiscoveryHero title="Transport" description="Private airport and city-to-city transfers in Nepal."
+        media={transportContent.hero} crop="object-[center_28%]" />
+      <DiscoverySearchPanel>
+        <TransportSearchForm places={transportPlaces} routes={transportRoutes} />
+      </DiscoverySearchPanel>
+      <Container className="space-y-section pt-5 pb-section sm:pt-7">
+        <DiscoveryShortcuts title="Transport types" items={types.map(({ id, label }) => {
+          const Icon = id === "airport" ? Plane : CarFront;
+          return { label, icon: <Icon />, href: transportHref(transportSearchPath, { filters: [id] }) };
+        })} />
+        <HorizontalCarousel title="Explore popular routes" size="discovery-places">
           {transportContent.discovery.map(({ label, description, origin, destination, media }) => (
-            <DestinationCard key={label} title={label} description={description} media={media}
+            <DestinationCard key={label} title={label} description={description} media={media} landscape
               href={transportHref(transportSearchPath, { origin, destination })} />
           ))}
         </HorizontalCarousel>
-        <Section aria-labelledby="transport-services">
-          <SectionHeading id="transport-services" title="Compare private rides" action={
-            <Button asChild variant="link"><Link href={transportSearchPath}>See all rides <ArrowRight aria-hidden /></Link></Button>
-          } />
-          <div className="grid gap-3 sm:grid-cols-2">
-            {transportServices.map((service) => (
-              <TransportCard key={service.id} compact service={service} route={service.routes[0]} option={service.options[0]} href={listingHref(service)} />
-            ))}
-          </div>
-        </Section>
-        <HorizontalCarousel title="Explore destinations along these routes" size="compact">
+        <DiscoveryProducts title="Compare private rides" href={transportSearchPath} actionLabel="See all rides"
+          description="One-way rides. Example fares and capacities for trip planning. Vehicle photos are illustrative.">
+          {transportServices.map((service) => <CatalogueDiscoveryCard key={service.id} listing={service} />)}
+        </DiscoveryProducts>
+        <HorizontalCarousel title="Explore destinations along these routes" size="discovery-places">
           {transportPlaces.filter(({ kind }) => kind === "city").map(({ destinationId }) => (
-            <PlaceCard key={destinationId} id={destinationId} media={destinationPhotos[destinationId].media} />
+            <PlaceCard key={destinationId} id={destinationId} media={destinationPhotos[destinationId].media} landscape />
           ))}
         </HorizontalCarousel>
         <TransportPhotoCredits titles={[...transportContent.photoCredits, "Phewa Lake", "Bhaktapur Durbar Square"]} />
       </Container>
-    </>
+    </div>
   );
 }
 
@@ -94,24 +79,9 @@ export function TransportResults({ searchParams }: { searchParams: TransportSear
     }, result.option.id);
   }
   return (
-    <Container className="space-y-5 py-4 sm:space-y-7 sm:py-6">
-      <Breadcrumb items={[{ label: "Home", href: "/" }, { label: "Transport", href: "/categories/transport" }]} current="Search" />
-      <section aria-labelledby="transport-results-title" className="space-y-3">
-        <h1 id="transport-results-title" className="text-title font-bold tracking-tight">Find a private ride</h1>
-        <TransportSearchEditor key={JSON.stringify(criteria)} places={transportPlaces} routes={transportRoutes} initial={criteria} />
-        <p className="text-label text-muted-foreground">Compare example fares for one vehicle on a one-way trip. Your travel date and time are preferences.</p>
-      </section>
-      {preview && (
-        <section id="vehicle-example" aria-labelledby="transport-preview-title" className="scroll-mt-4 space-y-2 rounded-xl border bg-muted p-4">
-          <h2 id="transport-preview-title" className="text-card-title font-title">{preview.service.title}</h2>
-          <p className="text-label"><TransportRouteLabel route={preview.route} /></p>
-          <p className="text-label text-muted-foreground">{preview.option.pickupTerms}</p>
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" asChild><Link href={detailHref(preview)}>View service details</Link></Button>
-            <Button size="sm" variant="outline" asChild><Link href={`${resultsHref}#results`}>Close preview</Link></Button>
-          </div>
-        </section>
-      )}
+    <ResultsPage title="Find a private ride" category={{ name: "Transport", route: "/categories/transport" }}
+      disclosure="Example one-way fares for one vehicle · Illustrative photos."
+      search={<TransportSearchEditor places={transportPlaces} routes={transportRoutes} initial={criteria} />}>
       <section id="results" aria-labelledby="transport-comparison-title" className="scroll-mt-4 space-y-3">
         <h2 id="transport-comparison-title" className="sr-only">Search results</h2>
         {error ? (
@@ -132,7 +102,18 @@ export function TransportResults({ searchParams }: { searchParams: TransportSear
           </TransportResultsControls>
         )}
       </section>
+      {preview && (
+        <section id="vehicle-example" aria-labelledby="transport-preview-title" className="scroll-mt-4 space-y-2 rounded-xl border bg-card p-4">
+          <h2 id="transport-preview-title" className="text-card-title font-title">{preview.service.title}</h2>
+          <p className="text-label"><TransportRouteLabel route={preview.route} /></p>
+          <p className="text-label text-muted-foreground">{preview.option.pickupTerms}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" asChild><Link href={detailHref(preview)}>View service details</Link></Button>
+            <Button size="sm" variant="outline" asChild><Link href={`${resultsHref}#results`}>Close preview</Link></Button>
+          </div>
+        </section>
+      )}
       <TransportPhotoCredits />
-    </Container>
+    </ResultsPage>
   );
 }

@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
 
 const categories = [
-  { id: "swimming-pools", title: "Swimming Pools", browse: "Browse pool experiences", unit: "per ticket" },
-  { id: "spa-wellness", title: "Spa & Wellness", browse: "Browse treatments", unit: "per guest" },
+  { id: "swimming-pools", title: "Swimming Pools", browse: "Browse pool experiences", unit: "per adult admission" },
+  { id: "spa-wellness", title: "Spa & Wellness", browse: "Browse treatments", unit: "per participant" },
 ] as const;
 
 for (const { id, title, browse, unit } of categories) {
@@ -40,9 +40,13 @@ test("prices adult and child pool admission after selecting date, time and party
 
   await expect(page).toHaveURL(/destination=pokhara&date=\d{4}-\d{2}-\d{2}&period=afternoon&children=1/);
   await expect(page.getByRole("status").filter({ hasText: "1 example" })).toBeVisible();
-  await page.getByRole("link", { name: "Pokhara hotel pool day pass" }).click();
+  const result = page.getByRole("article").filter({ hasText: "Pokhara hotel pool day pass" });
+  await expect(result).toContainText("NPR 700 per child admission");
+  await expect(result).toContainText("NPR 1,900 estimated total for 2 guests");
+  await result.getByRole("link", { name: "Pokhara hotel pool day pass" }).click();
   await expect(page).toHaveURL(/\/listings\/pool-pokhara-hotel\/pokhara-hotel-pool-day-pass\?date=/);
   const pricing = page.getByRole("complementary", { name: "Example price summary" });
+  await expect(page.locator('[data-slot="package-offer"]').getByText("NPR 700 per child admission")).toBeVisible();
   await expect(pricing.getByText("per adult admission", { exact: true })).toBeVisible();
   await expect(pricing.getByText("per child admission", { exact: true })).toBeVisible();
   await expect(pricing.getByText("NPR 1,900", { exact: true })).toBeVisible();
@@ -64,8 +68,8 @@ test("validates preferences and filters out admission that excludes children", a
   await expect(page.getByRole("heading", { name: "No matching pool examples" })).toBeVisible();
   await page.getByRole("link", { name: "Clear search" }).click();
   await expect(page.getByRole("status").filter({ hasText: "4 examples" })).toBeVisible();
-  await page.getByRole("combobox", { name: "Sort by" }).click();
-  await page.getByRole("option", { name: "Lowest estimated total" }).click();
+  await page.getByRole("button", { name: /^Sort by/ }).click();
+  await page.getByRole("menuitemradio", { name: "Lowest estimated total" }).click();
   await expect(page.getByRole("region", { name: "Search results" }).getByRole("article").first())
     .toContainText("Pokhara indoor lap swim");
 });
@@ -126,16 +130,15 @@ test("reopens editable search by keyboard, applies a keyword and restores filter
   await expect(page).toHaveURL(ritual);
   await page.goBack();
   await expect(page.getByRole("button", { name: "Remove Spa rituals filter" })).toBeVisible();
-  await page.getByRole("button", { name: "Clear all", exact: true }).click();
-  await expect(page).toHaveURL(wellnessSearch);
-  await expect(page.getByRole("status").filter({ hasText: "4 examples" })).toBeVisible();
+  await page.getByRole("button", { name: "Clear all filters", exact: true }).click();
+  await expect(page).toHaveURL(`${wellnessSearch}?q=Pokhara`);
+  await expect(page.getByRole("status").filter({ hasText: "2 examples" })).toBeVisible();
 });
 
 test("validates a selected pool admission and recovers using the calendar", async ({ page }) => {
   await page.goto(`${hotelPass}?package=invalid&date=2099-02-30&period=evening&adults=95`);
   await expect(page.getByText(/Choose an option for this listing/)).toContainText("Choose a preference listed for this option");
-  const action = page.getByRole("button", { name: "Review example admission" });
-  await action.click();
+  await page.getByRole("button", { name: "Select admission" }).click();
   const alert = page.getByRole("alert").filter({ hasText: "Choose a preferred visit date." });
   await expect(alert).toBeFocused();
   const date = page.getByRole("button", { name: /^Preferred visit date/ });
@@ -146,7 +149,7 @@ test("validates a selected pool admission and recovers using the calendar", asyn
   await page.keyboard.press("Escape");
   await page.getByLabel("Adults", { exact: true }).selectOption("2");
   await page.getByLabel("Children", { exact: true }).selectOption("3");
-  await action.click();
+  await page.getByRole("button", { name: "Review example admission" }).click();
   await expect(page.getByRole("dialog", { name: "Review your example admission" })).toContainText("NPR 4,500");
 });
 
@@ -173,6 +176,25 @@ test("keeps preferred spa time, participants and price on refresh", async ({ pag
   }
   await page.keyboard.press("Escape");
   await expect(action).toBeFocused();
+});
+
+test("enables exact appointment input once edits can be saved", async ({ page }) => {
+  let releaseScripts: () => void = () => {};
+  const scriptsReady = new Promise<void>((resolve) => { releaseScripts = resolve; });
+  await page.route("**/_next/static/**/*.js", async (route) => {
+    await scriptsReady;
+    await route.continue();
+  });
+  const time = page.getByLabel("Preferred appointment time (optional)");
+  try {
+    await page.goto(`${ritual}?date=${futureDate}`, { waitUntil: "commit" });
+    await expect(time).toBeDisabled();
+  } finally {
+    releaseScripts();
+  }
+  await expect(time).toBeEnabled();
+  await time.fill("14:30");
+  await expect(page).toHaveURL(/time=14%3A30/);
 });
 
 test("preserves eligible pool and spa previews below canonical results", async ({ page }) => {
@@ -213,7 +235,7 @@ test("serves all eight leisure listings directly from the dedicated landings", a
   const found = new Set<string>();
   for (const { id } of categories) {
     await page.goto(`/categories/${id}`);
-    const cards = page.locator('section[aria-labelledby="service-ideas"]').getByRole("article");
+    const cards = page.getByRole("region", { name: id === "swimming-pools" ? "Pool pass ideas" : "Wellness ideas" }).getByRole("article");
     await expect(cards).toHaveCount(4);
     for (const card of await cards.all()) {
       expect(await card.locator('[data-slot="listing-media"]').evaluate((media) => media.clientHeight)).toBeGreaterThan(0);

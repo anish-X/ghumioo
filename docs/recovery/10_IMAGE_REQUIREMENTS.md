@@ -1,5 +1,18 @@
 # Homepage photography requirements
 
+## Phase 3A photography policy
+
+Use the transparent Ghumioo lockup and original licensed or supplier-approved photographs. Use a full-width homepage image with an individually checked phone crop. Limit scrims to the area that carries text and test the darkest and lightest relevant states. Campaign and destination captions sit over a bottom scrim. Product cards keep their ratio as the media loads or falls back. An illustration or destination photograph needs honest captioning when the listing is about a bookable place, property or service. Request a separate source and crop for distinct catalogue subjects when the same landmark currently appears in a destination, campaign and product card.
+
+| Missing media | Requested delivery |
+| --- | --- |
+| Pokhara homepage hero on phones | A separately composed Phewa Lake and Annapurna photograph with the recognizable view visible on the right and enough quiet space for a left-aligned title. Supply a crop-safe 1200 × 800 or larger source and its rights data. |
+| Homepage offers and experience cards | New Lakeside breaks and Heritage days covers with right-weighted subjects. Prioritize product-specific images for the Phewa walk, Boudhanath itinerary, Bandipur walk and Bhaktapur day trip, then room and activity photography for the stays and adventure rails. Retain the credited Pottery Square and Rapti images where they match the subject. |
+| Attraction landing and results banner | A dedicated Bhaktapur panorama with the main subject clear of the search copy. Deliver an alternate phone crop and a center-safe crop for the 132 px results banner. |
+| Attraction discovery and detail | Separate licensed covers for the Bhaktapur heritage entry, Kathmandu museum, Pokhara garden and Bandipur viewpoint. Request one strong 1600 × 1000 or larger cover per product, a verified entrance or activity detail, and an accessible route or contextual view where relevant. Approve crop rights, captions, alt text and credit. Until supplier provenance is verified, keep the destination-photo label and use a single frame. |
+
+Replace imagery by role and supplier priority. Start with the pilot’s repeated scenes and stays, then cover transport and rental vehicles, scheduled events, wildlife, pool venues and wellness services. The family-specific tables below identify subjects and rights requirements. [Storefront contract](42_STOREFRONT_DESIGN_CONTRACT.md)
+
 Reviewed 3 December 2026, Nepal time. This inventory covers the fixture-backed homepage at `/`. Existing approved photographs are credited in the homepage’s Photo credits disclosure. New images need a documented source and permission before publication.
 
 ## Current use and overlaps
@@ -56,7 +69,7 @@ Property galleries display a labelled area view. Room options use an icon until 
 | Use | Current credited photo | Supplier or editorial requirement |
 | --- | --- | --- |
 | Transport landing and airport-arrival route | Kathmandu street taxi by Ralf Lotys (Sicherlich) | Source a wide, rights-cleared Nepal road or transfer scene with space for the title. Obtain a verified arrival meeting-point image if it aids wayfinding. |
-| Airport and valley sedans | Shared Kathmandu taxi photo | Obtain photos of the actual sedan class and its luggage area with supplier usage permission. |
+| Airport and valley sedans | Neutral missing-photo frame. The Kathmandu taxi is a hatchback and appears only in route discovery. | Obtain photos of the actual sedan class and its luggage area with supplier usage permission. |
 | Airport and Pokhara vans | Toyota Hiace by Rutger van der Maar | Obtain the operator's van exterior, seating and luggage area. Verify the applicable vehicle class for each service. |
 | Route and destination discovery | Boudhanath, Prithvi Highway, Phewa Lake and Bhaktapur Durbar Square | Preserve route and place accuracy. A landmark photo establishes context for the place. Pickup-point images need verified stop or terminal identity. |
 | Later bus or charter inventory | Existing Pokhara tourist bus park asset in the adjacent mobility fixture | Obtain licensed fleet, boarding and interior photos when those services are in scope. Verify operator, vehicle and stop identity for any product gallery. |
@@ -90,3 +103,50 @@ Retain the licensed local pool, indoor lane, spa room and yoga images with visib
 - Swimming Pools needs supplier-cleared venue imagery showing the entrance, actual indoor or outdoor basin, lane layout where applicable, and facilities included in the pass. Verify each photo against the venue and package it represents before using it to describe access.
 - Spa & Wellness needs supplier-cleared photos of the verified treatment or class setting, the service itself where appropriate, and actual facilities or materials included in the package. Confirm consent for identifiable staff and participants.
 - Request a sharp horizontal cover with a safe crop for a wide desktop hero and phone cards. Add product-specific gallery views as rights and inventory are confirmed. Retain credit, permission, derivative and venue-to-image records for each asset.
+
+## Phase 3A.1 pilot media register
+
+| Usage | Current asset | Required subject and orientation |
+| --- | --- | --- |
+| Homepage opening | Credited Phewa Lake and Annapurna panorama | Keep this landscape for the pilot. Request an original bright panorama of Pokhara and the Annapurna skyline, approximately 4:1 with a subject in the middle/right and enough unobstructed contrast behind the desktop title, plus a separate 4:3 phone crop with recognizable lake and mountain context. |
+| Attraction listing and detail | Credited local destination illustrations | Supply the verified entrance and grounds for Bhaktapur heritage square, the Kathmandu museum entrance and interior where permitted, the actual Pokhara lakeside garden paths, and the Bandipur viewpoint approach and view. 8:5 photo-safe listing covers and sharp 16:9 lead images, composed for the wider desktop crop. Use entrance specifics only after venue verification. |
+| Bhaktapur old-town walk | Distinct Durbar Square and Pottery Square views carry destination credits | Supply an operator-cleared horizontal 16:9 walking-tour lead showing the route and participants with consent. Add a separate Pottery Square scene and an identifiable Durbar Square meeting landmark for the companion cell and itinerary if verified. Retain individual stop photos only with an explicit stage match. |
+| Event detail | Existing illustrative ticket photos | Future event detail needs a rights-cleared horizontal event or venue cover, a portrait key visual only if officially supplied, and verified venue entrance and accessibility context. |
+| Rental comparisons and packages | Existing illustrative vehicle class and cabin photos | Future comparison needs a consistent 4:3 front three-quarter or side view with the entire verified class visible. The offer gallery needs separate seat and luggage views with documented usage permission. |
+
+## Phase 3B discovery images
+
+The landings and destination template use the existing rights-cleared archive. Area and class images support discovery and remain illustrative. The original author and licence disclosures are retained on category and canonical product pages. Destination hero and nearby images also have a local credit disclosure.
+
+| Discovery role | Missing coverage |
+| --- | --- |
+| Experiences | Distinct rights-cleared covers for the Ghandruk walk, individual wildlife outings and experience-specific highlights. A place image may be shared with its destination tile. |
+| Stays and destination collections | Actual supplier property and room images. Area photographs remain labelled. Obtain wide focal crops for Ghandruk and Pokhara area use where photography rights allow. |
+| Transfers, rentals and charters | Separate authorized sedan, van, compact, SUV, scooter, motorcycle, minibus and coach exteriors where offers share one class cover. Maintain verified vehicle identity where a supplier assigns a specific vehicle. |
+| Club, Mela and Event Tickets | Separate venue and event images for the Lakeside nightclub and rooftop examples, individual fairs and named event locations. Existing area imagery, cultural photos and illustrative performance scenes remain in use. |
+| Pools and wellness | Distinct real pool imagery for the Kathmandu family and courtyard passes and supplier-cleared photos for the specific wellness venues and services. Shared illustrative covers are spaced within discovery where alternatives exist. |
+
+Request sharp horizontal covers with a safe 8:5 crop and enough focal range for phone and desktop presentation. Keep source and modification records with each licensed asset.
+
+## Phase 3C comparison crops
+
+The results use the existing credited catalogue media. Experience, ticket and leisure cards use 8:5 horizontal crops. Stay rows label area photographs. The 4:3 property and vehicle thumbnails need recognizable crops at 80 px wide on phones. Request wide scenes with the activity or property clearly framed and distinct vehicle-class exteriors with enough margin for the small crop. Keep rights and supplier identity linked to each asset. Phase 3E retains separate discovery photo and landing-depth work. [Results and remaining media dependencies](54_SEARCH_RESULTS_IMPLEMENTATION.md)
+
+## Phase 3D product detail imagery
+
+The shared gallery uses a 16:9 phone lead, one to five visible desktop frames and lightbox continuation for additional supplied images. Fit full vehicle silhouettes and distinguish an illustrative class image from a confirmed asset. Use locally available area and destination photos with a visible caption while supplier coverage is pending. Keep author and licence disclosures on product pages. The cabin image shows an automatic gear selector and appears on the automatic SUV only. The manual SUV keeps its illustrative exterior.
+
+| Detail role | Phase 3E and supplier image dependency |
+| --- | --- |
+| Experiences and tickets | Secure actual entrances, venue and stage photos, route or meeting landmarks, and activity scenes with consent. Map any itinerary picture to an existing stop or stage. |
+| Stays | Match supplier exterior and interior photos to the property. Match room media to its room ID and preserve area labels for existing destination imagery. |
+| Vehicles | Match exterior, cabin and luggage views to verified class and features. Keep the fleet assignment separate. Verify that illustrative imagery represents the stated class and that a scene does not imply transmission or capacity. |
+| Pools and wellness | Obtain images of the actual facility or service and the area covered by the pass or session. Verify rights, access, confidence in venue identity and captions. |
+
+[Product coverage and evidence](58_PRODUCT_DETAIL_IMPLEMENTATION.md) · [Phase 3E plan](60_FINAL_STOREFRONT_POLISH_PLAN.md)
+
+## Phase 3E storefront media register
+
+The register inventories existing photographs and supplied marks with path, source, recorded attribution and licence, dimensions, aspect ratio, depicted subject, focal point, entity associations, reuse and replacement priorities. Its companion usage file maps rendered occurrences to the sampled storefront routes. Both the wide homepage crop and the shorter existing Pokhara panorama share the Mountains and Phewa source. The garden example uses the shorter asset as area context. The wellness hero uses group yoga at Begnas, while the illustrative treatment room detail caption identifies Laos. The original credits stay with the relevant photograph. [Asset register](../../references/recovery/final-storefront/media-register.csv) · [Rendered occurrences](../../references/recovery/final-storefront/media-usage.json)
+
+The sedan fallback, vehicle containment and in-context photo labels address presentational accuracy. Prioritize actual attraction entrances, distinct Nepal route or activity photos, supplier-approved room and property imagery, trustworthy sedans and other vehicle-class photos, and correct pool and treatment facilities. Verify each supplier relationship before changing an illustrative label to a product-specific one. [Remaining requirements](52_REMAINING_STOREFRONT_GAPS.md)

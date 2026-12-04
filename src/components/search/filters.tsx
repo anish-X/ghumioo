@@ -39,19 +39,23 @@ interface FilterSidebarProps {
   onChange: (next: string[]) => void;
   resultCount?: number;
   stickyMobileActions?: boolean;
+  compact?: boolean;
+  className?: string;
+  onClear?: () => void;
 }
 
-export function FilterOptions({ groups, selected, onChange }: FilterSidebarProps) {
+export function FilterOptions({ groups, selected, onChange, compact }: FilterSidebarProps) {
   return (
-    <div className="space-y-4">
+    <div className={compact ? "space-y-3" : "space-y-4"}>
       {groups.map(({ id, label, options }) => (
         <fieldset key={id} className="min-w-0 border-t pt-2">
           <legend className="pr-2 text-label font-semibold">{label}</legend>
           {options.map(({ id: optionId, label: optionLabel, disabled }) => {
             const checked = selected.includes(optionId);
             return (
-              <label key={optionId} className="flex min-h-touch items-center gap-3 rounded-md px-1 text-label hover:bg-accent has-disabled:cursor-not-allowed has-disabled:text-disabled-foreground">
-                <input type="checkbox" name={id} value={optionId} className="size-4 shrink-0 accent-primary"
+              <label key={optionId} className={cn("flex min-h-touch items-center gap-2 rounded-md px-1 text-label wrap-anywhere hover:bg-accent has-disabled:cursor-not-allowed has-disabled:text-disabled-foreground",
+                compact && "lg:min-h-8")}>
+                <input type="checkbox" name={id} value={optionId} className="focus-ring size-4 shrink-0 accent-primary"
                   checked={checked} disabled={disabled}
                   onChange={() => onChange(checked ? selected.filter((id) => id !== optionId) : [...selected, optionId])} />
                 {optionLabel}
@@ -88,24 +92,26 @@ function MobileFilters({ groups, selected, onChange, stickyMobileActions }: Filt
 }
 
 export function FilterSidebar(props: FilterSidebarProps) {
-  const { selected, onChange, resultCount } = props;
+  const { selected, onChange, resultCount, compact, className, onClear } = props;
 
   return (
     <>
-      <aside aria-label="Filters" className="hidden w-full max-w-filter-rail space-y-4 rounded-xl border bg-card p-4 lg:block">
+      <aside aria-label="Filters" className={cn("hidden w-full max-w-filter-rail space-y-4 rounded-xl border bg-card p-4 lg:block", compact && "space-y-3 p-3", className)}>
         <div className="flex flex-wrap items-center justify-between gap-x-2">
           <h3 className="text-card-title font-title">Filters</h3>
-          <Button type="button" size="sm" variant="link" className="px-0" onClick={() => onChange([])} disabled={!selected.length}>
-            Clear filters
-          </Button>
+          {(!compact || selected.length > 0) && (
+            <Button type="button" size="sm" variant="link" className="px-0" onClick={onClear ?? (() => onChange([]))} disabled={!selected.length}>
+              Clear filters
+            </Button>
+          )}
         </div>
         {resultCount !== undefined && <p role="status" className="text-meta text-muted-foreground">{resultCount} {resultCount === 1 ? "result" : "results"}</p>}
         <FilterOptions {...props} />
       </aside>
-      <div className="lg:hidden">
+      <div className={cn("justify-self-start lg:hidden", className)}>
         <Sheet>
           <SheetTrigger asChild>
-            <Button type="button" variant="outline">
+            <Button type="button" variant={compact && selected.length ? "secondary" : "outline"} className={compact ? "h-touch px-3" : undefined}>
               <SlidersHorizontal aria-hidden /> Filters{selected.length ? ` (${selected.length})` : ""}
             </Button>
           </SheetTrigger>

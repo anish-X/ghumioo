@@ -77,8 +77,7 @@ test("reviews a validated selection by keyboard and resets the example", async (
   const entry = packages.getByRole("radio", { name: /One daytime entry/ });
   await entry.press("Space");
   await expect(entry).toBeChecked();
-  const review = packages.getByRole("button", { name: "Review selection" });
-  await review.press("Enter");
+  await packages.getByRole("button", { name: "Choose visit date" }).press("Enter");
   await expect(packages.getByRole("alert")).toHaveText(/Choose today or a future date/);
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
@@ -97,6 +96,7 @@ test("reviews a validated selection by keyboard and resets the example", async (
   await expect(packages.getByLabel("Selected ticket quantity")).toHaveText("4");
   const summary = page.getByRole("complementary", { name: "Ticket summary" });
   await expect(summary.getByText("NPR 3,400", { exact: true })).toBeVisible();
+  const review = packages.getByRole("button", { name: "Review selection" });
   await review.press("Enter");
   const order = page.getByRole("dialog", { name: "Review your example tickets" });
   await expect(order.getByText("4 × NPR 850", { exact: true })).toBeVisible();
@@ -168,9 +168,9 @@ for (const [width, height] of [[390, 844], [360, 800]] as const) {
       page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
       await page.goto(detail + "?date=2099-05-01&quantity=7");
       const mobile = page.getByRole("group", { name: "Mobile ticket summary" });
-      const choose = mobile.getByRole("link", { name: "Choose tickets" });
-      await expect(choose).toBeInViewport();
-      await choose.tap();
+      const review = mobile.getByRole("button", { name: "Review tickets" });
+      await expect(review).toBeInViewport();
+      await page.getByRole("navigation", { name: "On this page" }).getByRole("link", { name: "Packages" }).tap();
       await expect(page).toHaveURL(detail + "?date=2099-05-01&quantity=7#packages");
       await expect(page.getByRole("region", { name: "Package options" })).toBeFocused();
       const add = page.getByRole("button", { name: "Add one ticket" });
@@ -185,7 +185,6 @@ for (const [width, height] of [[390, 844], [360, 800]] as const) {
       await calendar.getByRole("button", { name: /\b2 May 2099\b/ }).tap();
       await page.keyboard.press("Escape");
       await expect(date).toBeFocused();
-      const review = page.getByRole("button", { name: "Review selection" });
       await review.tap();
       const order = page.getByRole("dialog", { name: "Review your example tickets" });
       await expect(order.getByText("2 May 2099", { exact: true })).toBeVisible();

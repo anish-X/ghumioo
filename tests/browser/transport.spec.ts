@@ -80,16 +80,16 @@ test("sorts fares, filters, handles empty results and recovers from invalid link
   await page.goto(search);
   const cards = page.locator('[data-slot="transport-card"]');
   await expect(cards).toHaveCount(4);
-  await page.getByRole("combobox", { name: /Sort/ }).click();
-  await page.getByRole("option", { name: "Highest example fare" }).click();
+  await page.getByRole("button", { name: /Sort/ }).click();
+  await page.getByRole("menuitemradio", { name: "Highest example fare" }).click();
   await expect(cards.first()).toContainText("Kathmandu–Pokhara private van");
   await page.getByRole("checkbox", { name: "Airport transfer", exact: true }).check();
   await page.getByRole("checkbox", { name: "Sedan", exact: true }).check();
   await expect(cards).toHaveCount(1);
   await page.getByRole("button", { name: "Remove Sedan filter" }).click();
   await expect(cards).toHaveCount(2);
-  await page.getByRole("button", { name: "Clear all", exact: true }).click();
-  await expect(page).toHaveURL(search);
+  await page.getByRole("button", { name: "Clear all filters", exact: true }).click();
+  await expect(page).toHaveURL(`${search}?sort=price-desc`);
 
   await page.goto(`${search}?origin=ktm-airport&destination=pokhara`);
   await expect(page.getByText(/No example service covers this pickup and drop-off direction/)).toBeVisible();
@@ -137,15 +137,14 @@ test("validates option ownership and rejects a party beyond the vehicle's capaci
   await expect(page.getByText(/requested vehicle option is unavailable/)).toBeVisible();
   const planner = page.getByRole("region", { name: "Vehicle options" });
   await expect(planner.getByRole("radio", { name: /Private sedan/ })).toBeChecked();
-  const review = planner.getByRole("button", { name: "Review example journey" });
-  await review.click();
+  await planner.getByRole("button", { name: "Plan your journey" }).click();
   await expect(planner.getByRole("alert")).toHaveText("This vehicle can take up to 3 passengers.");
   await expect(page.getByRole("dialog", { name: "Review your example journey" })).toHaveCount(0);
   await planner.getByRole("button", { name: /4 passengers/ }).click();
   const party = page.getByRole("dialog", { name: "Passengers" });
   await party.getByRole("button", { name: "Remove one passenger" }).click();
   await party.getByRole("button", { name: "Done" }).click();
-  await review.click();
+  await planner.getByRole("button", { name: "Review example journey" }).click();
   const dialog = page.getByRole("dialog", { name: "Review your example journey" });
   await expect(dialog).toContainText("NPR 1,800");
   await expect(dialog).toContainText("Any time");

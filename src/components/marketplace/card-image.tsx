@@ -14,11 +14,12 @@ interface CardImageProps {
   media?: CardMedia;
   sizes: string;
   fit?: "cover" | "contain";
+  compactFallback?: boolean;
 }
 
-function LoadableImage({ media, sizes, fit }: Omit<CardImageProps, "media"> & { media: CardMedia }) {
+function LoadableImage({ media, sizes, fit, compactFallback }: Omit<CardImageProps, "media"> & { media: CardMedia }) {
   const [failed, setFailed] = useState(false);
-  if (failed) return <ImageFallback />;
+  if (failed) return <ImageFallback compact={compactFallback} />;
 
   return (
     <Image src={media.src} alt={media.alt} fill sizes={sizes} loading={media.loading}
@@ -28,7 +29,7 @@ function LoadableImage({ media, sizes, fit }: Omit<CardImageProps, "media"> & { 
 }
 
 export function CardImage({ media, ...props }: CardImageProps) {
-  if (!media?.src) return <ImageFallback />;
+  if (!media?.src) return <ImageFallback compact={props.compactFallback} />;
   const source = typeof media.src === "string"
     ? media.src
     : "default" in media.src ? media.src.default.src : media.src.src;

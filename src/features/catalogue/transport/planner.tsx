@@ -1,10 +1,15 @@
 "use client";
 
-import { useId, useRef, useState, type MouseEvent } from "react";
-import { CarFront } from "lucide-react";
+import { useId, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import Link from "next/link";
+import { ArrowRight } from "lucide-react";
+import { destinationHref } from "@/config/destinations";
 import { PriceDisplay } from "@/components/marketplace/listing-cards";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { CommercePrice, CommerceSummary, MobileCommerceAction, MobileRate } from "@/features/listings/commerce-summary";
+import { DetailLayout } from "@/features/listings/detail-layout";
+import { PackageOffer } from "@/features/listings/package-offer";
+import { ReviewFields, ReviewTotal, SelectionReview, useSelectionReview } from "@/features/listings/selection-review";
 import { formatNpr } from "@/lib/money";
 import { TransportCapacity, TransportRouteLabel } from "./cards";
 import {
@@ -16,7 +21,7 @@ import type { TransportOption, TransportPreference, TransportRoute, TransportSel
 function TransportReview({ title, option, route, selection }: {
   title: string; option: TransportOption; route: TransportRoute; selection: TransportSelection;
 }) {
-  const fields = [
+  const fields: [string, string | undefined][] = [
     ["Service", title], ["Trip type", "One-way"],
     ["Pickup location", route.origin.label], ["Drop-off location", route.destination.label],
     ["Departure date", formatTransportDate(selection.fromDate)],
@@ -26,37 +31,25 @@ function TransportReview({ title, option, route, selection }: {
   ];
   return (
     <>
-      <DialogHeader>
-        <DialogTitle>Review your example journey</DialogTitle>
-        <DialogDescription>{transportExampleNotice}</DialogDescription>
-      </DialogHeader>
-      <dl className="grid grid-cols-2 gap-x-3 gap-y-3 text-label">
-        {fields.map(([name, value]) => (
-          <div key={name}><dt className="text-muted-foreground">{name}</dt><dd className="font-semibold">{value}</dd></div>
-        ))}
-      </dl>
-      <div className="flex flex-wrap justify-between gap-2 rounded-lg bg-muted p-3 text-label">
-        <div><p className="text-muted-foreground">Example vehicle fare</p><PriceDisplay amountMinor={option.fare.amountMinor} unit={transportPriceUnit} /></div>
-        <div><p className="text-muted-foreground">Example total</p><p className="text-card-title font-bold tabular-nums">{formatNpr(selection.totalMinor)}</p></div>
-      </div>
+      <ReviewFields fields={fields} />
+      <ReviewTotal amount={selection.totalMinor}
+        breakdown={<PriceDisplay amountMinor={option.fare.amountMinor} unit={transportPriceUnit} comparison />} />
       <p className="text-label text-muted-foreground">{option.pickupTerms}</p>
-      <DialogClose asChild><Button type="button" variant="outline" className="justify-self-end">Back to vehicle options</Button></DialogClose>
     </>
   );
 }
 
-export function TransportPlanner({ service, canonical, initial, initialOptionId, adjusted }: {
+export function TransportPlanner({ service, canonical, initial, initialOptionId, adjusted, intro, children }: {
   service: Pick<TransportService, "id" | "title" | "routes" | "options">;
-  canonical: string; initial: TransportPreference; initialOptionId: string; adjusted: string;
+  canonical: string; initial: TransportPreference; initialOptionId: string; adjusted: string; intro: ReactNode; children: ReactNode;
 }) {
   const routeId = useId();
   const optionName = useId();
   const [preference, setPreference] = useState(initial);
   const [optionId, setOptionId] = useState(initialOptionId);
-  const [reviewOpen, setReviewOpen] = useState(false);
+  const review = useSelectionReview();
   const [attempted, setAttempted] = useState(false);
   const [notice, setNotice] = useState(adjusted);
-  const opener = useRef<HTMLButtonElement>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
   const route = service.routes.find(({ origin, destination }) => origin.id === preference.origin && destination.id === preference.destination)!;
   const option = service.options.find(({ id }) => id === optionId)!;
@@ -77,21 +70,34 @@ export function TransportPlanner({ service, canonical, initial, initialOptionId,
       requestAnimationFrame(() => errorRef.current?.focus());
       return;
     }
-    opener.current = event.currentTarget;
-    setReviewOpen(true);
+    review.show(event);
   }
 
   const issue = (attempted || !fit) && error;
+  const rate = { amountMinor: option.fare.amountMinor, unit: transportPriceUnit, comparison: true } as const;
+  const actionLabel = selection ? "Review example journey" : "Plan your journey";
+  const calculation = `1 vehicle × ${formatNpr(option.fare.amountMinor)} one way`;
   return (
-    <section id="vehicle-options" aria-labelledby="transport-options-title" className="scroll-mt-5 space-y-4 border-t pt-5">
-      <h2 id="transport-options-title" className="text-section font-title">Vehicle options</h2>
-      <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_19rem] lg:gap-6">
-        <div className="min-w-0 space-y-3">
+    <section aria-labelledby="transport-options-title">
+      <DetailLayout summary={<CommerceSummary title="Journey estimate" disclosure={transportExampleNotice}
+        price={<CommercePrice rate={rate} total={selection?.totalMinor} calculation={calculation} />}
+        action={<Button type="button" className="h-touch w-full" onClick={openReview}>{actionLabel}</Button>} />}>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <p data-slot="detail-route" className="flex flex-wrap items-center gap-2 text-label font-semibold">
+            <Link href={destinationHref(route.origin.destinationId)} className="text-link hover:underline">{route.origin.label}</Link>
+            <ArrowRight className="size-4 shrink-0" aria-hidden /><span className="sr-only">to</span>
+            <Link href={destinationHref(route.destination.destinationId)} className="text-link hover:underline">{route.destination.label}</Link>
+          </p>
+          <TransportCapacity option={option} showVehicle={false} />
+        </div>
+        {intro}
+        <div id="vehicle-options" data-slot="detail-selection" tabIndex={-1} className="space-y-4 border-t pt-5">
+          <h2 id="transport-options-title" className="text-section font-title">Vehicle options</h2>
           {notice && <p role="status" className="rounded-lg bg-muted p-3 text-label">{notice} Review your current preferences below.</p>}
-          <div className="grid items-start gap-3 rounded-xl border p-3 sm:p-4">
+          <div className="grid items-start gap-3 rounded-xl bg-muted p-3 sm:p-4">
             <div className="grid min-w-0 gap-1">
               <label htmlFor={routeId} className="text-meta font-medium text-muted-foreground">One-way route</label>
-              <select id={routeId} className="form-control h-control w-full" value={route.id}
+              <select id={routeId} className="form-control h-touch w-full" value={route.id}
                 onChange={(event) => {
                   const next = service.routes.find(({ id }) => id === event.target.value);
                   if (next) update({ ...preference, origin: next.origin.id, destination: next.destination.id });
@@ -109,53 +115,34 @@ export function TransportPlanner({ service, canonical, initial, initialOptionId,
           <fieldset className="min-w-0 space-y-2">
             <legend className="mb-2 text-label font-semibold">Vehicle class</legend>
             {service.options.map((candidate) => (
-              <label key={candidate.id} className="grid min-h-touch cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 rounded-xl border bg-card p-3 has-checked:border-primary sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:p-4">
-                <input type="radio" name={optionName} value={candidate.id} checked={candidate.id === optionId}
-                  className="mt-1.5 size-4 shrink-0 accent-primary" onChange={() => update(preference, candidate.id)} />
-                <span className="min-w-0 space-y-1">
-                  <span className="block text-card-title font-semibold">Private {candidate.name.toLowerCase()}</span>
-                  <TransportCapacity option={candidate} showVehicle={false} />
-                </span>
-                <span className="col-start-2 text-meta text-muted-foreground sm:col-start-auto">
-                  <strong className="text-card-title font-bold text-foreground tabular-nums">{formatNpr(candidate.fare.amountMinor)}</strong> per {transportPriceUnit}
-                </span>
-              </label>
+              <PackageOffer key={candidate.id} nameId={`${optionName}-${candidate.id}`}
+                name={`Private ${candidate.name.toLowerCase()}`}
+                terms={`Up to ${candidate.maxPassengers} passengers · ${candidate.maxBags} luggage items`}
+                selected={candidate.id === optionId} price={{ amountMinor: candidate.fare.amountMinor, unit: transportPriceUnit, comparison: true }}
+                control={<label className="inline-flex min-h-touch items-center gap-2 px-2 text-label font-semibold">
+                  <input type="radio" name={optionName} value={candidate.id} checked={candidate.id === optionId}
+                    aria-labelledby={`${optionName}-${candidate.id}`} className="size-4 shrink-0 accent-primary"
+                    onChange={() => update(preference, candidate.id)} />
+                  {candidate.id === optionId ? "Selected" : "Select"}
+                </label>}
+                details={<p>{candidate.pickupTerms}</p>} />
             ))}
           </fieldset>
           {issue && <p ref={errorRef} tabIndex={-1} role="alert" className="field-error scroll-mb-32">{error}</p>}
-          <section className="space-y-2 rounded-xl border p-3 sm:p-4" aria-label="Pickup and drop-off">
-            <h3 className="text-card-title font-title">Pickup and drop-off</h3>
-            <p className="text-label font-medium"><TransportRouteLabel route={route} /></p>
-            <p className="text-label text-muted-foreground">{option.pickupTerms}</p>
-          </section>
         </div>
-        <aside aria-label="Journey estimate" className="hidden space-y-3 rounded-xl border bg-card p-4 lg:sticky lg:top-6 lg:block">
-          <div className="flex items-center gap-2 text-label font-semibold"><CarFront className="size-4" aria-hidden /> Example vehicle fare</div>
-          <PriceDisplay amountMinor={option.fare.amountMinor} unit={transportPriceUnit} />
-          <p className="text-label text-muted-foreground">{transportExampleNotice}</p>
-          <Button type="button" className="w-full" onClick={openReview}>Review example journey</Button>
-        </aside>
-      </div>
-      <aside aria-label="Mobile journey estimate"
-        className="fixed inset-x-0 bottom-0 z-(--layer-sticky) border-t bg-card shadow-sticky lg:hidden">
-        <div className="page-container flex items-center justify-between gap-2 pt-2 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
-          <div className="min-w-0">
-            <p className="text-meta text-muted-foreground">Example fare</p>
-            <p className="font-semibold tabular-nums">{formatNpr(option.fare.amountMinor)}</p>
-          </div>
-          <Button type="button" size="sm" className="min-h-touch shrink-0" onClick={openReview}>Review example journey</Button>
-        </div>
-      </aside>
-      <Dialog open={reviewOpen && Boolean(selection)} onOpenChange={setReviewOpen}>
-        {selection && (
-          <DialogContent className="overscroll-contain" onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            opener.current?.focus();
-          }}>
-            <TransportReview title={service.title} option={option} route={route} selection={selection} />
-          </DialogContent>
-        )}
-      </Dialog>
+        <section id="pickup" tabIndex={-1} className="scroll-mt-16 space-y-2 border-t pt-5" aria-labelledby="pickup-title">
+          <h2 id="pickup-title" className="text-section font-title">Pickup and drop-off</h2>
+          <p className="text-label font-medium"><TransportRouteLabel route={route} /></p>
+          <p className="text-label text-muted-foreground">{option.pickupTerms}</p>
+        </section>
+        {children}
+      </DetailLayout>
+      <MobileCommerceAction label="Mobile journey estimate" complementary
+        price={<MobileRate rate={rate} total={selection?.totalMinor} />}
+        action={<Button type="button" size="sm" className="h-touch shrink-0" onClick={openReview}>{actionLabel}</Button>} />
+      <SelectionReview review={review} ready={Boolean(selection)} title="Review your example journey" disclosure={transportExampleNotice} back="Back to vehicle options">
+        {selection && <TransportReview title={service.title} option={option} route={route} selection={selection} />}
+      </SelectionReview>
     </section>
   );
 }

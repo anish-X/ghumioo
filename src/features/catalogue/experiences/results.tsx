@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { findListingBySource, listingHref } from "@/server/listings/catalogue";
-import { Breadcrumb, Container, ResponsiveGrid, Section, SectionHeading } from "@/components/layout/layout";
+import { Section, SectionHeading } from "@/components/layout/layout";
+import { ResultsGrid, ResultsPage } from "@/components/search/results-layout";
 import { EmptyState } from "@/components/states/states";
 import { Button } from "@/components/ui/button";
 import { ExperienceListingPreview, ExperienceListingCard } from "./listing-preview";
 import { ExperienceResultsControls } from "./results-controls";
 import { experiencePreferenceHref } from "./packages";
-import { ExperienceSearchForm } from "./search-form";
+import { ExperienceSearchEditor } from "./search-form";
 import {
   experienceFilterGroups, experienceSearchHref, findExperienceListings, parseExperienceSearch, type ExperienceSearchParams,
 } from "./search";
@@ -30,37 +31,49 @@ export function ExperienceResults({ category, content, searchParams }: Experienc
   const guestCount = adults + children;
   const preference = { date, guests: guestCount };
 
-  return (
-    <Container data-page="experience-results" className="space-y-4 pt-2 pb-8 sm:space-y-5 sm:pt-3">
-      <Breadcrumb items={[{ label: "Home", href: "/" }, { label: category.name, href: category.route }]} current="Search" compact />
-      <section aria-labelledby="category-search-title" className="space-y-2.5">
-        <div className="space-y-1">
-          <h1 id="category-search-title" className="text-2xl font-bold tracking-tight sm:text-3xl">{category.name} search</h1>
-          <p className="text-label text-muted-foreground">Example itineraries and NPR prices per guest.</p>
-        </div>
-        <ExperienceSearchForm
-          key={JSON.stringify([q, destination, date, adults, children])}
-          searchRoute={category.searchRoute}
-          label={`Search ${category.name}`}
-          placeholder={content.keywordPlaceholder}
-          destinations={content.destinations}
-          parkSearch={category.id === "wildlife"}
-          initial={criteria}
-          className="max-w-none bg-muted/50"
-        />
-        <p className="text-label text-muted-foreground">
-          {destinationLabel && `${destinationLabel} · `}
-          {guestCount} {guestCount === 1 ? "guest" : "guests"}
-          {date && ` · Preferred date: ${travelDateLabel.format(new Date(`${date}T00:00:00Z`))}`}
-          {date && ". Live departures and booking are outside this preview."}
-        </p>
-        {invalidDate && <p role="status" className="field-error">Choose today or a future travel date.</p>}
-      </section>
+  const summary = [q, destinationLabel].filter(Boolean).join(" · ") || (category.id === "wildlife" ? "All parks and reserves" : "All destinations");
+  const preferences = [
+    date && `Preferred date: ${travelDateLabel.format(new Date(`${date}T00:00:00Z`))}`,
+    `${guestCount} ${guestCount === 1 ? "guest" : "guests"}`,
+  ].filter(Boolean).join(" · ");
 
+  return (
+    <ResultsPage page="experience-results" title={`${category.name} search`} category={category}
+      disclosure="Catalogue preview · Example itineraries and per-guest prices."
+      search={<ExperienceSearchEditor searchRoute={category.searchRoute} label={`Search ${category.name}`}
+        placeholder={content.keywordPlaceholder} destinations={content.destinations} parkSearch={category.id === "wildlife"}
+        initial={criteria} summary={summary} preferences={preferences} />}>
+      {invalidDate && <p role="status" className="field-error">Choose today or a future travel date.</p>}
+      <Section id="results" aria-labelledby="results-title" className="scroll-mt-4">
+        <h2 id="results-title" className="sr-only">Search results</h2>
+        <ExperienceResultsControls
+          groups={experienceFilterGroups(content)} criteria={criteria} searchRoute={category.searchRoute} count={listings.length}
+        >
+          {listings.length > 0 ? (
+            <ResultsGrid>
+              {listings.map((listing) => (
+                <ExperienceListingCard key={listing.id}
+                  listing={listing}
+                  content={content}
+                  categoryId={category.id}
+                  preference={preference}
+                  previewHref={experienceSearchHref(category.searchRoute, criteria, listing.id)}
+                />
+              ))}
+            </ResultsGrid>
+          ) : (
+            <EmptyState
+              title={unsupportedDestination ? "Destination outside this preview" : "No matching examples"}
+              description="Try another destination, keyword or group size, or clear your search."
+              action={<Button asChild variant="outline"><Link href={category.searchRoute}>Clear search</Link></Button>}
+            />
+          )}
+        </ExperienceResultsControls>
+      </Section>
       {preview && (
-        <Section id="example" aria-labelledby="example-title" className="scroll-mt-4 rounded-xl border bg-muted p-4 sm:p-6">
+        <Section id="example" aria-labelledby="example-title" className="scroll-mt-4 space-y-3 rounded-xl border bg-card p-4">
           <SectionHeading
-            id="example-title" title={preview.title} description="Example itinerary"
+            id="example-title" compact title={preview.title} description="Example itinerary"
             action={
               <Button size="sm" variant="outline" asChild>
                 <Link href={`${experienceSearchHref(category.searchRoute, criteria)}#results`}>Close preview</Link>
@@ -71,35 +84,6 @@ export function ExperienceResults({ category, content, searchParams }: Experienc
           {detail && <Button asChild size="sm"><Link href={experiencePreferenceHref(listingHref(detail), preference)}>View full details</Link></Button>}
         </Section>
       )}
-
-      <Section id="results" aria-labelledby="results-title" className="scroll-mt-4">
-        <h2 id="results-title" className="sr-only">Search results</h2>
-        <ExperienceResultsControls
-          groups={experienceFilterGroups(content)} criteria={criteria} searchRoute={category.searchRoute} count={listings.length}
-        >
-          {listings.length > 0 ? (
-            <ResponsiveGrid variant="results" className="sm:grid-cols-2 xl:grid-cols-3">
-              {listings.map((listing) => (
-                <div key={listing.id} className="min-w-0 [&>article]:h-full">
-                  <ExperienceListingCard
-                    listing={listing}
-                    content={content}
-                    categoryId={category.id}
-                    preference={preference}
-                    previewHref={experienceSearchHref(category.searchRoute, criteria, listing.id)}
-                  />
-                </div>
-              ))}
-            </ResponsiveGrid>
-          ) : (
-            <EmptyState
-              title={unsupportedDestination ? "Destination outside this preview" : "No matching examples"}
-              description="Try another destination, keyword or group size, or clear your search."
-              action={<Button asChild variant="outline"><Link href={category.searchRoute}>Clear search</Link></Button>}
-            />
-          )}
-        </ExperienceResultsControls>
-      </Section>
-    </Container>
+    </ResultsPage>
   );
 }

@@ -6,7 +6,7 @@ import { MarketplaceStatus } from "@/components/marketplace/shell/marketplace-st
 import { Button } from "@/components/ui/button";
 import { marketplaceLinks } from "@/config/marketplace-navigation";
 import { charterPath } from "@/features/catalogue/charters/search";
-import { readCharterQuotation } from "@/features/catalogue/charters/quotation";
+import { charterItineraryLabels, readCharterQuotation } from "@/features/catalogue/charters/quotation";
 import { formatTransportDate } from "@/features/catalogue/transport/search";
 import { charterPlaces, charterServices } from "@/server/listings/charters";
 
@@ -14,10 +14,6 @@ export const metadata: Metadata = {
   title: "Travel Bidding · Ghumioo",
   alternates: { canonical: marketplaceLinks.quotations.href },
   robots: { index: false, follow: true },
-};
-
-const itineraryLabels = {
-  "one-way": "One-way", return: "Return trip", "multi-day": "Multi-day trip", "multiple-stops": "Multiple stops",
 };
 
 export default async function TravelBiddingPage({ searchParams }: PageProps<"/custom-trips">) {
@@ -46,7 +42,7 @@ export default async function TravelBiddingPage({ searchParams }: PageProps<"/cu
             <dt>Group size</dt><dd>{context.passengers} {context.passengers === 1 ? "passenger" : "passengers"}</dd>
             <dt>Luggage</dt><dd>{context.bags} {context.bags === 1 ? "bag" : "bags"}</dd>
             {context.vehicle && <><dt>Vehicle preference</dt><dd className="capitalize">{context.vehicle}</dd></>}
-            {context.itinerary && <><dt>Itinerary</dt><dd>{itineraryLabels[context.itinerary]}</dd></>}
+            {context.itinerary && <><dt>Itinerary</dt><dd>{charterItineraryLabels[context.itinerary]}</dd></>}
             {source && <><dt>Charter example</dt><dd>{source.title}</dd></>}
           </dl>
         </section>

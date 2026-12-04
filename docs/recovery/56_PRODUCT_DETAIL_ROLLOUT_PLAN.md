@@ -1,0 +1,14 @@
+# Phase 3D product-detail rollout plan
+
+Begin after product-owner review of Phase 3C. Phase 3D addresses the presentation on the existing 59 product identities. Keep the Attraction admission and Bhaktapur old-town walk pilots as regression baselines. Collect matching opening, selected option, expanded terms and touch evidence for each remaining role before promoting provisional geometry. [Phase 3C evidence](53_SEARCH_RESULTS_ARCHITECTURE.md#reference-evidence)
+
+| Batch | Detail work | Evidence and commercial inputs |
+| --- | --- | --- |
+| Experience and admission | Align product opening, gallery, price action and selection hierarchy. Keep itinerary, difficulty, guide and capacity cues grounded in the existing data. Show known entry tiers, session and accessibility terms in the ticket offer. Exercise expanded itinerary and long entry terms. | Saved Attraction and Bhaktapur captures cover sampled openings and offer states. Seek expanded outdoor itinerary, event opening, selection calendar and touch evidence. Verified itinerary, permits, performance times and media require suppliers. |
+| Accommodation | Keep property, area and room media identifiable. Organize rooms and rate plans around the chosen calendar nights and occupancy. Preserve per-room nightly and total stay prices and the mobile review action. | Obtain matched property and room-rate comparisons and verified room photos, rates, policies and accessibility terms. |
+| Transfers, rentals and charters | Lead with route or pickup context, capacities and one-vehicle rate. Reuse valid date, time, route, return and eligibility preferences in the selection. Keep the quote option visible for custom bus requirements. | Obtain same-role route and rental package details and touch sheets. Assigned fleet, deposits, route restrictions, coverage and terms require commercial evidence. |
+| Pools and wellness | Make pass and service terms, eligible guest rates, treatment duration and preferred date or time readable before opening review. Check valid adult/child and participant price breakdowns. | Obtain same-role day-pass and treatment detail evidence. Verify actual facility and provider, included access, appointment supply and media. |
+
+For each batch, verify opening and full-page views, long English and Nepali content, failed or missing photo, all applicable handoff criteria, stale slugs, related listings, valid and invalid pricing states, keyboard focus and mobile reviews. Capture the agreed five viewport profiles, run targeted axe checks, and preserve canonical metadata and fixture noindex. Keep future booking, payments, supplier inventory, bidding and agency releases governed by their own contracts. [Booking handoff](17_BOOKING_HANDOFF_CONTRACT.md)
+
+Phase 3E owns remaining discovery photography, first-product depth and minor landing refinements. [Image register](10_IMAGE_REQUIREMENTS.md)

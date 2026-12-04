@@ -53,8 +53,8 @@ test("filters real rental attributes, sorts daily prices and preserves URL histo
   await page.goto(`${car}/search?origin=kathmandu&${timing}`);
   const cards = page.locator('[data-slot="rental-card"]');
   await expect(cards).toHaveCount(2);
-  await page.getByRole("combobox", { name: "Sort by" }).click();
-  await page.getByRole("option", { name: "Highest daily rate" }).click();
+  await page.getByRole("button", { name: /^Sort by/ }).click();
+  await page.getByRole("menuitemradio", { name: "Highest daily rate" }).click();
   await expect(cards.first()).toContainText("Kathmandu manual SUV");
   await expect(cards.first()).toContainText("NPR 15,800");
   await page.getByRole("checkbox", { name: "Automatic", exact: true }).check();
@@ -62,7 +62,7 @@ test("filters real rental attributes, sorts daily prices and preserves URL histo
   await expect(cards.first()).toContainText("Kathmandu compact automatic");
   await page.getByRole("checkbox", { name: "SUV", exact: true }).check();
   await expect(page.getByRole("heading", { name: "No matching rental examples" })).toBeVisible();
-  await page.getByRole("button", { name: "Clear all" }).click();
+  await page.getByRole("button", { name: "Clear all filters" }).click();
   await expect(cards).toHaveCount(2);
   await page.goBack();
   await expect(page.getByRole("heading", { name: "No matching rental examples" })).toBeVisible();
@@ -123,7 +123,7 @@ test.describe("rental planner on a narrow touch screen", () => {
     await page.keyboard.press("Escape");
     await expect(trigger).toBeFocused();
     await page.getByRole("button", { name: "Reset rental preferences" }).tap();
-    await trigger.tap();
+    await action.getByRole("button", { name: "Select rental options" }).tap();
     await expect(page.locator("#rental-options").getByRole("alert")).toBeFocused();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
   });

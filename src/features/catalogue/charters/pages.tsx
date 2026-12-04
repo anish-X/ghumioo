@@ -1,8 +1,10 @@
-import Image from "next/image";
+import { DiscoveryHero, DiscoveryProducts, DiscoverySearchPanel, DiscoveryShortcuts } from "@/components/marketplace/discovery-layout";
+import { CatalogueDiscoveryCard } from "../discovery-listing-card";
 import Link from "next/link";
-import { ArrowRight, BusFront, Route, Users } from "lucide-react";
+import { ArrowRight, BusFront, Users } from "lucide-react";
 import { HorizontalCarousel } from "@/components/layout/horizontal-carousel";
-import { Breadcrumb, Container, Section, SectionHeading } from "@/components/layout/layout";
+import { ResultsPage } from "@/components/search/results-layout";
+import { Container } from "@/components/layout/layout";
 import { DestinationCard } from "@/components/marketplace/discovery-cards";
 import { EmptyState } from "@/components/states/states";
 import { Button } from "@/components/ui/button";
@@ -45,56 +47,33 @@ export function CharterPhotoCredits({ includeDestinations = false }: { includeDe
 
 export function CharterLanding() {
   return (
-    <>
-      <section aria-labelledby="charter-title" className="relative isolate bg-foreground text-white" data-slot="charter-hero">
-        <Image src={charterCoachPhoto.src} alt="" fill sizes="100vw" preload className="object-cover object-[center_51%] sm:object-[center_46%]" />
-        <div aria-hidden className="absolute inset-0 bg-black/55" />
-        <Container className="relative flex min-h-48 flex-col justify-end gap-1.5 pt-7 pb-13 sm:min-h-68 sm:pb-17">
-          <h1 id="charter-title" className="text-title font-bold tracking-tight sm:text-hero">Bus Rentals</h1>
-          <p className="max-w-md text-balance text-body">Private coaches and minibuses for group trips across Nepal</p>
-        </Container>
-      </section>
-      <Container className="relative -mt-8 space-y-7 pb-section sm:space-y-9">
-        <div className="space-y-2">
-          <TransportSearchForm {...searchProps} />
-          <p className="text-meta text-muted-foreground">Compare one-way charter examples by route, group size and luggage.</p>
-        </div>
-        <nav aria-label="Charter vehicle classes" className="flex flex-wrap gap-2">
-          {charterClassGroup.options.map(({ id, label }) => (
-            <Button key={id} asChild variant="outline" className="h-touch rounded-pill">
-              <Link href={charterHref(charterSearchPath, { filters: [id] })}><BusFront aria-hidden />{label}</Link>
-            </Button>
-          ))}
-        </nav>
-        <HorizontalCarousel title="Explore charter routes" size="compact">
+    <div data-discovery="charter">
+      <DiscoveryHero title="Bus Rentals" description="Private coaches and minibuses for group trips across Nepal."
+        media={charterCoachPhoto} crop="object-[center_51%] sm:object-[center_46%]" />
+      <DiscoverySearchPanel>
+        <TransportSearchForm {...searchProps} />
+      </DiscoverySearchPanel>
+      <Container className="space-y-section pt-5 pb-section sm:pt-7">
+        <DiscoveryShortcuts title="Charter vehicle classes" items={charterClassGroup.options.map(({ id, label }) => ({
+          label, icon: <BusFront />, href: charterHref(charterSearchPath, { filters: [id] }),
+        }))}>
+          <Link href={charterQuotationHref()} className="focus-ring inline-flex min-h-touch items-center gap-1.5 rounded-md px-1.5 text-label font-semibold text-primary hover:underline">
+            Explore custom trip quotes <ArrowRight className="size-4" aria-hidden />
+          </Link>
+        </DiscoveryShortcuts>
+        <HorizontalCarousel title="Explore charter routes" size="discovery-places">
           {charterContent.discovery.map(({ label, description, origin, destination, media }) => (
-            <DestinationCard key={label} title={label} description={description} media={media}
+            <DestinationCard key={label} title={label} description={description} media={media} landscape
               href={charterHref(charterSearchPath, { origin, destination })} />
           ))}
         </HorizontalCarousel>
-        <Section aria-labelledby="recommended-charters">
-          <SectionHeading id="recommended-charters" title="Recommended charters" description="Illustrative vehicle photos" action={
-            <Button asChild variant="link"><Link href={charterSearchPath}>See all charters <ArrowRight aria-hidden /></Link></Button>
-          } />
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            {charterServices.map((service) => (
-              <CharterCard key={service.id} compact service={service} route={service.routes[0]} href={listingHref(service)} />
-            ))}
-          </div>
-        </Section>
-        <section aria-labelledby="custom-charter-heading" className="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-secondary p-4 sm:p-6">
-          <div className="flex min-w-0 items-start gap-3">
-            <Route aria-hidden className="mt-1 size-5 shrink-0 text-secondary-foreground" />
-            <div className="space-y-1">
-              <h2 id="custom-charter-heading" className="text-card-title font-title">Planning a custom charter?</h2>
-              <p className="text-label text-muted-foreground">Explore Travel Bidding for return trips, extra stops and multi-day itineraries.</p>
-            </div>
-          </div>
-          <Button asChild variant="outline"><Link href={charterQuotationHref()}>Explore custom trip quotes <ArrowRight aria-hidden /></Link></Button>
-        </section>
+        <DiscoveryProducts title="Recommended charters" href={charterSearchPath} actionLabel="See all charters"
+          description="Example one-way fares and capacities. Vehicle photos are illustrative.">
+          {charterServices.map((service) => <CatalogueDiscoveryCard key={service.id} listing={service} />)}
+        </DiscoveryProducts>
         <CharterPhotoCredits includeDestinations />
       </Container>
-    </>
+    </div>
   );
 }
 
@@ -115,13 +94,9 @@ export function CharterResults({ searchParams }: { searchParams: TransportSearch
     });
   }
   return (
-    <Container className="space-y-5 py-4 pb-section sm:space-y-7 sm:pt-6">
-      <Breadcrumb items={[{ label: "Home", href: "/" }, { label: "Bus Rentals", href: charterPath }]} current="Search" />
-      <section aria-labelledby="charter-results-title" className="space-y-3">
-        <h1 id="charter-results-title" className="text-title font-bold tracking-tight">Compare bus charters</h1>
-        <TransportSearchEditor key={JSON.stringify(criteria)} {...searchProps} initial={criteria} />
-        <p className="text-label text-muted-foreground">Example fares cover one vehicle, one way. Vehicle photos are illustrative.</p>
-      </section>
+    <ResultsPage title="Compare bus charters" category={{ name: "Bus Rentals", route: charterPath }}
+      disclosure="Example fares cover one vehicle, one way. Vehicle photos are illustrative."
+      search={<TransportSearchEditor {...searchProps} initial={criteria} />}>
       <section id="results" aria-labelledby="charter-comparison-title" className="scroll-mt-4 space-y-3">
         <h2 id="charter-comparison-title" className="sr-only">Search results</h2>
         {error ? (
@@ -143,7 +118,7 @@ export function CharterResults({ searchParams }: { searchParams: TransportSearch
         )}
       </section>
       {preview && (
-        <section id="vehicle-example" aria-labelledby="charter-preview-title" className="scroll-mt-4 space-y-2 rounded-xl border bg-muted p-4">
+        <section id="vehicle-example" aria-labelledby="charter-preview-title" className="scroll-mt-4 space-y-2 rounded-xl border bg-card p-4">
           <h2 id="charter-preview-title" className="text-card-title font-title">{preview.service.title}</h2>
           <TransportRouteLabel route={preview.route} />
           <p className="text-label text-muted-foreground">{preview.service.terms.summary}</p>
@@ -163,6 +138,6 @@ export function CharterResults({ searchParams }: { searchParams: TransportSearch
         </div>
       )}
       <CharterPhotoCredits />
-    </Container>
+    </ResultsPage>
   );
 }

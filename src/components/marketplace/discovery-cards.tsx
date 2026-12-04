@@ -11,30 +11,31 @@ interface LinkCardProps {
   description?: string;
 }
 
-export function DestinationCard({ href, title, description, media, compact, homepage }: LinkCardProps & {
-  media?: CardMedia; compact?: boolean; homepage?: boolean;
+export function DestinationCard({ href, title, description, media, compact, homepage, landscape }: LinkCardProps & {
+  media?: CardMedia; compact?: boolean; homepage?: boolean; landscape?: boolean;
 }) {
   return (
     <article className={cn("relative isolate overflow-hidden border bg-foreground",
-      homepage ? "aspect-[3/4] rounded-[0.625rem]"
+      landscape ? "aspect-[3/2] rounded-lg border-0 bg-muted"
+        : homepage ? "aspect-[3/4] rounded-lg border-0"
         : compact ? "w-full rounded-(--attractions-card-radius)" : "aspect-destination rounded-xl")}>
       <Link href={href} className="absolute inset-0 after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-white">
-        <CardImage media={media} sizes={homepage ? "(min-width: 640px) 180px, 140px" : "(min-width: 640px) 216px, 60vw"} />
+        <CardImage media={media} sizes={landscape ? "(min-width: 640px) 176px, 140px" : homepage ? "(min-width: 640px) 180px, 140px" : "(min-width: 640px) 216px, 60vw"} />
         <div className={cn("absolute inset-x-0 bottom-0 bg-linear-to-t from-black/85 via-black/70 to-transparent text-white",
-          homepage ? "px-3 pt-8 pb-3" : "px-4 pt-10 pb-4")}>
-          <h3 className={cn("text-card-title font-title", homepage && "leading-tight")}>{title}</h3>
-          {description && <p className={homepage ? "text-meta text-white" : "mt-1 text-meta text-white/90"}>{description}</p>}
+          landscape ? "px-2.5 pt-6 pb-2" : homepage ? "px-3 pt-8 pb-3" : "px-4 pt-10 pb-4")}>
+          <h3 className={cn("font-title", landscape ? "text-label leading-tight wrap-anywhere" : "text-card-title", homepage && "leading-tight")}>{title}</h3>
+          {description && <p className={landscape || homepage ? "text-meta leading-tight text-white" : "mt-1 text-meta text-white/90"}>{description}</p>}
         </div>
       </Link>
     </article>
   );
 }
 
-export function PlaceCard({ id, description, media, compact, homepage }: {
-  id: DestinationId; description?: string; media: CardMedia; compact?: boolean; homepage?: boolean;
+export function PlaceCard({ id, description, media, compact, homepage, landscape }: {
+  id: DestinationId; description?: string; media: CardMedia; compact?: boolean; homepage?: boolean; landscape?: boolean;
 }) {
   const { label, region } = destinationOption(id);
-  return <DestinationCard href={destinationHref(id)} title={label} description={description ?? region} media={media} compact={compact} homepage={homepage} />;
+  return <DestinationCard href={destinationHref(id)} title={label} description={description ?? region} media={media} compact={compact} homepage={homepage} landscape={landscape} />;
 }
 
 type CategoryCardProps = {
@@ -49,8 +50,8 @@ export function CategoryCard({ title, icon, className, variant, ...props }: Cate
   const homepage = variant === "homepage";
   const classes = cn(
     "control-transition focus-ring flex min-w-0 flex-col items-center justify-center rounded-lg bg-card text-center hover:bg-accent",
-    homepage ? "min-h-[3.875rem] justify-start gap-0.5 border border-transparent px-0.5 py-1 sm:min-h-[4.625rem] sm:justify-center sm:gap-1 sm:border-border"
-      : subtype ? "min-h-20 gap-1 px-0.5 py-0.5 sm:min-h-(--attractions-subtype-height) sm:justify-start sm:gap-2 sm:border sm:p-3 sm:hover:border-input"
+    homepage ? "min-h-[4.25rem] gap-1 px-1 py-2 hover:bg-selected sm:min-h-[5.25rem] sm:gap-1.5 sm:bg-muted/55"
+      : subtype ? "min-h-20 gap-1.5 bg-muted/65 px-0.5 py-2.5 hover:bg-selected sm:min-h-(--attractions-subtype-height) sm:gap-2.5 sm:p-3"
       : "min-h-24 gap-2 border px-2 py-3 hover:border-input lg:min-h-[7.5rem]",
     className,
   );

@@ -30,7 +30,7 @@ test("opens a canonical airport service and preserves legacy preview links", asy
   await page.getByRole("link", { name: "Kathmandu airport van", exact: true }).click();
   await expect(page).toHaveURL(/demo-transport-002\/kathmandu-airport-van\?origin=kathmandu&destination=ktm-airport/);
   await expect(page.getByLabel("One-way route")).toHaveValue("kathmandu:ktm-airport");
-  await expect(page.getByText(/airport meeting instructions/)).toBeVisible();
+  await expect(page.getByRole("region", { name: "Pickup and drop-off" }).getByText(/airport meeting instructions/)).toBeVisible();
 
   await page.goto("/categories/transport/search?origin=kathmandu&destination=ktm-airport&passengers=5&bags=4&example=airport-van#vehicle-example");
   const preview = page.getByRole("region", { name: "Kathmandu airport van" });

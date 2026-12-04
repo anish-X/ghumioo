@@ -1,8 +1,7 @@
 import Link from "next/link";
+import { ComparisonRow } from "@/components/marketplace/comparison-row";
 import { ArrowRight, Briefcase, CarFront, Users } from "lucide-react";
-import { CardImage } from "@/components/marketplace/card-image";
 import { PriceDisplay } from "@/components/marketplace/listing-cards";
-import { cn } from "@/lib/utils";
 import { transportPriceUnit } from "./search";
 import type { TransportOption, TransportRoute, TransportService } from "./types";
 
@@ -28,13 +27,19 @@ export function TransportCapacity({ option, showVehicle = true }: { option: Tran
 export function TransportCard({ service, route, option, href, compact }: {
   service: TransportService; route: TransportRoute; option: TransportOption; href: string; compact?: boolean;
 }) {
+  if (!compact) {
+    return <ComparisonRow slot="transport-card" title={service.title} href={href} media={service.media}
+      kind={`${option.name} · ${service.classification.label}`} action="View details"
+      details={<>
+        <div className="text-label font-medium"><TransportRouteLabel route={route} /></div>
+        <TransportCapacity option={option} showVehicle={false} />
+      </>}
+      price={{ amountMinor: option.fare.amountMinor, unit: transportPriceUnit }} />;
+  }
+
   return (
     <article data-slot="transport-card"
-      className={cn("group relative grid min-w-0 items-center gap-3 rounded-xl border bg-card p-3 hover:border-input sm:p-4",
-        !compact && "sm:grid-cols-[7.5rem_minmax(0,1fr)_auto] sm:gap-4")}>
-      {!compact && <div className="relative hidden aspect-[4/3] overflow-hidden rounded-lg bg-muted sm:block">
-        <CardImage media={service.media} sizes="120px" />
-      </div>}
+      className="group relative grid min-w-0 items-center gap-3 rounded-xl border bg-card p-3 hover:border-input sm:p-4">
       <div className="min-w-0 space-y-1.5">
         <p className="text-meta text-muted-foreground">{service.classification.label} · Private vehicle</p>
         <h3 className="text-card-title font-title group-hover:text-link">
@@ -45,8 +50,7 @@ export function TransportCard({ service, route, option, href, compact }: {
         <p className="text-label font-medium"><TransportRouteLabel route={route} /></p>
         <TransportCapacity option={option} />
       </div>
-      <div className={cn("flex flex-wrap items-center justify-between gap-2 border-t pt-2.5",
-        !compact && "sm:flex-col sm:items-end sm:border-t-0 sm:border-l sm:pt-0 sm:pl-4 sm:text-right")}>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2.5">
         <PriceDisplay amountMinor={option.fare.amountMinor} unit={transportPriceUnit} />
         <span aria-hidden="true" className="inline-flex min-h-touch items-center gap-1 rounded-lg bg-secondary px-2.5 text-label font-semibold text-secondary-foreground">
           View details <ArrowRight aria-hidden className="size-4 shrink-0" />

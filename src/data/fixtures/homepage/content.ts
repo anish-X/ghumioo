@@ -20,7 +20,7 @@ export const homepageMedia = {
 
 export const featuredCategories = [
   "tours-experiences", "attraction-tickets", "hotels-stays", "transport",
-  "self-drive-cars", "adventure", "spa-wellness",
+  "self-drive-cars", "adventure",
 ] as const satisfies readonly CategoryId[];
 
 export const featuredDestinations = [

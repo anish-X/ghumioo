@@ -16,7 +16,7 @@ export const stayFilterGroups = [
 ] as const;
 
 export const staySortOptions = [
-  { id: "recommended", label: "Recommended" }, { id: "nightly-asc", label: "Lowest nightly price" },
+  { id: "recommended", label: "Catalogue order" }, { id: "nightly-asc", label: "Lowest nightly price" },
   { id: "nightly-desc", label: "Highest nightly price" },
 ] as const;
 

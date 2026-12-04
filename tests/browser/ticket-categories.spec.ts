@@ -82,11 +82,11 @@ test.describe("club discovery on touch", () => {
   test("applies a late-night filter and opens the age and ID terms", async ({ page }) => {
     await page.goto("/categories/club-tickets");
     await page.getByRole("link", { name: "Club entry", exact: true }).tap();
-    await page.getByRole("button", { name: "Filters", exact: true }).tap();
+    await page.getByRole("button", { name: /^Filters \(\d+\)$/ }).tap();
     const sheet = page.getByRole("dialog", { name: "Filters" });
     await sheet.getByRole("checkbox", { name: "Late night" }).tap();
     await sheet.getByRole("button", { name: "Apply filters" }).tap();
-    await expect(page.getByRole("button", { name: "Filters", exact: true })).toBeFocused();
+    await expect(page.getByRole("button", { name: /^Filters \(\d+\)$/ })).toBeFocused();
     await expect(page).toHaveURL("/categories/club-tickets/search?filter=club&filter=late-night");
     await page.reload();
     await page.getByRole("link", { name: "Lakeside late club entry" }).tap();
@@ -104,8 +104,8 @@ test("validates ticket query values and supports empty-state recovery and price 
   await page.keyboard.press("Escape");
   await expect(page.getByRole("group", { name: "Applied filters" })).toHaveCount(0);
   await page.getByRole("link", { name: "Clear search" }).click();
-  await page.getByRole("combobox", { name: "Sort by" }).click();
-  await page.getByRole("option", { name: "Lowest ticket price" }).click();
+  await page.getByRole("button", { name: /^Sort by/ }).click();
+  await page.getByRole("menuitemradio", { name: "Lowest ticket price" }).click();
   await expect(page.getByRole("region", { name: "Search results" }).getByRole("article").first())
     .toContainText("Pokhara food mela");
 });

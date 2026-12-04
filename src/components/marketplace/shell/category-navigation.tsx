@@ -1,14 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, type PointerEvent, type ReactElement } from "react";
+import { useEffect, useId, useRef, type PointerEvent, type ReactElement } from "react";
 import { usePathname } from "next/navigation";
 import { ChevronDown, LayoutGrid, Menu } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { categoryGroups, type CategoryGroup } from "@/config/categories";
-import { marketplaceDestinationsHref, marketplaceHelp, marketplaceLinks } from "@/config/marketplace-navigation";
+import { marketplaceDestinations, marketplaceHelp, marketplaceLinks } from "@/config/marketplace-navigation";
 import { Container } from "@/components/layout/layout";
 import { cn } from "@/lib/utils";
 import { PreferenceMenu } from "./header-menus";
@@ -44,9 +44,9 @@ function CategoryLinks({ groups = categoryGroups, onNavigate, className }: Categ
   );
 }
 
-export function CategoryMenu({ group, trigger }: { group?: CategoryGroup; trigger?: ReactElement }) {
+function CategoryMenu({ group, active }: { group: CategoryGroup; active: boolean }) {
   const [open, setOpen] = useResponsiveMenu();
-  const label = group?.label ?? "All categories";
+  const { label } = group;
   const content = useRef<HTMLDivElement>(null);
   const hoverOpened = useRef(false);
   const hoverTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -60,7 +60,7 @@ export function CategoryMenu({ group, trigger }: { group?: CategoryGroup; trigge
   }
 
   function onPointerEnter(event: PointerEvent) {
-    if (!group || event.pointerType !== "mouse") return;
+    if (event.pointerType !== "mouse") return;
     clearTimeout(hoverTimer.current);
     if (open) return;
     hoverTimer.current = setTimeout(() => {
@@ -70,7 +70,7 @@ export function CategoryMenu({ group, trigger }: { group?: CategoryGroup; trigge
   }
 
   function onPointerLeave(event: PointerEvent) {
-    if (!group || event.pointerType !== "mouse") return;
+    if (event.pointerType !== "mouse") return;
     clearTimeout(hoverTimer.current);
     if (!hoverOpened.current) return;
     hoverTimer.current = setTimeout(() => {
@@ -83,7 +83,7 @@ export function CategoryMenu({ group, trigger }: { group?: CategoryGroup; trigge
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
-        {trigger ?? <Button type="button" variant={group ? "ghost" : "secondary"} size="sm" className="gap-2 whitespace-nowrap"
+        <Button type="button" variant="ghost" size="sm" className={cn("marketplace-nav-item", active && "bg-accent")}
           onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}
           onClick={(event) => {
             if (!open || !hoverOpened.current) return;
@@ -92,8 +92,8 @@ export function CategoryMenu({ group, trigger }: { group?: CategoryGroup; trigge
             clearTimeout(hoverTimer.current);
             content.current?.querySelector("a")?.focus();
           }}>
-          {!group && <LayoutGrid aria-hidden />}{label}<ChevronDown aria-hidden />
-        </Button>}
+          {label}<ChevronDown aria-hidden />
+        </Button>
       </PopoverTrigger>
       <PopoverContent ref={content} aria-label={label} align="start" sideOffset={8} collisionPadding={16}
         onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}
@@ -106,9 +106,8 @@ export function CategoryMenu({ group, trigger }: { group?: CategoryGroup; trigge
           event.preventDefault();
           hoverOpened.current = false;
         }}
-        className={cn("max-h-[min(75dvh,var(--radix-popover-content-available-height))] overflow-auto overscroll-contain", group ? "w-64 p-2" : "w-220 max-w-[calc(100vw-2rem)] p-3 sm:p-4")}>
-        <CategoryLinks groups={group ? [group] : categoryGroups}
-          onNavigate={() => onOpenChange(false)} className={group ? "grid" : "grid grid-cols-2 lg:grid-cols-4"} />
+        className="max-h-[min(75dvh,var(--radix-popover-content-available-height))] w-64 overflow-auto overscroll-contain p-2">
+        <CategoryLinks groups={[group]} onNavigate={() => onOpenChange(false)} className="grid" />
       </PopoverContent>
     </Popover>
   );
@@ -116,28 +115,30 @@ export function CategoryMenu({ group, trigger }: { group?: CategoryGroup; trigge
 
 export function CategoryDirectory({ trigger }: { trigger?: ReactElement }) {
   const [open, setOpen] = useResponsiveMenu();
+  const directoryId = useId();
+  const pathname = usePathname();
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
-        {trigger ?? <Button type="button" variant="secondary" size="sm" className="gap-2 whitespace-nowrap">
+        {trigger ?? <Button type="button" variant="secondary" size="sm" className="marketplace-nav-item">
           <LayoutGrid aria-hidden />All categories
         </Button>}
       </SheetTrigger>
-      <SheetContent data-slot="homepage-category-directory" className="gap-0 overflow-hidden bg-muted data-[side=right]:w-[min(100%,39rem)]">
+      <SheetContent data-slot="marketplace-category-directory" className="gap-0 overflow-hidden bg-muted data-[side=right]:w-[min(100%,39rem)]">
         <SheetHeader className="shrink-0 border-b bg-background px-4 py-4 sm:px-5">
           <SheetTitle>All categories</SheetTitle>
           <SheetDescription className="sr-only">Browse Ghumioo’s travel categories.</SheetDescription>
         </SheetHeader>
         <nav aria-label="All travel categories" className="min-h-0 space-y-2 overflow-y-auto overscroll-contain p-3 sm:p-4">
           {categoryGroups.map(({ id, label, categories }) => (
-            <section key={id} aria-labelledby={`directory-${id}`} className="rounded-lg bg-background p-3">
-              <h3 id={`directory-${id}`} className="mb-2 text-label font-semibold">{label}</h3>
+            <section key={id} aria-labelledby={`${directoryId}-${id}`} className="rounded-lg bg-background p-3">
+              <h3 id={`${directoryId}-${id}`} className="mb-2 text-label font-semibold">{label}</h3>
               <ul className="grid grid-cols-3 gap-1 sm:grid-cols-5">
                 {categories.map((category) => (
                   <li key={category.id}>
-                    <Link href={category.route} onNavigate={() => setOpen(false)}
-                      className="focus-ring flex h-full min-h-16 flex-col items-center justify-start gap-1 rounded-md px-1 py-2 text-center text-meta leading-4 font-medium hover:bg-accent">
+                    <Link href={category.route} onNavigate={() => setOpen(false)} aria-current={pathname === category.route ? "page" : undefined}
+                      className="focus-ring flex h-full min-h-16 flex-col items-center justify-start gap-1 rounded-md px-1 py-2 text-center text-meta leading-4 font-medium aria-[current=page]:bg-accent hover:bg-accent">
                       <CategoryIllustration id={category.id} />
                       {category.name}
                     </Link>
@@ -156,24 +157,26 @@ export function CategoryNavigation() {
   const pathname = usePathname();
 
   return (
-    <nav aria-label="Marketplace categories" className="hidden border-t lg:block">
-      <Container data-slot="marketplace-category-row" className="flex min-h-14 flex-wrap items-center gap-x-1 gap-y-2 py-2 max-xl:[&>*]:px-3 xl:gap-x-2">
-        {pathname === "/" ? <CategoryDirectory /> : <CategoryMenu />}
-        <Button asChild size="sm" variant="ghost" data-slot="home-destinations-link" className="hidden">
-          <Link href={marketplaceDestinationsHref}>Destinations</Link>
+    <nav aria-label="Marketplace categories" data-slot="marketplace-category-navigation" className="hidden border-t lg:block">
+      <Container data-slot="marketplace-category-row" className="flex min-h-(--marketplace-category-height) items-center gap-0.5 py-1 min-[90rem]:gap-1">
+        <CategoryDirectory />
+        <Button asChild size="sm" variant="ghost" className="marketplace-nav-item">
+          <Link href={marketplaceDestinations.href}>{marketplaceDestinations.label}</Link>
         </Button>
         {categoryGroups.map((group) => {
           const only = group.categories.length === 1 ? group.categories[0] : undefined;
           return only ? (
-            <Button key={group.id} asChild size="sm" variant="ghost">
-              <Link href={only.route} aria-current={pathname === only.route ? "page" : undefined}>{group.label}</Link>
+            <Button key={group.id} asChild size="sm" variant="ghost" className="marketplace-nav-item">
+              <Link href={only.route} aria-current={pathname === only.route ? "page" : undefined}
+                className="aria-[current=page]:bg-accent">{group.label}</Link>
             </Button>
-          ) : <CategoryMenu key={group.id} group={group} />;
+          ) : <CategoryMenu key={group.id} group={group}
+            active={group.categories.some(({ route }) => pathname === route || pathname.startsWith(`${route}/`))} />;
         })}
-        <Button asChild size="sm" variant="ghost" className="ml-auto text-muted-foreground">
+        <Button asChild size="sm" variant="ghost" className="marketplace-nav-item ml-auto text-muted-foreground">
           <Link href={marketplaceLinks.quotations.href}>{marketplaceLinks.quotations.label}</Link>
         </Button>
-        <Button asChild size="sm" variant="ghost" data-slot="home-supplier-link" className="hidden text-muted-foreground">
+        <Button asChild size="sm" variant="ghost" className="marketplace-nav-item text-muted-foreground">
           <Link href={marketplaceLinks.partners.href}>{marketplaceLinks.partners.label}</Link>
         </Button>
       </Container>
@@ -182,9 +185,9 @@ export function CategoryNavigation() {
 }
 
 const mobileEntries = [
+  marketplaceDestinations,
   marketplaceLinks.signIn, marketplaceLinks.register, marketplaceLinks.wishlist, marketplaceLinks.bookings,
-  marketplaceLinks.quotations, marketplaceLinks.partners,
-  marketplaceHelp, { href: marketplaceDestinationsHref, label: "Destinations" },
+  marketplaceLinks.quotations, marketplaceLinks.partners, marketplaceHelp,
 ];
 
 export function MobileNavigation() {
@@ -192,19 +195,19 @@ export function MobileNavigation() {
   const close = () => setOpen(false);
 
   return (
-    <div className="lg:hidden">
+    <div data-slot="marketplace-menu-trigger" className="lg:hidden">
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetTrigger asChild>
           <Button type="button" variant="ghost" size="icon-sm" className="size-touch" aria-label="Open marketplace navigation">
             <Menu aria-hidden />
           </Button>
         </SheetTrigger>
-        <SheetContent aria-label="Marketplace navigation" className="overflow-hidden lg:hidden">
+        <SheetContent aria-label="Marketplace navigation" data-slot="marketplace-menu-content" className="overflow-hidden lg:hidden">
           <SheetHeader className="shrink-0">
             <SheetTitle>Marketplace navigation</SheetTitle>
             <SheetDescription>Browse categories or open your traveller tools.</SheetDescription>
           </SheetHeader>
-          <nav aria-label="Mobile marketplace" className="min-h-0 space-y-5 overflow-y-auto overscroll-contain px-5 pb-5 sm:px-6">
+          <nav aria-label="Marketplace destinations and tools" className="min-h-0 space-y-5 overflow-y-auto overscroll-contain px-5 pb-5 sm:px-6">
             <ul className="grid grid-cols-2 gap-2">
               {mobileEntries.map(({ href, label }) => (
                 <li key={href}>

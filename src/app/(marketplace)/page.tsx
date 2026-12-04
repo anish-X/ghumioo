@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, ChevronRight, MapPin, Route, Wallet } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { Container, Section, SectionHeading } from "@/components/layout/layout";
 import { HorizontalCarousel } from "@/components/layout/horizontal-carousel";
 import { CategoryCard, PlaceCard, PromotionalCard, TrustIndicator } from "@/components/marketplace/discovery-cards";
@@ -39,16 +40,16 @@ const photoCredits = [
 function HomepageHero() {
   return (
     <section aria-labelledby="homepage-title" data-slot="homepage-hero"
-      className="relative z-10 isolate grid min-h-[15.75rem] items-center bg-brand-navy py-6 text-white sm:min-h-[clamp(18rem,22.4vw,24.375rem)] sm:py-9">
+      className="relative z-10 isolate grid min-h-(--homepage-hero-height) items-center bg-brand-navy py-6 text-white sm:py-9">
       <div data-slot="homepage-hero-media" className="absolute inset-0 -z-10">
         <Image src={homepageMedia.hero.src} alt={homepageMedia.hero.alt} fill sizes="100vw" preload
-          className="object-cover object-[56%_50%] sm:object-[center_49%]" />
+          className="object-cover object-[60%_50%] sm:object-[center_47%]" />
         <div className="homepage-hero-shade absolute inset-0" />
       </div>
       <Container className="flex min-w-0 flex-col gap-4 sm:gap-5">
         <div className="space-y-1.5">
-          <h1 id="homepage-title" className="w-fit text-[clamp(2.125rem,3.8vw,3.5rem)] leading-[1.08] font-bold tracking-tight">Explore Nepal</h1>
-          <p className="max-w-120 text-label text-white sm:text-body">Find things to do, places to stay and ways to get there.</p>
+          <h1 id="homepage-title" className="w-fit text-(length:--homepage-display) leading-[1.1] font-semibold tracking-[-0.035em]">Explore Nepal</h1>
+          <p className="max-w-120 text-label text-white sm:text-body">Find your next adventure, a place to stay and everything along the way.</p>
         </div>
         <GlobalSearch variant="hero" listings={marketplaceSearchListings} />
       </Container>
@@ -58,7 +59,7 @@ function HomepageHero() {
 
 function HomepageCategories() {
   return (
-    <nav aria-label="Homepage categories" className="grid grid-cols-4 gap-x-1 gap-y-1 border-b py-2 sm:grid-cols-8 sm:gap-x-2.5 sm:border-0 sm:py-5">
+    <nav aria-label="Homepage categories" className="grid grid-cols-4 gap-2 pt-4 sm:grid-cols-7 sm:gap-3 sm:pt-6">
       {featuredCategories.map((id) => {
         const category = getCategory(id);
         return <CategoryCard key={id} variant="homepage" title={category.name} href={category.route} icon={<CategoryIllustration id={id} />} />;
@@ -68,21 +69,31 @@ function HomepageCategories() {
   );
 }
 
-function TravelCampaign({ title, subtitle, href, media }: {
+const campaignTones = {
+  lake: "bg-[#dff3f8] text-[#123b4d]",
+  heritage: "bg-[#ffebce] text-[#562607]",
+  river: "bg-[#e4eef8] text-[#17345a]",
+};
+
+function TravelCampaign({ title, subtitle, href, media, tone }: {
   title: string;
   subtitle: string;
   href: string;
   media: CardMedia;
+  tone: keyof typeof campaignTones;
 }) {
   return (
-    <Link href={href} className="group relative isolate flex h-full min-h-[8.5rem] items-end overflow-hidden rounded-[0.625rem] bg-brand-navy p-3.5 text-white after:pointer-events-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-white focus-visible:after:ring-inset sm:min-h-40 sm:p-4">
-      <Image src={media.src} alt="" fill sizes="(min-width: 768px) 370px, (min-width: 640px) 40vw, 78vw" className="-z-20 object-cover" />
-      <div className="absolute inset-0 -z-10 bg-linear-to-t from-black/90 via-black/50 to-transparent" />
-      <div>
-        <h3 className="text-lg leading-tight font-semibold group-hover:underline">{title}</h3>
-        <p className="mt-1 flex items-center gap-1 text-meta leading-snug">
-          {subtitle}<ChevronRight aria-hidden className="size-4 shrink-0" />
-        </p>
+    <Link href={href} className={cn("group focus-ring grid h-full min-h-36 grid-cols-[minmax(0,1.14fr)_1fr] overflow-hidden rounded-xl sm:min-h-40", campaignTones[tone])}>
+      <div className="flex flex-col items-start justify-center gap-1.5 p-4">
+        <h3 className="text-lg leading-tight font-semibold sm:text-xl">{title}</h3>
+        <p className="text-meta leading-snug">{subtitle}</p>
+        <span className="mt-1 inline-flex items-center gap-1 rounded-pill bg-white px-2.5 py-1 text-meta font-semibold group-hover:underline">
+          Explore <ChevronRight aria-hidden className="size-3.5" />
+        </span>
+      </div>
+      <div className="relative -ml-2">
+        <Image src={media.src} alt="" fill sizes="(min-width: 1024px) 180px, 40vw"
+          className="object-cover [clip-path:polygon(13%_0,100%_0,100%_100%,0_100%)]" />
       </div>
     </Link>
   );
@@ -104,7 +115,7 @@ function TripIdea({ title, subtitle, href, media }: {
 }) {
   return (
     <Link href={href}
-      className="group grid min-h-29 grid-cols-[minmax(0,1fr)_38%] overflow-hidden rounded-lg border bg-muted hover:border-input sm:min-h-36 sm:grid-cols-[minmax(0,1fr)_45%]">
+      className="group grid min-h-29 grid-cols-[minmax(0,1fr)_38%] overflow-hidden rounded-lg bg-muted hover:bg-secondary sm:min-h-36 sm:grid-cols-[minmax(0,1fr)_45%]">
       <div className="flex min-w-0 flex-col justify-center gap-1.5 p-3 sm:p-5">
         <h3 className="text-card-title font-semibold group-hover:underline sm:text-lg">{title}</h3>
         <p className="text-label text-muted-foreground">{subtitle}</p>
@@ -123,7 +134,7 @@ const biddingStages = [
 function BiddingSection() {
   return (
     <section aria-labelledby="quotation-title" className="rounded-xl border bg-secondary p-4 sm:p-6">
-      <SectionHeading id="quotation-title" title="Travel bidding"
+      <SectionHeading id="quotation-title" title="Travel bidding" compact
         description="See how custom trips will work when private quotations open."
         action={<Button asChild variant="outline" size="sm"><Link href={marketplaceLinks.quotations.href}>Explore Travel Bidding</Link></Button>} />
       <ol className="mt-4 grid grid-cols-2 gap-3 text-label font-medium sm:grid-cols-4">
@@ -143,16 +154,16 @@ export default function Home() {
       <HomepageHero />
       <Container className="pb-section">
         <HomepageCategories />
-        <div className="mt-5 space-y-7 sm:mt-4 sm:space-y-10 lg:mt-6 lg:space-y-12">
+        <div className="mt-5 space-y-(--homepage-section-gap) lg:mt-6">
           <Section aria-labelledby="offers-title" className="space-y-2 sm:space-y-3">
-            <SectionHeading id="offers-title" title="Travel offers" description="Curated trip ideas. Offers are in development." compact />
+            <SectionHeading id="offers-title" title="Travel ideas" compact />
             <ul className="-mx-1 grid auto-cols-[78%] grid-flow-col gap-3.5 overflow-x-auto overscroll-x-contain p-1 snap-x scroll-px-1 sm:auto-cols-[42%] lg:auto-cols-fr lg:grid-cols-3">
               <li className="min-w-0 snap-start"><TravelCampaign title="Lakeside breaks" subtitle="Browse stays around Phewa Lake"
-                href={staySearchHref(stays.searchRoute, { destination: "pokhara" })} media={homepageMedia.phewa} /></li>
+                tone="lake" href={staySearchHref(stays.searchRoute, { destination: "pokhara" })} media={homepageMedia.phewa} /></li>
               <li className="min-w-0 snap-start"><TravelCampaign title="Heritage days" subtitle="Explore the old town of Bhaktapur"
-                href={destinationHref("bhaktapur")} media={homepageMedia.bhaktapur} /></li>
+                tone="heritage" href={destinationHref("bhaktapur")} media={homepageMedia.bhaktapur} /></li>
               <li className="min-w-0 snap-start"><TravelCampaign title="Along the Rapti" subtitle="Explore Chitwan’s river country"
-                href={destinationHref("chitwan")} media={wildlifeMedia.rapti} /></li>
+                tone="river" href={destinationHref("chitwan")} media={wildlifeMedia.rapti} /></li>
             </ul>
           </Section>
 

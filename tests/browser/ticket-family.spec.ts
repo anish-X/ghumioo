@@ -120,7 +120,7 @@ for (const item of cases) {
     test("applies a filter sheet and reviews a ticket estimate without overflow", async ({ page }) => {
       await page.goto(landing);
       await page.getByRole("link", { name: item.facet, exact: true }).tap();
-      const filters = page.getByRole("button", { name: "Filters", exact: true });
+      const filters = page.getByRole("button", { name: "Filters (1)", exact: true });
       await filters.tap();
       const sheet = page.getByRole("dialog", { name: "Filters" });
       await expect(sheet.getByRole("checkbox", { name: item.facet, exact: true })).toBeChecked();

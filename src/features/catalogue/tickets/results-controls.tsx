@@ -5,6 +5,7 @@ import { ArrowDownUp, List, MapPin, Search, SlidersHorizontal } from "lucide-rea
 import { useRouter } from "next/navigation";
 import type { DestinationOption } from "@/components/search/destination-selector";
 import { FilterChip, FilterOptions, type FilterGroup } from "@/components/search/filters";
+import { ResultsSortMenu } from "@/components/search/results-sort-menu";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -94,11 +95,13 @@ interface TicketResultsControlsProps {
   keywordLabel: string;
   placeholder: string;
   dateLabel?: string;
+  pilot: boolean;
   children: ReactNode;
 }
 
 export function TicketResultsControls({
-  path, criteria: committedCriteria, destinations, categoryGroup, entryGroup, count, searchLabel, keywordLabel, placeholder, dateLabel, children,
+  path, criteria: committedCriteria, destinations, categoryGroup, entryGroup, count, searchLabel, keywordLabel, placeholder, dateLabel,
+  pilot, children,
 }: TicketResultsControlsProps) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -113,7 +116,7 @@ export function TicketResultsControls({
     criteria.q,
     destinationLabel,
     criteria.date && visitDate.format(new Date(`${criteria.date}T00:00:00Z`)),
-    criteria.quantity > 1 && `${criteria.quantity} tickets`,
+    (!pilot || criteria.quantity > 1) && `${criteria.quantity} ${criteria.quantity === 1 ? "ticket" : "tickets"}`,
   ].filter(Boolean).join(" · ");
   const categoryCount = categoryGroup.options.filter(({ id }) => criteria.filters.includes(id)).length;
   const applied = groups.flatMap(({ options }) => options).filter(({ id }) => criteria.filters.includes(id));
@@ -125,6 +128,11 @@ export function TicketResultsControls({
       setOptimisticCriteria(next);
       router.push(ticketSearchHref(path, next), { scroll: false });
     });
+  }
+
+  function changeSort(value: string) {
+    const sort = ticketSortOptions.find(({ id }) => id === value);
+    if (sort) update({ ...criteria, sort: sort.id });
   }
 
   const activeFilters = hasFilters && (
@@ -144,7 +152,8 @@ export function TicketResultsControls({
   );
 
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-[17.125rem_minmax(0,1fr)] lg:gap-[1.3125rem]">
+    <div className={cn("grid items-start gap-4 lg:gap-[1.3125rem]",
+      pilot ? "lg:grid-cols-[17.125rem_minmax(0,1fr)]" : "lg:grid-cols-[13rem_minmax(0,1fr)]")}>
       <aside aria-label="Filters" className="hidden min-w-0 space-y-4 rounded-xl border bg-card p-4 lg:block">
         <div className="space-y-2">
           <h3 className="text-base font-semibold">Filters</h3>
@@ -153,19 +162,20 @@ export function TicketResultsControls({
         <fieldset className="min-w-0 border-t pt-1">
           <legend className="pr-2 text-label font-semibold">Destination</legend>
           {places.map(({ id, label, disabled }) => (
-            <label key={id} className="flex min-h-touch items-center gap-3 rounded-md px-1 text-label hover:bg-accent">
+            <label key={id} className={cn("flex min-h-touch items-center gap-3 rounded-md px-1 text-label hover:bg-accent", !pilot && "min-h-8")}>
               <input type="radio" name={destinationName} value={id} checked={criteria.destination === id} disabled={disabled}
-                className="size-4 shrink-0 accent-primary" onChange={() => update({ ...criteria, destination: id })} />
+                className="focus-ring size-4 shrink-0 accent-primary" onChange={() => update({ ...criteria, destination: id })} />
               {label}
             </label>
           ))}
         </fieldset>
-        <FilterOptions groups={groups} selected={criteria.filters} onChange={(filters) => update({ ...criteria, filters })} />
+        <FilterOptions groups={groups} compact={!pilot} selected={criteria.filters} onChange={(filters) => update({ ...criteria, filters })} />
       </aside>
 
-      <div className="min-w-0 space-y-3 lg:space-y-5">
+      <div className={cn("min-w-0 space-y-3", pilot ? "lg:space-y-4" : "lg:space-y-3")}>
         <div data-slot="attraction-results-toolbar"
-          className="flex flex-col gap-2 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-x-4 lg:gap-y-3 lg:rounded-xl lg:border lg:bg-card lg:p-4">
+          className={cn("flex flex-col gap-2 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-x-4 lg:rounded-xl lg:bg-card",
+            "lg:gap-y-1.5 lg:px-3 lg:py-2.5")}>
           <div className="order-3 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 lg:order-first lg:col-span-2">
             <p ref={countRef} role="status" tabIndex={-1} className="w-fit rounded-sm text-label font-semibold">
               {pending ? "Updating results…" : `${count} ${count === 1 ? "example" : "examples"}`}
@@ -177,10 +187,10 @@ export function TicketResultsControls({
           <Dialog open={editing} onOpenChange={setEditing}>
             <DialogTrigger asChild>
               <Button data-slot="attraction-query" type="button" variant="outline"
-                className="h-touch min-w-0 justify-start px-3 text-(length:--text-label)">
+                className={cn("h-touch min-w-0 justify-start px-3 text-(length:--text-label)", "border-transparent bg-muted hover:bg-accent")}>
                 <Search aria-hidden className="text-muted-foreground" />
                 <span className="min-w-0 flex-1 truncate text-left font-medium">
-                  {searchSummary}
+                  {searchSummary || "All destinations"}
                 </span>
                 <span className="text-link">Edit search</span>
               </Button>
@@ -199,11 +209,12 @@ export function TicketResultsControls({
           </Dialog>
 
           <div className="hidden lg:block">
-            <TicketSort value={criteria.sort} onChange={(sort) => update({ ...criteria, sort })} />
+            {pilot ? <TicketSort value={criteria.sort} onChange={(sort) => update({ ...criteria, sort })} />
+              : <ResultsSortMenu options={ticketSortOptions} value={criteria.sort} onChange={changeSort} />}
           </div>
 
           <div data-slot="attraction-touch-controls" role="group" aria-label="Listing controls"
-            className="order-2 grid grid-cols-4 divide-x rounded-lg border max-sm:-mx-5 max-sm:rounded-none max-sm:border-x-0 lg:hidden">
+            className="order-2 grid bg-card grid-cols-4 divide-x rounded-lg border max-sm:-mx-5 max-sm:rounded-none max-sm:border-x-0 lg:hidden">
             <TicketFilterSheet title="Destinations" description="Choose where to browse ticket examples."
               trigger={<Button type="button" variant="ghost" className={cn(touchControl, criteria.destination && "bg-secondary text-secondary-foreground")}>
                 <MapPin className="size-3.5" aria-hidden /><span>Destination</span>
@@ -229,11 +240,13 @@ export function TicketResultsControls({
             <TicketFilterSheet title="Filters" description={dateLabel ? "Narrow the examples by attraction type or entry validity."
                 : `Filter by ${categoryGroup.label.toLowerCase()} or ${entryGroup.label.toLowerCase()}.`}
               trigger={<Button type="button" variant="ghost" className={cn(touchControl, applied.length > 0 && "bg-secondary text-secondary-foreground")}>
-                <SlidersHorizontal className="size-3.5" aria-hidden /><span>Filters</span>
+                <SlidersHorizontal className="size-3.5" aria-hidden /><span>Filters{!pilot && applied.length > 0 ? ` (${applied.length})` : ""}</span>
               </Button>}>
               <TicketFilterDraft groups={groups} selected={criteria.filters} onApply={(filters) => update({ ...criteria, filters })} />
             </TicketFilterSheet>
-            <TicketSort touch value={criteria.sort} onChange={(sort) => update({ ...criteria, sort })} />
+            {pilot ? <TicketSort touch value={criteria.sort} onChange={(sort) => update({ ...criteria, sort })} />
+              : <ResultsSortMenu options={ticketSortOptions} value={criteria.sort} onChange={changeSort}
+                display="Sort" className={cn(touchControl, "w-full border-0", criteria.sort !== "recommended" && "bg-secondary text-secondary-foreground")} /> }
           </div>
           {hasFilters && <div className="order-4 lg:hidden">{activeFilters}</div>}
         </div>

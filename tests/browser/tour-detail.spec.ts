@@ -24,11 +24,12 @@ test("uses canonical primary links across marketplace discovery and preserves fi
   await expect(page).toHaveURL(detail);
 });
 
-test("keeps the inline itinerary as a separate link", async ({ page }) => {
-  await page.goto(results);
-  await page.getByRole("link", { name: `Preview itinerary: ${name}` }).click();
+test("keeps explicit itinerary preview URLs below the results", async ({ page }) => {
+  await page.goto(results + "&example=bhaktapur-walk#example");
+  await expect(page.getByRole("link", { name: /Preview itinerary/ })).toHaveCount(0);
   await expect(page).toHaveURL(/example=bhaktapur-walk#example$/);
   const preview = page.getByRole("region", { name, exact: true });
+  await expect(page.locator("#results ~ #example")).toBeVisible();
   await expect(preview.getByText("Example itinerary", { exact: true })).toBeVisible();
   await expect(preview.getByRole("link", { name: "View full details" })).toHaveAttribute("href", detail);
   await preview.getByRole("link", { name: "Close preview" }).click();

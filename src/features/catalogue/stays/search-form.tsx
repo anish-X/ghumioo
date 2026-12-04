@@ -1,13 +1,13 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { format, parseISO } from "date-fns";
 import { Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import type { DateRange } from "react-day-picker";
 import { DateRangeSelector, GuestSelector } from "@/components/search/date-and-guest-selectors";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { ResultsEditor } from "@/components/search/results-editor";
 import { normalizeMarketplaceQuery } from "@/config/marketplace-navigation";
 import { cn } from "@/lib/utils";
 import { StayDestinationInput, type StaySuggestion } from "./destination-input";
@@ -60,7 +60,7 @@ export function StaySearchForm({
   return (
     <form role="search" aria-label="Search hotels and stays" aria-busy={pending}
       className={cn("grid min-w-0 items-end gap-2 rounded-xl bg-card text-foreground",
-        compact ? "lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1.15fr)_minmax(0,1fr)_auto]"
+        compact ? "sm:grid-cols-2"
           : "border p-3 sm:grid-cols-2 sm:p-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1.15fr)_minmax(0,1fr)_auto]")}
       onSubmit={(event) => {
         event.preventDefault();
@@ -94,41 +94,15 @@ export function StaySearchForm({
 }
 
 export function StayResultsSearch(props: StaySearchFormProps & { initial: StayCriteria }) {
-  const [open, setOpen] = useState(false);
-  const sheetTitle = useRef<HTMLHeadingElement>(null);
   const { q, fromDate, toDate, adults, rooms, children } = props.initial;
   const dates = fromDate && toDate ? `${formatStayDate(fromDate)} – ${formatStayDate(toDate)}` : "Any dates";
   const guests = adults + children;
 
   return (
-    <>
-      <div className="hidden rounded-xl border bg-card p-2 lg:block"><StaySearchForm {...props} compact /></div>
-      <div className="lg:hidden">
-        <Sheet open={open} onOpenChange={setOpen}>
-          <SheetTrigger asChild>
-            <button type="button" className="focus-ring flex min-h-14 w-full items-start justify-between gap-1 rounded-lg border bg-card p-3 text-left hover:border-input">
-              <span className="min-w-0">
-                <span className="block wrap-anywhere text-label font-semibold">{q || props.destinationLabel || "All destinations"}</span>
-                <span className="block text-meta text-muted-foreground">{dates} · {guests} {guests === 1 ? "guest" : "guests"} · {rooms} {rooms === 1 ? "room" : "rooms"}</span>
-              </span>
-              <span className="shrink-0 text-label font-semibold text-link">Edit search</span>
-            </button>
-          </SheetTrigger>
-          <SheetContent side="bottom" className="max-h-[92dvh] overflow-y-auto overscroll-contain"
-            onOpenAutoFocus={(event) => {
-              event.preventDefault();
-              sheetTitle.current?.focus();
-            }}>
-            <SheetHeader>
-              <SheetTitle ref={sheetTitle} tabIndex={-1}>Edit stay search</SheetTitle>
-              <SheetDescription>Update your destination, dates and party.</SheetDescription>
-            </SheetHeader>
-            <div className="px-5 pb-5">
-              <StaySearchForm {...props} compact afterSubmit={() => setOpen(false)} />
-            </div>
-          </SheetContent>
-        </Sheet>
-      </div>
-    </>
+    <ResultsEditor summary={[q, props.destinationLabel].filter(Boolean).join(" · ") || "All destinations"}
+      preferences={`${dates} · ${guests} ${guests === 1 ? "guest" : "guests"} · ${rooms} ${rooms === 1 ? "room" : "rooms"}`}
+      title="Edit stay search" description="Update your destination, dates and party.">
+      {(close) => <StaySearchForm {...props} key={JSON.stringify(props.initial)} afterSubmit={close} compact />}
+    </ResultsEditor>
   );
 }

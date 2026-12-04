@@ -1,0 +1,17 @@
+# Phase 3A storefront design contract
+
+The role decisions below record the Phase 3A baseline. The [Phase 3A.1 visual language contract](46_VISUAL_LANGUAGE_CONTRACT.md) supersedes the scoped homepage, global search, Attraction Tickets and Bhaktapur tour presentation for the next product-owner review.
+
+The [approved Attractions landing contract](../audit/11_REVISED_DESIGN_CONTRACT.md) remains the measured baseline for that role. The following storefront variants are offered for product-owner review. Values are CSS pixels unless indicated otherwise.
+
+| Role | Decision and basis |
+| --- | --- |
+| Header | **Observed** desktop utility plus discovery rows. **Deliberate adaptation** 64 px utility, 60 px on Attractions landing, 48 px desktop category row with one directory and grouped popovers. Desktop homepage is sticky with scroll padding. Other pages use an in-flow shell with commerce-specific anchors. Phone main navigation uses the existing sheet and 44 px primary targets. |
+| Homepage | **Observed** photo-led opening, prominent search, eight local shortcuts, campaign strip, portrait destinations, four desktop experience tracks and grouped footer. **Deliberate adaptation** existing 74vw/1168 px ceiling at wide widths and page gutters below 1280, 252 px phone hero and 288–390 px larger hero, search 736 × 56 maximum, 3:4 destination tiles, 8:5 experience and 3:2 stay cards. Keep localized scrims and a mobile crop. |
+| Attraction landing | **Measured** 1160 px desktop ceiling, 340 px desktop hero, 800 × 56 search, 140 × 44 action, 148 × 119 subtype tile and 216 px track with 8:5 media. Phone retains search-first, 20 px gutter, four supported subtypes and 163 px tracks. **Deliberate adaptation** original images and lighter directional scrim, no app promotion, retain date preference. |
+| Attraction results | **Measured** 132 px short desktop hero, 56 px breadcrumb, 274 px sidebar and 275 px wide card tracks at 1440/1280. **Deliberate adaptation** 20 px result gaps, white and neutral surfaces, one phone feed, two tablet tracks, four phone controls and a compact desktop editable toolbar. |
+| Attraction detail | **Observed** photo followed by title and location, package tabs, price and sticky summary. **Deliberate adaptation** 1160 px cap, single 7:3 photo in the desktop detail column beside a 300 px price summary, 16:9 phone frame and bottom action, border-led package selection and existing date/dialog primitives. **Unavailable** exact same-role CSS and mobile reference. |
+| Typography | **Measured** reference Attraction titles 44/58 desktop and 24/28 touch, compact product 14/21, result product 16/24. **Deliberate adaptation** local Geist, accessible system fallback and no fixed text heights. Full hierarchy in the [design system](../DESIGN_SYSTEM.md). |
+| Color and photography | **Deliberate adaptation** orange actions with dark navy foreground and a dark boundary on pilot surfaces, deep navy titles, blue links and focus, warm selection tints and restrained logo accents. Preserve photo highlights away from text and use a legibility scrim where required. Keep missing media, sample terms and price basis visible. |
+
+Use a tolerance of 4 px for fixed Attractions measurements and 8 px for equivalent fold landmarks. Log deviations for the second navigation row, fixture disclosure, local controls and differing campaign states. Other roles use structural comparison where CSS measurements are unavailable. [Evidence coverage](41_REFERENCE_EVIDENCE_MATRIX.md)

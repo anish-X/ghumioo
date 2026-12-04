@@ -5,9 +5,12 @@ import {
   Tent, Theater, Trees, Trophy, Utensils, type LucideIcon,
 } from "lucide-react";
 import { HorizontalCarousel } from "@/components/layout/horizontal-carousel";
-import { Container, ResponsiveGrid, Section, SectionHeading } from "@/components/layout/layout";
+import { Container, Section, SectionHeading } from "@/components/layout/layout";
 import { CategoryCard, PlaceCard } from "@/components/marketplace/discovery-cards";
-import { PriceDisplay, TicketCard, TicketResultCard } from "@/components/marketplace/listing-cards";
+import { PriceDisplay, TicketCard } from "@/components/marketplace/listing-cards";
+import { DiscoveryHero, DiscoveryProducts, DiscoverySearchPanel, DiscoveryShortcuts } from "@/components/marketplace/discovery-layout";
+import { CatalogueDiscoveryCard } from "../discovery-listing-card";
+import { ticketListings } from "@/server/listings/tickets";
 import { Button } from "@/components/ui/button";
 import type { TicketBatchCategory } from "@/config/categories";
 import { ticketPhotoCredits } from "@/data/fixtures/tickets/catalogue";
@@ -18,6 +21,13 @@ import { ticketPreferenceHref } from "./packages";
 import { TicketSearchForm } from "./search-form";
 import { findTicketListings, parseTicketSearch, ticketSearchHref, type TicketSearchParams } from "./search";
 import type { TicketContent, TicketIcon, TicketListing } from "./types";
+
+const attractionTypeColors: Record<string, string> = {
+  heritage: "#b74a1a",
+  museum: "#6b50bb",
+  garden: "#08795f",
+  viewpoint: "#2862ba",
+};
 
 const icons: Record<TicketIcon, LucideIcon> = {
   landmark: Landmark, gallery: GalleryVerticalEnd, trees: Trees, mountain: Mountain,
@@ -57,33 +67,69 @@ function SampleTicket({ listing, content, href }: { listing: TicketListing; cont
   );
 }
 
-export function TicketLanding({ category, content }: TicketPageProps) {
+function EventTicketLanding({ category, content }: TicketPageProps) {
   const path = category.searchRoute;
-  const attraction = category.id === "attraction-tickets";
+  const examples = ticketListings.filter((listing) => listing.category.id === category.id);
+  const featured = category.id === "club-tickets"
+    ? [...examples.filter(({ source }) => source.facet === "late-night"), ...examples.filter(({ source }) => source.facet === "evening")]
+    : examples;
+
+  return (
+    <div data-page={category.id} data-discovery="tickets">
+      <DiscoveryHero title={category.name} description={content.description} media={content.hero}
+        crop={category.id === "club-tickets" ? "object-[center_52%]" : "object-[center_45%]"} />
+      <DiscoverySearchPanel>
+        <TicketSearchForm path={path} label={`Search ${category.name}`} keywordLabel={content.keywordLabel}
+          placeholder={content.placeholder} destinations={content.destinations} className="discovery-query" />
+      </DiscoverySearchPanel>
+      <Container className="space-y-section pt-5 pb-section sm:pt-7">
+        <div className="flex flex-col gap-2 lg:flex-row lg:items-end lg:gap-x-6">
+          <DiscoveryShortcuts id="ticket-subtypes" title={content.browseHeading} items={content.types.map(({ id, label, icon }) => {
+            const Icon = icons[icon];
+            return { label, icon: <Icon />, href: ticketSearchHref(path, { filters: [id] }) };
+          })} />
+          {content.collectionHeading && (
+            <DiscoveryShortcuts id="ticket-collection" title={content.collectionHeading} items={content.facet.options.map(({ id, label }) => ({
+              label, href: ticketSearchHref(path, { filters: [id] }),
+            }))} />
+          )}
+        </div>
+        <DiscoveryProducts title={content.featuredHeading} href={path}
+          description="Catalogue preview. Example admission and prices in NPR per ticket. Photos are illustrative.">
+          {featured.map((listing) => <CatalogueDiscoveryCard key={listing.id} listing={listing} />)}
+        </DiscoveryProducts>
+        <HorizontalCarousel title={content.destinationHeading} size="discovery-places">
+          {content.destinations.map(({ id, region, media }) => <PlaceCard key={id} id={id} description={region} media={media} landscape />)}
+        </HorizontalCarousel>
+        <Section aria-labelledby="ticket-planning">
+          <SectionHeading id="ticket-planning" title="Before you go" />
+          <p className="rounded-lg bg-muted p-4 text-label text-muted-foreground">{content.planning}</p>
+        </Section>
+        <TicketCredits content={content} />
+      </Container>
+    </div>
+  );
+}
+
+export function TicketLanding({ category, content }: TicketPageProps) {
+  if (category.id !== "attraction-tickets") return <EventTicketLanding category={category} content={content} />;
+
+  const path = category.searchRoute;
   const [featuredDestination] = content.destinations;
-  const titleId = attraction ? "attractions-title" : "ticket-title";
-  const subtypesId = attraction ? "attractions-subtypes" : "ticket-subtypes";
-  const grid = attraction ? "[--container-page:var(--attractions-content-width)] max-sm:[--page-gutter:1.25rem]"
-    : "[--container-page:72.5rem] max-sm:[--page-gutter:1.25rem]";
-  const description = "Catalogue preview. Example admission and prices in NPR per ticket.";
+  const grid = "[--container-page:var(--attractions-content-width)] max-sm:[--page-gutter:1.25rem]";
   const browseAll = <Button asChild size="sm" variant="outline" className="h-touch"><Link href={path}>Browse all</Link></Button>;
 
   return (
-    <div data-page={attraction ? "attractions-landing" : category.id}>
-      <section data-slot={attraction ? "attractions-hero" : "ticket-hero"} aria-labelledby={titleId}
-        className="relative isolate bg-foreground text-white">
+    <div data-page="attractions-landing">
+      <section data-slot="attractions-hero" aria-labelledby="attractions-title" className="relative isolate bg-foreground text-white">
         <Image src={content.hero.src} alt="" fill sizes="100vw" preload className="object-cover object-center" />
-        <div aria-hidden className={attraction
-          ? "absolute inset-0 bg-linear-to-t from-black/80 via-black/60 to-black/40 sm:bg-linear-to-r sm:from-black/80 sm:via-black/55 sm:to-black/10"
-          : "absolute inset-0 bg-black/65"} />
+        <div aria-hidden className="attractions-hero-shade absolute inset-0" />
         <Container className={`relative ${grid}`}>
           <TicketSearchForm path={path} label={`Search ${category.name}`} keywordLabel={content.keywordLabel}
             placeholder={content.placeholder} dateLabel={content.dateLabel} destinations={content.destinations}
             heroHeading={
               <div className="max-w-xl space-y-1">
-                <h1 id={titleId} className={attraction
-                  ? "text-2xl leading-7 font-semibold sm:text-(length:--attractions-display-size) sm:leading-(--attractions-display-leading)"
-                  : "text-3xl leading-tight font-semibold sm:text-[2.75rem]"}>{category.name}</h1>
+                <h1 id="attractions-title" className="text-2xl leading-7 font-semibold sm:text-(length:--attractions-display-size) sm:leading-(--attractions-display-leading)">{category.name}</h1>
                 <p className="text-meta leading-5 sm:text-body sm:leading-6">{content.description}</p>
               </div>
             } />
@@ -91,73 +137,39 @@ export function TicketLanding({ category, content }: TicketPageProps) {
       </section>
 
       <Container className={`space-y-7 pt-3 pb-section sm:space-y-8 sm:pt-9 ${grid}`}>
-        <div className={attraction ? undefined : "grid items-start gap-5 lg:grid-cols-[minmax(0,40rem)_minmax(0,1fr)] lg:gap-8"}>
-          <section aria-labelledby={subtypesId} className={attraction ? undefined : "space-y-3"}>
-            {attraction ? <h2 id={subtypesId} className="sr-only">{content.browseHeading}</h2>
-              : <SectionHeading id={subtypesId} title={content.browseHeading} />}
-            <ul className={attraction
-              ? "grid grid-cols-4 gap-2 sm:grid-cols-[repeat(4,var(--attractions-subtype-width))] sm:gap-5"
-              : "grid grid-cols-2 gap-2 min-[375px]:grid-cols-4 sm:max-w-[40rem] sm:gap-4"}>
+        <div>
+          <section aria-labelledby="attractions-subtypes">
+            <h2 id="attractions-subtypes" className="mb-3 text-card-title font-semibold">{content.browseHeading}</h2>
+            <ul className="grid grid-cols-4 gap-2 sm:grid-cols-[repeat(4,var(--attractions-subtype-width))] sm:gap-5">
               {content.types.map(({ id, label, icon }) => {
                 const Icon = icons[icon];
                 return (
                   <li key={id} className="min-w-0">
-                    <CategoryCard variant={attraction ? "attraction-subtype" : undefined}
-                      className={attraction ? "h-full" : "h-full min-h-16 gap-1 px-0.5 py-2 min-[375px]:min-h-20 min-[375px]:gap-2 sm:px-2"} title={label} icon={<Icon />}
+                    <CategoryCard variant="attraction-subtype" className="h-full" title={label}
+                      icon={<Icon style={{ color: attractionTypeColors[id] }} strokeWidth={2} />}
                       href={ticketSearchHref(path, { filters: [id] })} />
                   </li>
                 );
               })}
             </ul>
           </section>
-          {content.collectionHeading && (
-            <Section aria-labelledby="ticket-collection">
-              <SectionHeading id="ticket-collection" title={content.collectionHeading} />
-              <ul className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-                {content.facet.options.map(({ id, label }) => (
-                  <li key={id}>
-                    <Button asChild variant="outline" className="min-h-touch w-full px-2 text-label whitespace-normal sm:w-auto sm:px-4">
-                      <Link href={ticketSearchHref(path, { filters: [id] })}>{label}</Link>
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            </Section>
-          )}
         </div>
-
-        {attraction ? (
-          <HorizontalCarousel title={content.featuredHeading} size="attraction-discovery" description={description} action={browseAll}>
-            {featuredDestination && (
-              <PlaceCard id={featuredDestination.id} media={featuredDestination.media} description={featuredDestination.region} compact />
-            )}
-            {content.listings.map((listing) => {
-              const detail = findListingBySource(category.id, listing.id);
-              return <SampleTicket key={listing.id} listing={listing} content={content}
-                href={detail ? listingHref(detail) : ticketSearchHref(path, {}, listing.id)} />;
-            })}
-          </HorizontalCarousel>
-        ) : (
-          <Section aria-labelledby="ticket-ideas">
-            <SectionHeading id="ticket-ideas" title={content.featuredHeading} description={description} action={browseAll} compact />
-            <ResponsiveGrid variant="results" className="gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {content.listings.map((listing) => {
-                const detail = findListingBySource(category.id, listing.id);
-                return <TicketResultCard key={listing.id} title={listing.title} media={listing.media}
-                  href={detail ? listingHref(detail) : ticketSearchHref(path, {}, listing.id)}
-                  location={listing.venue} ticketType={content.types.find(({ id }) => id === listing.type)?.label ?? category.name}
-                  admission={listing.admission} tier={listing.tier} price={{ amountMinor: listing.amountMinor }} />;
-              })}
-            </ResponsiveGrid>
-          </Section>
-        )}
-
+        <HorizontalCarousel title={content.featuredHeading} size="attraction-discovery"
+          description="Catalogue preview. Example admission and prices in NPR per ticket." action={browseAll}>
+          {featuredDestination && (
+            <PlaceCard id={featuredDestination.id} media={featuredDestination.media} description={featuredDestination.region} compact />
+          )}
+          {content.listings.map((listing) => {
+            const detail = findListingBySource(category.id, listing.id);
+            return <SampleTicket key={listing.id} listing={listing} content={content}
+              href={detail ? listingHref(detail) : ticketSearchHref(path, {}, listing.id)} />;
+          })}
+        </HorizontalCarousel>
         <HorizontalCarousel title={content.destinationHeading} size="compact">
           {content.destinations.map(({ id, region, media }) => (
             <PlaceCard key={id} id={id} description={region} media={media} />
           ))}
         </HorizontalCarousel>
-
         <Section aria-labelledby="ticket-planning">
           <SectionHeading id="ticket-planning" title="Before you go" />
           <p className="rounded-xl border bg-muted p-4 text-label text-muted-foreground sm:p-6">{content.planning}</p>
@@ -184,8 +196,8 @@ export function TicketResults({ category, content, searchParams }: TicketPagePro
   else if (content.schedule && criteria.date) emptyDescription = "No examples have a published schedule for this date.";
 
   const ticketPreview = preview && (
-    <Section id="ticket-example" aria-labelledby="ticket-example-title" className="scroll-mt-4 rounded-xl border bg-muted p-4 sm:p-6">
-      <SectionHeading id="ticket-example-title" title={preview.title} description="Example admission"
+    <Section id="ticket-example" aria-labelledby="ticket-example-title" className="scroll-mt-4 space-y-3 rounded-xl border bg-card p-4">
+      <SectionHeading id="ticket-example-title" compact title={preview.title} description="Example admission"
         action={<Button asChild size="sm" variant="outline"><Link href={`${ticketSearchHref(path, criteria)}#results`}>Close preview</Link></Button>} />
       <div className="space-y-2">
         <dl className="flex flex-wrap gap-x-6 gap-y-2 text-label">

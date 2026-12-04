@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Container } from "@/components/layout/layout";
 import { categoryGroups } from "@/config/categories";
-import { marketplaceHelp, marketplaceLinks } from "@/config/marketplace-navigation";
+import { marketplaceDestinations, marketplaceHelp, marketplaceLinks } from "@/config/marketplace-navigation";
 import { MarketplaceLogo } from "./marketplace-logo";
 
 interface FooterLink {
@@ -15,7 +15,7 @@ const featuredCategories = categoryGroups.flatMap(({ categories }) => {
 });
 
 const footerGroups: { label: string; links: readonly FooterLink[] }[] = [
-  { label: "Explore", links: featuredCategories },
+  { label: "Explore", links: [marketplaceDestinations, ...featuredCategories] },
   { label: "Traveller tools", links: [marketplaceLinks.quotations, marketplaceLinks.wishlist, marketplaceLinks.bookings, marketplaceHelp] },
   { label: "Ghumioo", links: [marketplaceLinks.partners, marketplaceLinks.signIn, marketplaceLinks.register] },
 ];

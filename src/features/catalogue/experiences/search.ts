@@ -6,8 +6,8 @@ import type { ExperienceCategoryContent, ExperienceListing } from "./types";
 export const maxExperienceGuests = 16;
 
 export const experienceSortOptions = [
-  { id: "recommended", label: "Recommended" },
-  { id: "price-asc", label: "Lowest price" },
+  { id: "recommended", label: "Catalogue order" },
+  { id: "price-asc", label: "Lowest per-guest price" },
   { id: "duration-asc", label: "Shortest duration" },
 ] as const;
 

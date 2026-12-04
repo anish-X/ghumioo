@@ -6,6 +6,7 @@ import { ChevronDown } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { DestinationSelector, type DestinationOption } from "@/components/search/destination-selector";
 import { DateSelector, GuestSelector } from "@/components/search/date-and-guest-selectors";
+import { ResultsEditor } from "@/components/search/results-editor";
 import { SearchInput } from "@/components/search/search-fields";
 import { Button } from "@/components/ui/button";
 import { normalizeMarketplaceQuery } from "@/config/marketplace-navigation";
@@ -24,10 +25,11 @@ interface ExperienceSearchFormProps {
   parkSearch: boolean;
   initial?: ExperienceCriteria;
   className?: string;
+  onSubmitted?: () => void;
 }
 
 export function ExperienceSearchForm({
-  searchRoute, label, placeholder, destinations, parkSearch, initial = defaultExperienceCriteria, className,
+  searchRoute, label, placeholder, destinations, parkSearch, initial = defaultExperienceCriteria, className, onSubmitted,
 }: ExperienceSearchFormProps) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -60,6 +62,7 @@ export function ExperienceSearchForm({
           ...initial, q: normalizeMarketplaceQuery(q), destination, date: travelDate,
           adults: guests.adults, children: guests.children,
         })));
+        onSubmitted?.();
       }}
     >
       <SearchInput label="What would you like to do?" value={q} onChange={setQuery} placeholder={placeholder} />
@@ -99,5 +102,19 @@ export function ExperienceSearchForm({
         {dateError && <p role="alert" className="mt-2 field-error">Choose today or a future travel date.</p>}
       </div>
     </form>
+  );
+}
+
+export function ExperienceSearchEditor({ summary, preferences, ...props }: ExperienceSearchFormProps & {
+  initial: ExperienceCriteria;
+  summary: string;
+  preferences: string;
+}) {
+  return (
+    <ResultsEditor summary={summary} preferences={preferences} title="Edit experience search"
+      description="Change your keyword, destination or travel preferences.">
+      {(close) => <ExperienceSearchForm {...props} key={JSON.stringify(props.initial)}
+        className="max-w-none border-0 p-0 sm:p-0" onSubmitted={close} />}
+    </ResultsEditor>
   );
 }

@@ -30,7 +30,7 @@ export interface TransportService extends ListingIdentity {
   classification: { id: string; label: string };
   routes: readonly [TransportRoute, ...TransportRoute[]];
   options: readonly [TransportOption, ...TransportOption[]];
-  media: CardMedia;
+  media?: CardMedia;
 }
 
 export interface TransportPreference {

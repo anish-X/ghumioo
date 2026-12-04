@@ -74,12 +74,12 @@ export const ticketFixtures: Record<TicketBatchCategory["id"], TicketContent> = 
       {
         id: "pokhara-garden", title: "Pokhara lakeside garden pass", destination: "pokhara",
         venue: "Phewa lakeside area", type: "garden", facet: "day-entry", admission: "Daytime admission",
-        tier: "Standard entry", amountMinor: 45000, media: media.phewa,
+        tier: "Standard entry", amountMinor: 45000, media: media.annapurna,
         terms: "The sample includes walking paths. Confirm garden access and closure dates with the operator.",
         detail: {
           id: "demo-attraction-003", slug: "pokhara-lakeside-garden-pass", packageId: "standard-entry",
           overview: "Plan a daytime garden visit in the Phewa lakeside area of Pokhara. The sample pass includes walking paths.",
-          photoCredit: "Phewa Lake",
+          photoCredit: "Mountains and Phewa",
           highlights: ["Walk the garden paths."],
           conditions: { inclusions: ["Access to walking paths"] },
         },
@@ -97,7 +97,7 @@ export const ticketFixtures: Record<TicketBatchCategory["id"], TicketContent> = 
       },
     ],
     planning: "Check opening hours, the entrance location, ticket validity and any documents needed at the gate.",
-    photoCredits: ["Bhaktapur Durbar Square", "Boudhanath", "Phewa Lake", "Bandipur main street"],
+    photoCredits: ["Bhaktapur Durbar Square", "Boudhanath", "Phewa Lake", "Mountains and Phewa", "Bandipur main street"],
   },
   "club-tickets": {
     hero: thamelMedia,

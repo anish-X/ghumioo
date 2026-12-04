@@ -13,6 +13,7 @@ export const marketplaceLinks = {
 
 export const marketplaceHelp = { href: "/help", label: "Help" } as const;
 export const marketplaceDestinationsHref = "/search?type=destination";
+export const marketplaceDestinations = { href: marketplaceDestinationsHref, label: "Destinations" } as const;
 
 export const plannedMarketplacePaths = Object.values(marketplaceLinks).map(({ href }) => href);
 

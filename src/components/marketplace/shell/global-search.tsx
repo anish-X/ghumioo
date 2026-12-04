@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { Suspense, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowUpRight, Search } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,8 +12,23 @@ import {
 } from "@/config/marketplace-navigation";
 import { cn } from "@/lib/utils";
 
-export function GlobalSearch({ variant = "header", listings }: {
+export function MarketplaceHeaderSearch({ listings }: { listings: readonly MarketplaceSearchListing[] }) {
+  const isResults = usePathname() === "/search";
+  const search = <GlobalSearch listings={listings} />;
+
+  return isResults
+    ? <Suspense fallback={search}><CurrentResultsSearch listings={listings} /></Suspense>
+    : search;
+}
+
+function CurrentResultsSearch({ listings }: { listings: readonly MarketplaceSearchListing[] }) {
+  const term = normalizeMarketplaceQuery(useSearchParams().get("q") ?? "");
+  return <GlobalSearch key={term} initialQuery={term} listings={listings} />;
+}
+
+export function GlobalSearch({ variant = "header", listings, initialQuery = "" }: {
   variant?: "header" | "hero";
+  initialQuery?: string;
   listings: readonly MarketplaceSearchListing[];
 }) {
   const hero = variant === "hero";
@@ -22,7 +37,7 @@ export function GlobalSearch({ variant = "header", listings }: {
   const listId = useId();
   const headingId = useId();
   const feedbackId = useId();
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const term = normalizeMarketplaceQuery(query);
@@ -66,7 +81,7 @@ export function GlobalSearch({ variant = "header", listings }: {
   return (
     <form action="/search" role="search" aria-label={hero ? "Homepage search" : "Marketplace search"}
       data-slot={hero ? "homepage-search" : "marketplace-search"}
-      className={hero ? "relative w-full max-w-[46rem]" : "min-w-0 flex-1 lg:relative lg:max-w-100"}
+      className={hero ? "relative w-full max-w-(--homepage-search-width)" : "min-w-0 flex-1 lg:relative lg:max-w-(--marketplace-search-width)"}
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) close(); }}
       onSubmit={(event) => {
         event.preventDefault();
@@ -80,7 +95,7 @@ export function GlobalSearch({ variant = "header", listings }: {
           input.current?.focus();
         }
       }}>
-      <div className={cn("relative", hero && "flex min-h-13 items-center gap-1 rounded-lg bg-background p-1 sm:min-h-14")}>
+      <div className={cn("relative", hero && "flex min-h-13 items-center gap-1 rounded-lg bg-background p-1.5 sm:min-h-14")}>
         <Input
           ref={input}
           aria-label={hero ? "Search Nepal" : "Search Ghumioo"}
@@ -109,7 +124,7 @@ export function GlobalSearch({ variant = "header", listings }: {
         {hero ? (
           <>
             <Search className="pointer-events-none absolute left-4 size-4 text-muted-foreground" aria-hidden />
-            <Button type="submit" data-slot="homepage-search-submit" className="h-touch shrink-0 px-4 sm:h-12 sm:min-w-28">Search</Button>
+            <Button type="submit" data-slot="homepage-search-submit" className="h-touch shrink-0 px-4 sm:min-w-28">Search</Button>
           </>
         ) : (
           <button type="submit" aria-label="Submit search"
@@ -120,7 +135,7 @@ export function GlobalSearch({ variant = "header", listings }: {
       </div>
       {open && (
         <div className={cn(
-          "popup-surface absolute top-full mt-2 max-h-[min(60dvh,22rem)] overflow-auto p-2",
+          "popup-surface absolute top-full mt-2 max-h-[min(60dvh,22rem)] overflow-auto overscroll-contain p-2",
           hero ? "inset-x-0" : "inset-x-4 sm:inset-x-6 lg:inset-x-0",
         )}>
           <p id={headingId} className="px-3 py-2 text-meta font-semibold text-muted-foreground">

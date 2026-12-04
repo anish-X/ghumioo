@@ -1,52 +1,158 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ArrowRight, MapPin } from "lucide-react";
 import { Container } from "@/components/layout/layout";
-import { ArrowRight } from "lucide-react";
+import { MarketplaceResultCard, type PriceDisplayProps } from "@/components/marketplace/listing-cards";
 import { EmptyState } from "@/components/states/states";
-import { findMarketplaceResults, marketplaceDestinationResults, marketplaceSearchLabels, normalizeMarketplaceQuery } from "@/config/marketplace-navigation";
+import { cn } from "@/lib/utils";
+import {
+  findMarketplaceResults, marketplaceDestinationResults, marketplaceSearchLabels, normalizeMarketplaceQuery, type MarketplaceSearchResult,
+} from "@/config/marketplace-navigation";
+import { canonicalListings } from "@/server/listings/catalogue";
 import { marketplaceSearchListings } from "@/server/marketplace/search-index";
 
 export const metadata: Metadata = { title: "Search · Ghumioo", robots: { index: false, follow: true } };
 
 interface SearchPageProps {
-  searchParams: Promise<{ q?: string | string[]; type?: string | string[] }>;
+  searchParams: Promise<{ q?: string | string[]; type?: string | string[]; kind?: string | string[]; sort?: string | string[] }>;
+}
+
+const titles = {
+  destination: "Destinations", category: "Categories", experience: "Experiences", attraction: "Attraction tickets",
+  "club-ticket": "Club tickets", "mela-ticket": "Mela tickets", "event-ticket": "Event tickets",
+  stay: "Stays", transport: "Transport", rental: "Rentals", charter: "Bus charters", pool: "Pools", wellness: "Spa & wellness",
+} satisfies Record<MarketplaceSearchResult["kind"], string>;
+
+const products = new Map(canonicalListings.map((listing) => [listing.id, listing]));
+const priceUnits = {
+  experience: "guest", ticket: "ticket", stay: "room per night", rental: "vehicle per day",
+  transport: "vehicle / one-way trip", charter: "charter trip",
+} satisfies Record<Exclude<(typeof canonicalListings)[number]["family"], "leisure">, PriceDisplayProps["unit"]>;
+
+function SearchMatch({ result }: { result: MarketplaceSearchResult }) {
+  const { kind, id, route, name } = result;
+  const label = marketplaceSearchLabels[kind];
+  const linkLabel = `${name} ${label}`;
+  const product = kind === "destination" || kind === "category" ? undefined : products.get(id);
+  if (!product) {
+    return (
+      <Link href={route} className="focus-ring flex min-h-20 items-center gap-3 rounded-lg border bg-card p-4 hover:border-input">
+        {kind === "destination" && <MapPin className="size-5 shrink-0 text-primary" aria-hidden />}
+        <span className="min-w-0 flex-1 wrap-anywhere">
+          <span className="block font-semibold">{name}</span>{" "}
+          <span className="block text-meta text-muted-foreground">{label}</span>
+        </span>
+        <ArrowRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+      </Link>
+    );
+  }
+
+  const location = "routes" in product
+    ? `${product.routes[0].origin.label} → ${product.routes[0].destination.label}`
+    : product.destination.label;
+  const media = product.family === "rental" ? product.photos[0]
+    : product.family === "charter" || product.family === "transport" ? product.media
+      : product.family === "experience" ? product.cardPhoto ?? product.gallery[0] : product.source.media;
+  const unit = product.family === "leisure"
+    ? (product.source.kind === "pool" ? "adult admission" : "participant")
+    : priceUnits[product.family];
+  const details = product.family === "experience" ? product.source.duration
+    : product.family === "ticket" ? product.source.admission
+      : product.family === "rental" ? product.source.transmission : undefined;
+
+  return <MarketplaceResultCard href={route} title={name} linkLabel={linkLabel} kind={label}
+    unit={unit} details={details} location={location} media={media} price={{ amountMinor: product.source.amountMinor, comparison: true }} />;
 }
 
 export default async function MarketplaceSearchPage({ searchParams }: SearchPageProps) {
-  const { q, type } = await searchParams;
+  const { q, type, kind, sort } = await searchParams;
   const query = normalizeMarketplaceQuery(typeof q === "string" ? q : "");
   const placesOnly = type === "destination";
   const matches = findMarketplaceResults(query, marketplaceSearchListings);
-  const results = placesOnly
+  const types = [...new Set(matches.map((result) => result.kind))];
+  const selected = !placesOnly && types.find((entry) => entry === kind);
+  const sortByName = sort === "name";
+  const filtered = placesOnly
     ? (query ? matches.filter(({ kind }) => kind === "destination") : marketplaceDestinationResults)
-    : matches;
+    : selected ? matches.filter(({ kind }) => kind === selected) : matches;
+  const results = sortByName ? [...filtered].sort((a, b) => a.name.localeCompare(b.name, "en-NP")) : filtered;
+  const placeMatches = results.filter(({ kind }) => kind === "destination");
+  const otherMatches = results.filter(({ kind }) => kind !== "destination");
+  const hasPlacesAndProducts = placeMatches.length > 0 && otherMatches.some(({ kind }) => kind !== "category");
+  const resultItems = (entries: readonly MarketplaceSearchResult[]) => entries.map((result) => (
+    <li key={`${result.kind}-${result.id}`} className="min-w-0"><SearchMatch result={result} /></li>
+  ));
+
+  function searchHref(nextKind: string | undefined, nameOrder = sortByName) {
+    const next = new URLSearchParams();
+    if (query) next.set("q", query);
+    if (placesOnly) next.set("type", "destination");
+    if (nextKind) next.set("kind", nextKind);
+    if (nameOrder) next.set("sort", "name");
+    return `/search${next.size ? `?${next}` : ""}`;
+  }
 
   return (
-    <Container>
-      <section className="max-w-(--container-search) space-y-5 py-section">
-        <h1 className="text-title font-bold tracking-tight">{placesOnly ? "Destinations in Nepal" : "Search Ghumioo"}</h1>
-        <div className="space-y-1 text-muted-foreground wrap-anywhere">
-          {query && <p>Showing matches for <strong className="text-foreground">“{query}”</strong></p>}
-          <p>{placesOnly ? "Discover places to go across Nepal." : "Find destinations, attractions, experiences, stays, transport services and marketplace categories."}</p>
+    <div data-page="global-search" className="bg-muted">
+      <section aria-labelledby="global-results-title" className="border-b bg-background">
+        <Container className="pt-6 sm:pt-8">
+          <h1 id="global-results-title" className="wrap-anywhere text-title font-semibold tracking-tight">
+            {placesOnly ? "Destinations in Nepal" : query ? `Results for “${query}”` : "Search Ghumioo"}
+          </h1>
+          {!placesOnly && types.length > 0 ? (
+            <nav aria-label="Result types" className="mt-2 flex gap-x-5 overflow-x-auto overscroll-x-contain sm:mt-3 sm:gap-x-7">
+              {[undefined, ...types].map((entry) => (
+                <Link key={entry ?? "all"} href={searchHref(entry)} aria-current={selected === entry ? "page" : undefined}
+                  className="focus-ring inline-flex min-h-touch shrink-0 items-center border-b-2 border-transparent text-label font-medium text-muted-foreground hover:text-primary focus-visible:outline-offset-[-3px] aria-[current=page]:border-primary aria-[current=page]:font-semibold aria-[current=page]:text-primary">
+                  {entry ? titles[entry] : "All"}
+                </Link>
+              ))}
+            </nav>
+          ) : <p className="pb-5 pt-2 text-label text-muted-foreground">
+            {placesOnly ? "Discover places to go across Nepal." : "Find destinations, activities, stays and ways to get there."}
+          </p>}
+        </Container>
+      </section>
+      <Container className="min-h-72 space-y-4 pb-section pt-4 sm:space-y-5 sm:pt-5">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg bg-card px-3 py-2 sm:px-4">
+          <p className="text-label font-semibold">{results.length} {results.length === 1 ? "result" : "results"}
+            {!placesOnly && <span className="ml-2 inline-block text-meta font-normal text-muted-foreground">Example prices and terms</span>}
+          </p>
+          {results.length > 1 && (
+            <div className="flex items-center gap-2">
+              <span className="text-meta text-muted-foreground">{sortByName ? "Name A–Z" : "Catalogue order"}</span>
+              <Link href={searchHref(selected || undefined, !sortByName)}
+                className="focus-ring inline-flex min-h-touch items-center rounded-md px-2 text-label font-medium text-link hover:bg-muted">
+                {sortByName ? "Sort by catalogue order" : "Sort by name"}
+              </Link>
+            </div>
+          )}
         </div>
         {results.length > 0 ? (
-          <ul aria-label="Search matches" className="divide-y rounded-xl border">
-            {results.map(({ kind, id, name, route }) => (
-              <li key={`${kind}-${id}`}>
-                <Link href={route} className="flex min-h-control items-center justify-between gap-3 rounded-md px-4 text-label font-semibold hover:bg-accent">
-                  {name}
-                  <span className="ml-auto text-meta text-muted-foreground">{marketplaceSearchLabels[kind]}</span>
-                  <ArrowRight className="size-4 shrink-0" aria-hidden />
-                </Link>
+          hasPlacesAndProducts ? (
+            <ul aria-label="Search matches" className="grid items-start gap-4 lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-5">
+              <li className="rounded-lg bg-card p-3">
+                <h2 className="mb-2 text-label font-semibold">Matching destinations</h2>
+                <ul className="grid gap-2">{resultItems(placeMatches)}</ul>
               </li>
-            ))}
-          </ul>
+              <li className="min-w-0">
+                <ul aria-label="Catalogue matches" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 lg:gap-5">
+                  {resultItems(otherMatches)}
+                </ul>
+              </li>
+            </ul>
+          ) : (
+            <ul aria-label="Search matches" className={cn("grid gap-4 sm:grid-cols-2 lg:grid-cols-3 lg:gap-5",
+              selected && selected !== "destination" && matches.some(({ kind }) => kind === "destination") && "lg:mr-[14.25rem]")}>
+              {resultItems(results)}
+            </ul>
+          )
         ) : (
           <EmptyState heading="h2" title="No matches found" description={placesOnly
             ? "Try a place such as Bhaktapur or Pokhara."
             : "Try a place such as Bhaktapur or a listing such as Phewa lakeside walk."} />
         )}
-      </section>
-    </Container>
+      </Container>
+    </div>
   );
 }

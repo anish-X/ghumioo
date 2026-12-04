@@ -1,16 +1,15 @@
-import Image from "next/image";
-import Link from "next/link";
 import {
   Bike, Bird, CarFront, Compass, Footprints, House, Landmark, Mountain, Sailboat, Trees, Waves,
   type LucideIcon,
 } from "lucide-react";
 import { HorizontalCarousel } from "@/components/layout/horizontal-carousel";
-import { Container, ResponsiveGrid, Section, SectionHeading } from "@/components/layout/layout";
-import { CategoryCard, PlaceCard } from "@/components/marketplace/discovery-cards";
-import { Button } from "@/components/ui/button";
+import { Container, Section, SectionHeading } from "@/components/layout/layout";
+import { PlaceCard } from "@/components/marketplace/discovery-cards";
+import { DiscoveryHero, DiscoveryProducts, DiscoverySearchPanel, DiscoveryShortcuts } from "@/components/marketplace/discovery-layout";
+import { experienceListings } from "@/server/listings/catalogue";
+import { CatalogueDiscoveryCard } from "../discovery-listing-card";
 import { ExperienceSearchForm } from "./search-form";
 import { experienceSearchHref } from "./search";
-import { ExperienceListingCard } from "./listing-preview";
 import type { ExperienceCategory, ExperienceCategoryContent, ExperienceIcon } from "./types";
 
 const icons: Record<ExperienceIcon, LucideIcon> = {
@@ -36,94 +35,46 @@ export function ExperienceLanding({ category, content, credits }: ExperienceLand
   const { name, searchRoute } = category;
   const { description, hero, destinations, activities } = content;
 
+  const listings = experienceListings.filter((listing) => listing.category.id === category.id);
+  const collection = {
+    "tours-experiences": { title: "Day trips", filter: "day-trip", activities: ["day-trip"] },
+    adventure: { title: "Paddling and cycling", activities: ["paddle", "cycle"] },
+    wildlife: { title: "Birdwatching and river outings", activities: ["birding", "canoe"] },
+  }[category.id];
+  const featured = listings.filter(({ source }) => !collection.activities.includes(source.activity)).slice(0, category.id === "wildlife" ? 2 : 4);
+  const editorial = listings.filter(({ source }) => collection.activities.includes(source.activity));
+
   return (
-    <>
-      <section data-page="experience-landing" aria-labelledby="category-title" className="relative isolate bg-foreground text-white">
-        <Image src={hero.src} alt="" fill sizes="100vw" preload className="object-cover" />
-        <div className="absolute inset-0 bg-black/65 sm:bg-linear-to-r sm:from-black/75 sm:via-black/55 sm:to-black/20" aria-hidden />
-        <Container className="relative flex flex-col justify-center gap-3 py-4 sm:min-h-70 sm:gap-5 sm:py-8">
-          <div className="max-w-xl space-y-2">
-            <h1 id="category-title" className="text-title font-bold tracking-tight">{name}</h1>
-            <p className="text-body">{description}</p>
-          </div>
-          <ExperienceSearchForm
-            searchRoute={searchRoute}
-            label={`Search ${name}`}
-            placeholder={content.keywordPlaceholder}
-            destinations={destinations}
-            parkSearch={category.id === "wildlife"}
-            className="border-transparent"
-          />
-        </Container>
-      </section>
+    <div data-discovery="experience" data-page="experience-landing">
+      <DiscoveryHero title={name} description={description} media={hero} crop="object-[center_48%]" />
+      <DiscoverySearchPanel>
+        <ExperienceSearchForm searchRoute={searchRoute} label={`Search ${name}`}
+          placeholder={content.keywordPlaceholder} destinations={destinations} parkSearch={category.id === "wildlife"} />
+      </DiscoverySearchPanel>
 
-      <Container className="space-y-section py-6 sm:pt-8 sm:pb-section">
-        <div className="space-y-5 sm:space-y-6">
-          <section aria-labelledby="activity-title" className="space-y-3 sm:space-y-4">
-            <SectionHeading id="activity-title" title={content.activityHeading} />
-            <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3 lg:max-w-160">
-              {activities.map(({ id, label, icon }) => {
-                const Icon = icons[icon];
-                return (
-                  <li key={id} className="min-w-0">
-                    <CategoryCard
-                      title={label} icon={<Icon />}
-                      href={experienceSearchHref(searchRoute, { filters: [id] })}
-                    className="h-full min-h-17 px-2 py-2 lg:min-h-17"
-                    />
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-
-          <Section aria-labelledby="sample-title">
-            <div className="space-y-1">
-              <SectionHeading
-                id="sample-title" title={content.listingHeading} compact
-                action={<Button variant="outline" size="sm" asChild><Link href={searchRoute}>Browse all</Link></Button>}
-              />
-              <p className="text-label text-muted-foreground">Catalogue preview. Example itineraries and prices in NPR per guest.</p>
-            </div>
-            <ResponsiveGrid className="gap-3 sm:gap-4">
-              {content.listings.slice(0, 4).map((listing) => (
-                <div key={listing.id} className="min-w-0 [&>article]:h-full">
-                  <ExperienceListingCard
-                    listing={listing}
-                    content={content}
-                    categoryId={category.id}
-                    previewHref={experienceSearchHref(searchRoute, {}, listing.id)}
-                  />
-                </div>
-              ))}
-            </ResponsiveGrid>
-          </Section>
-        </div>
-
-        <HorizontalCarousel title={content.destinationHeading} size="compact">
+      <Container className="space-y-section pt-5 pb-section sm:pt-7">
+        <HorizontalCarousel title={content.destinationHeading} size="discovery-places">
           {destinations.map(({ id, region, media }) => (
-            <PlaceCard key={id} id={id} description={region} media={media} />
+            <PlaceCard key={id} id={id} description={region} media={media} landscape />
           ))}
         </HorizontalCarousel>
-
-        {category.id === "tours-experiences" && (
-          <Section aria-labelledby="day-trips-title">
-            <SectionHeading id="day-trips-title" title="Day trips"
-              action={<Button variant="outline" size="sm" asChild>
-                <Link href={experienceSearchHref(searchRoute, { filters: ["day-trip"] })}>Browse day trips</Link>
-              </Button>} />
-            <ResponsiveGrid className="gap-3 sm:gap-4">
-              {content.listings.filter(({ activity }) => activity === "day-trip").map((listing) => (
-                <ExperienceListingCard key={listing.id} listing={listing} content={content} categoryId={category.id}
-                  previewHref={experienceSearchHref(searchRoute, {}, listing.id)} />
-              ))}
-            </ResponsiveGrid>
-          </Section>
-        )}
+        <DiscoveryProducts title={content.listingHeading} href={searchRoute}
+          description="Catalogue preview. Example itineraries and prices in NPR per guest.">
+          {featured.map((listing) => <CatalogueDiscoveryCard key={listing.id} listing={listing} />)}
+        </DiscoveryProducts>
+        <DiscoveryShortcuts id="activity-title" title={content.activityHeading} items={activities.map(({ id, label, icon }) => {
+          const Icon = icons[icon];
+          return { label, icon: <Icon />, href: experienceSearchHref(searchRoute, { filters: [id] }) };
+        })} />
+        <DiscoveryProducts title={collection.title}
+          href={collection.filter ? experienceSearchHref(searchRoute, { filters: [collection.filter] }) : undefined}
+          actionLabel="Browse day trips">
+          {editorial.map((listing) => <CatalogueDiscoveryCard key={listing.id} listing={listing} />)}
+        </DiscoveryProducts>
 
         <Section aria-labelledby="planning-title">
           <SectionHeading id="planning-title" title="Before you go" />
-          <div className="space-y-2 rounded-xl border bg-muted p-4 sm:p-6">
+          <div className="space-y-2 rounded-lg bg-muted p-4">
             <h3 className="text-card-title font-title">{content.planning.title}</h3>
             <p className="max-w-prose text-label text-muted-foreground">{content.planning.description}</p>
           </div>
@@ -142,6 +93,6 @@ export function ExperienceLanding({ category, content, credits }: ExperienceLand
           </ul>
         </details>
       </Container>
-    </>
+    </div>
   );
 }

@@ -9,6 +9,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { SearchPicker } from "./search-fields";
 
 const dateLabel = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
+const dayAndMonth = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
 
 interface DateSelectorProps {
   value?: Date;
@@ -60,8 +61,9 @@ export function DateRangeSelector({ value, onChange, label = "Check-in and check
   let summary = "Select date range";
   if (value?.from) {
     const from = dateLabel.format(value.from);
+    const rangeStart = value.to && value.from.getFullYear() === value.to.getFullYear() ? dayAndMonth.format(value.from) : from;
     summary = value.to
-      ? accommodation ? `${from} – ${dateLabel.format(value.to)}` : dateLabel.formatRange(value.from, value.to)
+      ? `${rangeStart} – ${dateLabel.format(value.to)}`
       : `From ${from}`;
   }
 

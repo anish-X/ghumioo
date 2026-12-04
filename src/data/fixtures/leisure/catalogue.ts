@@ -74,7 +74,7 @@ export const leisureFixtures: Record<LeisureCategory["id"], LeisureContent> = {
     photoCredits: ["Pokhara hotel pool", "Kathmandu hotel pool", "Swimming laps", "Boudhanath", "Phewa Lake"],
   },
   "spa-wellness": {
-    hero: photos.spa,
+    hero: photos.yoga,
     description: "Explore massages, spa rituals, yoga and meditation across Nepal.",
     metadataDescription: "Explore Nepal spa and wellness ideas by treatment, preferred time and duration. Compare example NPR prices per guest for massage, spa rituals, yoga and meditation.",
     keywordLabel: "Treatment or venue", placeholder: "Try a massage",

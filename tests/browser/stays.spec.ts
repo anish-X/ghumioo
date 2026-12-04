@@ -60,8 +60,8 @@ test("validates dates and room allocation and orders nightly rates", async ({ pa
   await page.goto(`${search}?adults=1&rooms=2`);
   await expect(page.getByText("Choose at least one adult for each room.")).toBeVisible();
   await page.getByRole("link", { name: "Clear search" }).click();
-  await page.getByRole("combobox", { name: "Sort by" }).click();
-  await page.getByRole("option", { name: "Lowest nightly price" }).click();
+  await page.getByRole("button", { name: /^Sort by/ }).click();
+  await page.getByRole("menuitemradio", { name: "Lowest nightly price" }).click();
   await expect(page).toHaveURL(`${search}?sort=nightly-asc`);
   await expect(page.getByRole("region", { name: "Search results" }).getByRole("article").first())
     .toContainText("Ghandruk guesthouse stay");
@@ -141,7 +141,7 @@ test("enforces property capacity, recalculates by room-night and preserves edite
   const estimate = page.getByRole("complementary", { name: "Stay estimate" });
   await expect(page.getByText("Some shared preferences were reset.", { exact: false })).toBeVisible();
   await expect(estimate.getByText(/fits up to 2 adults/)).toBeVisible();
-  await estimate.getByRole("button", { name: "Review example stay" }).click();
+  await estimate.getByRole("button", { name: "View rooms" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("button", { name: /^Guests and rooms/ }).click();
   await page.getByRole("button", { name: "Add one to rooms" }).click();
@@ -152,7 +152,7 @@ test("enforces property capacity, recalculates by room-night and preserves edite
   const review = page.getByRole("dialog", { name: "Review your example stay" });
   await expect(review.getByText("Room 1: 2 adults · Room 2: 1 adult")).toBeVisible();
   await expect(review.getByText("NPR 5,400")).toBeVisible();
-  await expect(review.getByText("NPR 32,400")).toBeVisible();
+  await expect(review.locator('[data-slot="review-total"]')).toHaveText("NPR 32,400");
   await page.reload();
   await expect(estimate.getByText("NPR 32,400")).toBeVisible();
 
@@ -166,7 +166,7 @@ test("recovers empty results by removing a facet and clearing all filters", asyn
   await expect(page.getByRole("heading", { name: "No matching stays" })).toBeVisible();
   await page.getByRole("button", { name: "Remove Twin room filter" }).click();
   await expect(page.getByRole("status").filter({ hasText: /^2 example stays$/ })).toBeVisible();
-  await page.getByRole("button", { name: "Clear all", exact: true }).click();
+  await page.getByRole("button", { name: "Clear all filters", exact: true }).click();
   await expect(page).toHaveURL(search);
   await expect(page.getByRole("status").filter({ hasText: /^5 example stays$/ })).toBeVisible();
   await page.goto(`${search}?children=1`);
@@ -192,7 +192,7 @@ test.describe("accommodation review on a narrow phone", () => {
     const reviewTrigger = action.getByRole("button", { name: "Review stay" });
     await reviewTrigger.tap();
     const review = page.getByRole("dialog", { name: "Review your example stay" });
-    await expect(review.getByText("3 nights")).toBeVisible();
+    await expect(review.getByText("3 nights", { exact: true })).toBeVisible();
     await review.getByRole("button", { name: "Back to room options" }).tap();
     await expect(reviewTrigger).toBeFocused();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);

@@ -8,7 +8,7 @@ test("renders the homepage collections and identifies sample inventory", async (
   await expect(page.getByText(/Development preview\. Itineraries and prices are illustrative/)).toBeVisible();
   const main = page.getByRole("main");
   await expect(main.getByRole("heading", { level: 2 })).toHaveText([
-    "Travel offers", "Popular destinations", "Recommended experiences", "Hotels and stays",
+    "Travel ideas", "Popular destinations", "Recommended experiences", "Hotels and stays",
     "Adventure activities", "Seasonal travel ideas", "Travel inspiration", "Travel bidding",
     "Why explore with Ghumioo?", "For Nepal’s travel businesses",
   ]);

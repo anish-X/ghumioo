@@ -5,25 +5,29 @@ import { cn } from "@/lib/utils";
 import { formatNpr } from "@/lib/money";
 import { CardImage, type CardMedia } from "./card-image";
 
-type PriceUnit = "guest" | "night" | "room per night" | "ticket" | "vehicle per day" | "trip" | "vehicle / one-way trip" | "adult admission" | "child admission" | "participant";
+type PriceUnit = "guest" | "night" | "room per night" | "ticket" | "vehicle per day" | "charter trip" | "trip" | "vehicle / one-way trip" | "adult admission" | "child admission" | "participant";
 
 export interface PriceDisplayProps {
   amountMinor: number;
   unit: PriceUnit;
   from?: boolean;
   locale?: string;
+  comparison?: boolean;
 }
 
 export function PriceDisplay({
-  amountMinor, unit, from = false, locale = "en-IN",
+  amountMinor, unit, from = false, locale = "en-IN", comparison,
 }: PriceDisplayProps) {
   const price = formatNpr(amountMinor, locale);
+  const label = unit === "vehicle per day" && !comparison ? "per vehicle/day"
+    : unit === "vehicle / one-way trip" && comparison ? "per vehicle per one-way trip"
+      : `per ${unit}`;
 
   return (
     <p className="text-meta text-muted-foreground">
       {from && <>From </>}
       <strong className="text-card-title font-bold text-foreground tabular-nums">{price}</strong>
-      {" "}<span className="inline-block">{unit === "vehicle per day" ? "per vehicle/day" : `per ${unit}`}</span>
+      {" "}<span className="inline-block">{label}</span>
     </p>
   );
 }
@@ -56,6 +60,7 @@ interface ListingCardProps {
   price: Omit<PriceDisplayProps, "unit">;
   rating?: RatingDisplayProps;
   action?: ReactNode;
+  linkLabel?: string;
 }
 
 interface CardFrameProps extends ListingCardProps {
@@ -69,11 +74,14 @@ interface CardFrameProps extends ListingCardProps {
   homepage?: boolean;
   attractionResult?: boolean;
   experienceDiscovery?: boolean;
+  discovery?: boolean;
+  mediaLabel?: string;
+  estimate?: ReactNode;
 }
 
 function CardFrame({
   title, href, location, media, price, rating, action, kind, unit, details,
-  layout = "stacked", ratio, fit, compact, homepage, attractionResult, experienceDiscovery,
+  layout = "stacked", ratio, fit, compact, homepage, attractionResult, experienceDiscovery, discovery, mediaLabel, linkLabel, estimate,
 }: CardFrameProps) {
   return (
     <article
@@ -81,52 +89,65 @@ function CardFrame({
       className={cn(
         "control-transition relative isolate grid min-w-0 overflow-hidden border bg-card text-card-foreground hover:border-input focus-within:border-ring",
         compact ? "rounded-(--attractions-card-radius) sm:min-h-(--attractions-card-height)" : "rounded-xl",
-        homepage && "rounded-[0.625rem]",
-        attractionResult && "group/attraction-result",
+        (homepage || discovery) && "rounded-[0.625rem]",
+        attractionResult && "group/attraction-result h-full",
         layout === "row" ? "sm:grid-cols-[13.75rem_minmax(0,1fr)] lg:grid-cols-[15rem_minmax(0,1fr)]" : "grid-rows-[auto_1fr]",
       )}
     >
       <div className="flex items-center bg-muted">
         <div data-slot="listing-media" className={cn("relative w-full", ratio)}>
           <CardImage media={media} fit={fit} sizes={attractionResult ? "(min-width: 1280px) 275px, (min-width: 1024px) 36vw, (min-width: 640px) 47vw, calc(100vw - 40px)"
-            : homepage ? "(min-width: 1024px) 285px, (min-width: 640px) 240px, 192px"
+            : discovery ? "(min-width: 1280px) 290px, (min-width: 1024px) 24vw, (min-width: 640px) 32vw, 53vw"
+            : homepage ? "(min-width: 1536px) 282px, (min-width: 1280px) 18.5vw, (min-width: 1024px) 23vw, (min-width: 640px) 32vw, 192px"
             : compact ? "(min-width: 640px) 216px, 163px"
               : layout === "row" ? "(min-width: 640px) 240px, 100vw" : "(min-width: 1024px) 285px, 80vw"} />
         </div>
       </div>
       <div data-slot="listing-body" className={cn("flex min-w-0 flex-col",
-        attractionResult ? "gap-1 px-3 pt-3 pb-4 lg:min-h-[10.5rem] lg:px-4"
-          : compact || homepage || experienceDiscovery ? "gap-1 px-3 pt-2 pb-3" : "gap-2 p-3 lg:p-4")}>
-        {(homepage || experienceDiscovery) && <p className="text-meta leading-tight text-muted-foreground">{location} <span aria-hidden>·</span> {kind}</p>}
-        {!compact && !homepage && !attractionResult && !experienceDiscovery && <p className="text-meta font-medium text-muted-foreground">{kind}</p>}
+        attractionResult ? "gap-1 px-3 pt-3 pb-4 sm:min-h-36 sm:px-4"
+          : compact || homepage || experienceDiscovery ? "gap-1 px-3 pt-2 pb-3" : "gap-2 p-3 lg:p-4", discovery && "gap-1 p-3")}>
+        {(homepage || experienceDiscovery || discovery) && <p className="text-meta leading-tight wrap-anywhere text-muted-foreground">{location} <span aria-hidden>·</span> {kind}</p>}
+        {!compact && !homepage && !attractionResult && !experienceDiscovery && !discovery && <p className="text-meta font-medium text-muted-foreground">{kind}</p>}
         <h3 className={compact ? "text-(length:--attractions-card-title-size) leading-(--attractions-card-title-leading) font-semibold"
-          : homepage || experienceDiscovery ? "text-[0.9375rem] leading-snug font-title"
+          : homepage || discovery ? "text-product-compact font-title"
+            : experienceDiscovery ? "text-[0.9375rem] leading-snug font-title"
             : attractionResult ? "text-base leading-6 font-semibold" : "text-card-title font-title"}>
-          <Link href={href} className={cn(
+          <Link href={href} aria-label={linkLabel} className={cn(
             "wrap-anywhere after:absolute after:inset-0 after:z-10 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring",
-            attractionResult ? "group-hover/attraction-result:underline" : "line-clamp-2",
+            attractionResult ? "group-hover/attraction-result:underline" : !discovery && "line-clamp-2",
           )}>
             {title}
           </Link>
         </h3>
         {(compact || attractionResult) && (
-          <p className="text-meta text-muted-foreground">{kind} <span aria-hidden>·</span> {location}</p>
+          <p className="text-meta wrap-anywhere text-muted-foreground">{kind} <span aria-hidden>·</span> {location}</p>
         )}
-        {!compact && !homepage && !attractionResult && !experienceDiscovery && (
+        {!compact && !homepage && !attractionResult && !experienceDiscovery && !discovery && (
           <p className="flex items-start gap-1.5 text-meta text-muted-foreground">
             <MapPin className="mt-0.5 size-3.5 shrink-0" aria-hidden /> <span>{location}</span>
           </p>
         )}
         {details}
+        {mediaLabel && <p className="text-meta text-muted-foreground">{mediaLabel}</p>}
         {rating && <RatingDisplay {...rating} />}
         <div className={cn("mt-auto pt-1", attractionResult && "pt-2", layout === "row" && "sm:self-end")}>
-          {attractionResult && <p className="text-meta text-muted-foreground">Example price</p>}
           <PriceDisplay {...price} unit={unit} />
+          {estimate}
         </div>
       </div>
       {action && <div className="absolute top-2 right-2 z-[11]">{action}</div>}
     </article>
   );
+}
+
+export function MarketplaceResultCard({ kind, unit, details, ...props }: ListingCardProps & {
+  kind: string;
+  unit: PriceDisplayProps["unit"];
+  details?: string;
+  estimate?: ReactNode;
+}) {
+  return <CardFrame {...props} kind={kind} unit={unit} ratio="aspect-[8/5]" attractionResult
+    details={details && <p className="text-meta wrap-anywhere text-muted-foreground">{details}</p>} />;
 }
 
 interface ExperienceCardProps extends ListingCardProps {
@@ -162,13 +183,13 @@ export function TicketCard({ admission, ticketType = "Attraction ticket", compac
 }
 
 export function TicketResultCard({
-  admission, tier, ticketType, ...props
-}: ListingCardProps & { admission: string; tier: string; ticketType: string }) {
+  admission, tier, ticketType, entryFormat, ...props
+}: ListingCardProps & { admission: string; tier: string; ticketType: string; entryFormat?: string }) {
   return (
     <CardFrame {...props} kind={ticketType} unit="ticket" attractionResult
       ratio="aspect-[8/5]"
       details={
-        <p className="text-meta text-muted-foreground">{admission} <span aria-hidden>·</span> {tier}</p>
+        <p className="text-meta text-muted-foreground">{admission} <span aria-hidden>·</span> {tier}{entryFormat && <> <span aria-hidden>·</span> {entryFormat}</>}</p>
       } />
   );
 }
@@ -206,4 +227,15 @@ export function VehicleCard({ vehicleType, seats, luggage, transmission, pricing
     <CardFrame {...props} kind={vehicleType} unit={pricing} layout="row" ratio="aspect-vehicle" fit="contain"
       details={<p className="text-label text-muted-foreground">{attributes}</p>} />
   );
+}
+
+export function DiscoveryListingCard({ kind, unit, details, mediaLabel, fit, ...props }: ListingCardProps & {
+  kind: string;
+  unit: PriceUnit;
+  details?: string;
+  mediaLabel?: string;
+  fit?: CardFrameProps["fit"];
+}) {
+  return <CardFrame {...props} kind={kind} unit={unit} ratio="aspect-[8/5]" discovery mediaLabel={mediaLabel} fit={fit}
+    details={details && <p className="text-meta wrap-anywhere text-muted-foreground">{details}</p>} />;
 }

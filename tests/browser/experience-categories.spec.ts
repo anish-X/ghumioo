@@ -76,7 +76,7 @@ test("combines Adventure facets, clears empty results and preserves criteria in 
   await expect(page.getByRole("heading", { name: "No matching examples" })).toBeVisible();
   await page.getByRole("button", { name: "Remove Easy filter" }).click();
   await expect(page).toHaveURL("/categories/adventure/search?filter=trek");
-  await page.getByRole("link", { name: "Preview itinerary: Poon Hill sunrise trek" }).click();
+  await page.goto("/categories/adventure/search?filter=trek&example=poon-hill-trek#example");
   const preview = page.getByRole("region", { name: "Poon Hill sunrise trek" });
   await expect(preview.getByText("Challenging", { exact: true })).toBeVisible();
   await expect(preview.getByText("NPR 18,400")).toBeVisible();
@@ -123,8 +123,8 @@ test("validates experience search inputs and rejects unknown category URLs", asy
   const results = page.getByRole("region", { name: "Search results" });
   await expect(results.getByText("5 examples", { exact: true })).toBeVisible();
 
-  await page.getByRole("combobox", { name: "Sort by" }).click();
-  await page.getByRole("option", { name: "Lowest price" }).click();
+  await page.getByRole("button", { name: /^Sort by/ }).click();
+  await page.getByRole("menuitemradio", { name: "Lowest per-guest price" }).click();
   await expect(page).toHaveURL("/categories/wildlife/search?sort=price-asc");
   await expect(results.getByRole("article").first().getByRole("heading")).toHaveText("Rapti River canoe outing");
 

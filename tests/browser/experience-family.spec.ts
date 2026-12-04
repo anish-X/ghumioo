@@ -71,14 +71,15 @@ test("filters Adventure duration and persists shortest-duration sorting", async 
   await page.goto("/categories/adventure/search?q=Annapurna");
   const results = page.getByRole("region", { name: "Search results" });
   await expect(results.getByRole("status")).toHaveText("1 example");
+  await page.getByRole("button", { name: "Edit search" }).click();
   await page.getByRole("searchbox", { name: "What would you like to do?" }).fill("");
   await page.getByRole("search", { name: "Search Adventure" }).getByRole("button", { name: "Search", exact: true }).press("Enter");
   await page.getByRole("checkbox", { name: "Multi-day" }).check();
   await expect(results.getByRole("status")).toHaveText("1 example");
   await expect(results.getByRole("link", { name: "Poon Hill sunrise trek", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Clear filters" }).click();
-  await page.getByRole("combobox", { name: "Sort by" }).click();
-  await page.getByRole("option", { name: "Shortest duration" }).click();
+  await page.getByRole("button", { name: /^Sort by/ }).click();
+  await page.getByRole("menuitemradio", { name: "Shortest duration" }).click();
   await expect(results.getByRole("article").first().getByRole("heading")).toHaveText("Phewa Lake paddle");
   await page.reload();
   await expect(page).toHaveURL("/categories/adventure/search?sort=duration-asc");
@@ -115,16 +116,17 @@ test.describe("experience selection on touch", () => {
   test.use({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true });
 
   test("opens the wildlife planner from the sticky action and reviews the example", async ({ page }) => {
-    await page.goto("/listings/demo-wildlife-001/chitwan-wildlife-outing?date=2099-06-14");
+    await page.goto("/listings/demo-wildlife-001/chitwan-wildlife-outing");
     const sticky = page.getByRole("group", { name: "Mobile planning action" });
     const plan = sticky.getByRole("link", { name: "Plan your visit" });
     await expect(plan).toBeInViewport();
     await plan.tap();
     const planner = page.getByRole("complementary", { name: "Plan your visit" });
     await expect(planner.getByLabel("Preferred date")).toBeInViewport();
+    await planner.getByLabel("Preferred date").fill("2099-06-14");
     await planner.getByLabel("Participants").selectOption("2");
     await expect(sticky.getByText("NPR 8,400", { exact: true })).toBeVisible();
-    await planner.getByRole("button", { name: "Review selection" }).tap();
+    await sticky.getByRole("button", { name: "Review experience" }).tap();
     const dialog = page.getByRole("dialog", { name: "Review your example experience" });
     await expect(dialog.getByText("NPR 8,400", { exact: true })).toBeVisible();
     await dialog.getByRole("button", { name: "Back to selection" }).tap();

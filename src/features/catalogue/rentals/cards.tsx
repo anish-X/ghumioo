@@ -1,9 +1,9 @@
 import Link from "next/link";
+import { ComparisonRow } from "@/components/marketplace/comparison-row";
 import { ArrowRight, Briefcase, Gauge, MapPin, Users } from "lucide-react";
 import { CardImage } from "@/components/marketplace/card-image";
 import { PriceDisplay } from "@/components/marketplace/listing-cards";
 import { formatNpr } from "@/lib/money";
-import { cn } from "@/lib/utils";
 import { rentalPrice } from "./search";
 import type { RentalOffer, RentalSpecifications } from "./types";
 
@@ -22,17 +22,32 @@ export function RentalSpecificationList({ specifications }: { specifications: Re
   );
 }
 
-export function RentalCard({ offer, href, minutes, compact }: {
-  offer: RentalOffer; href: string; minutes?: number; compact?: boolean;
+export function RentalCard({ offer, href, minutes, returnId, compact }: {
+  offer: RentalOffer; href: string; minutes?: number; returnId?: string; compact?: boolean;
 }) {
   const { specifications, vehicleClass, terms, make, model } = offer.option;
   const price = minutes ? rentalPrice(terms, minutes).price : undefined;
 
+  if (!compact) {
+    const returnLocation = offer.returns.find(({ id }) => id === returnId)?.label;
+    const returns = offer.returns.map(({ label }) => label).join(" or ") || offer.pickup.label;
+    return <ComparisonRow slot="rental-card" title={offer.title} href={href} media={offer.photos[0]}
+      kind={vehicleClass.label} action="View vehicle"
+      details={<>
+        <RentalSpecificationList specifications={specifications} />
+        <p className="text-meta text-muted-foreground">{offer.pickup.label} pickup · Return in {returnLocation ?? returns}</p>
+      </>}
+      price={{ amountMinor: terms.rate.amountMinor, unit: "vehicle per day" }}
+      estimate={price && <>
+        <strong className="text-foreground tabular-nums">{formatNpr(price.totalMinor)}</strong>
+        {` estimated total · ${price.billableUnits} ${price.billableUnits === 1 ? "day" : "days"} billed`}
+      </>} />;
+  }
+
   return (
-    <article data-slot="rental-card" className={cn("group relative grid min-w-0 overflow-hidden rounded-xl border bg-card hover:border-input",
-      !compact && "sm:grid-cols-[minmax(8rem,0.8fr)_minmax(0,1.3fr)_minmax(9rem,0.75fr)] sm:items-center")}>
-      <div className={cn("relative aspect-[16/9] min-w-0 overflow-hidden bg-muted", !compact && "sm:m-3 sm:aspect-[4/3] sm:rounded-lg")}>
-        <CardImage media={offer.photos[0]} sizes={compact ? "(min-width: 1024px) 300px, (min-width: 640px) 50vw, 100vw" : "(min-width: 640px) 240px, 100vw"} />
+    <article data-slot="rental-card" className="group relative grid min-w-0 overflow-hidden rounded-xl border bg-card hover:border-input">
+      <div className="relative aspect-[16/9] min-w-0 overflow-hidden bg-muted">
+        <CardImage media={offer.photos[0]} sizes="(min-width: 1024px) 300px, (min-width: 640px) 50vw, 100vw" />
       </div>
       <div className="min-w-0 space-y-1.5 px-3 py-3 sm:px-4">
         <p className="text-meta text-muted-foreground">{vehicleClass.label} class{make && ` · ${make}`}{model && ` ${model}`}</p>
@@ -45,12 +60,9 @@ export function RentalCard({ offer, href, minutes, compact }: {
         <p className="flex items-center gap-1.5 text-label text-muted-foreground">
           <MapPin className="size-4 shrink-0" aria-hidden />{offer.pickup.label} pickup
         </p>
-        {!compact && <p className="text-meta text-muted-foreground">
-          {offer.returns.length > 1 ? `Return in ${offer.returns.map(({ label }) => label).join(" or ")}` : "Return to pickup city"}
-        </p>}
+
       </div>
-      <div className={cn("flex min-w-0 flex-wrap items-center justify-between gap-2 border-t px-3 py-3 sm:px-4",
-        !compact && "sm:flex-col sm:items-end sm:border-t-0 sm:border-l sm:text-right")}>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-t px-3 py-3 sm:px-4">
         <div>
           <PriceDisplay amountMinor={terms.rate.amountMinor} unit="vehicle per day" />
           {price && <p className="mt-1 text-meta text-muted-foreground">

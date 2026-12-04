@@ -1,9 +1,9 @@
 import Link from "next/link";
+import { ComparisonRow } from "@/components/marketplace/comparison-row";
 import { ArrowRight, Briefcase, BusFront, Users } from "lucide-react";
 import { CardImage } from "@/components/marketplace/card-image";
 import { PriceDisplay } from "@/components/marketplace/listing-cards";
 import { TransportRouteLabel } from "@/features/catalogue/transport/cards";
-import { cn } from "@/lib/utils";
 import { charterPriceUnit } from "./search";
 import type { CharterRoute, CharterService } from "./types";
 
@@ -22,12 +22,20 @@ export function CharterCapacity({ service }: { service: Pick<CharterService, "ve
 export function CharterCard({ service, route, href, compact }: {
   service: CharterService; route: CharterRoute; href: string; compact?: boolean;
 }) {
+  if (!compact) {
+    return <ComparisonRow slot="charter-card" title={service.title} href={href} media={service.media}
+      kind={`${service.vehicle.label} · One-way charter`} action="View charter"
+      details={<>
+        <div className="text-label font-medium"><TransportRouteLabel route={route} /></div>
+        <CharterCapacity service={service} />
+      </>}
+      price={{ amountMinor: service.terms.fare.amountMinor, unit: "charter trip" }} />;
+  }
+
   return (
-    <article data-slot="charter-card" className={cn("group relative grid min-w-0 overflow-hidden rounded-xl border bg-card",
-      !compact && "sm:grid-cols-[9rem_minmax(0,1fr)] xl:grid-cols-[11rem_minmax(0,1fr)_auto]")}>
-      <div className={cn("relative aspect-[2/1] overflow-hidden bg-muted",
-        !compact && "sm:row-span-2 sm:aspect-auto sm:min-h-30")}>
-        <CardImage media={service.media} sizes={compact ? "(min-width: 1024px) 380px, (min-width: 640px) 50vw, 100vw" : "(min-width: 640px) 176px, 100vw"} />
+    <article data-slot="charter-card" className="group relative grid min-w-0 overflow-hidden rounded-xl border bg-card">
+      <div className="relative aspect-[2/1] overflow-hidden bg-muted">
+        <CardImage media={service.media} sizes="(min-width: 1024px) 380px, (min-width: 640px) 50vw, 100vw" />
       </div>
       <div className="min-w-0 space-y-1.5 p-3 sm:p-4">
         <p className="text-meta font-medium text-muted-foreground">{service.vehicle.label} · One-way charter</p>
@@ -39,8 +47,7 @@ export function CharterCard({ service, route, href, compact }: {
         <div className="text-label font-medium"><TransportRouteLabel route={route} /></div>
         <CharterCapacity service={service} />
       </div>
-      <div className={cn("mx-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t py-2.5 sm:mx-4",
-        !compact && "xl:mx-0 xl:my-4 xl:flex-col xl:items-end xl:justify-center xl:border-t-0 xl:border-l xl:px-4 xl:py-0 xl:text-right")}>
+      <div className="mx-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t py-2.5 sm:mx-4">
         <div>
           <p className="text-meta text-muted-foreground">Example fare</p>
           <PriceDisplay amountMinor={service.terms.fare.amountMinor} unit={charterPriceUnit} />

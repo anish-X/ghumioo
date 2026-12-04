@@ -1,7 +1,5 @@
-import Link from "next/link";
-import { Button } from "@/components/ui/button";
 import { findListingBySource, listingHref } from "@/server/listings/catalogue";
-import { ExperienceCard, PriceDisplay } from "@/components/marketplace/listing-cards";
+import { MarketplaceResultCard, PriceDisplay } from "@/components/marketplace/listing-cards";
 import { experiencePreferenceHref, type ExperiencePreference } from "./packages";
 import type { ExperienceCategory, ExperienceCategoryContent, ExperienceListing } from "./types";
 
@@ -20,25 +18,18 @@ export function ExperienceListingCard({ listing, content, categoryId, previewHre
   const destination = content.destinations.find(({ id }) => id === listing.destination);
   const activity = content.activities.find(({ id }) => id === listing.activity);
 
-  return (
-    <ExperienceCard
-      title={listing.title}
-      discovery
-      href={detail ? experiencePreferenceHref(listingHref(detail), preference ?? { date: "", guests: 1 }) : previewHref}
-      action={detail && (
-        <Button asChild variant="outline" size="sm">
-          <Link href={previewHref} aria-label={`Preview itinerary: ${listing.title}`}>Preview</Link>
-        </Button>
-      )}
-      location={destination?.label ?? listing.destination}
-      duration={listing.duration}
-      detail={content.filters.find(({ id }) => id === "difficulty" || id === "session")?.options
-        .find(({ id }) => listing.filters.includes(id))?.label}
-      experienceType={activity?.label}
-      media={detail?.cardPhoto ?? detail?.primaryPhoto ?? listing.media}
-      price={{ amountMinor: listing.amountMinor }}
-    />
-  );
+  const attributes = content.filters.filter(({ id }) => ["language", "difficulty", "session"].includes(id))
+    .flatMap(({ options }) => options.filter(({ id }) => listing.filters.includes(id)).map(({ label }) => label));
+  const details = [...new Set([
+    listing.duration,
+    ...attributes,
+    categoryId !== "wildlife" && `Up to ${listing.maxGuests} guests`,
+  ].filter((value): value is string => Boolean(value)))].join(" · ");
+
+  return <MarketplaceResultCard title={listing.title}
+    href={detail ? experiencePreferenceHref(listingHref(detail), preference ?? { date: "", guests: 1 }) : previewHref}
+    location={destination?.label ?? listing.destination} kind={activity?.label ?? "Experience"} details={details}
+    media={detail?.cardPhoto ?? detail?.primaryPhoto ?? listing.media} price={{ amountMinor: listing.amountMinor }} unit="guest" />;
 }
 
 export function ExperienceListingPreview({ listing, content }: PreviewProps) {

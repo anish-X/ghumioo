@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { DateSelector, GuestSelector } from "@/components/search/date-and-guest-selectors";
 import { DestinationSelector, type DestinationOption } from "@/components/search/destination-selector";
 import { SearchInput } from "@/components/search/search-fields";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { ResultsEditor } from "@/components/search/results-editor";
 import { Button } from "@/components/ui/button";
 import { normalizeMarketplaceQuery } from "@/config/marketplace-navigation";
 import { cn } from "@/lib/utils";
@@ -72,7 +72,7 @@ export function LeisureSearchForm({
       }}>
       <SearchInput label={keywordLabel} value={query} onChange={setQuery} placeholder={placeholder} />
       <Button size="lg" type="submit" className="px-4 sm:min-w-35" disabled={pending}>{pending ? "Searching…" : "Search"}</Button>
-      <div className="col-span-full grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2 sm:gap-3">
+      <div data-slot="leisure-search-criteria" className="col-span-full grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2 sm:gap-3">
         <DestinationSelector options={destinations} value={destination} onChange={setDestination} placeholder="Anywhere" />
         <Button type="button" variant="outline" size="lg" aria-expanded={open} aria-controls={preferencesId}
           aria-label={`${preferencesLabel}: date, time and guests`}
@@ -111,27 +111,10 @@ export function LeisureSearchForm({
 }
 
 export function LeisureSearchEditor({ summary, ...props }: LeisureSearchFormProps & { summary: string }) {
-  const [open, setOpen] = useState(false);
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
-      <div className="flex items-center justify-between gap-3 rounded-xl border bg-card p-3 sm:px-4">
-        <div className="min-w-0">
-          <p className="break-words text-label font-semibold">{props.initial?.q || "All " + (props.pool ? "pool experiences" : "wellness experiences")}</p>
-          <p className="text-meta text-muted-foreground">{summary}</p>
-        </div>
-        <SheetTrigger asChild>
-          <Button type="button" variant="outline" className="min-h-touch shrink-0">Edit search</Button>
-        </SheetTrigger>
-      </div>
-      <SheetContent side="bottom" className="max-h-[90dvh] overflow-y-auto overscroll-contain">
-        <SheetHeader className="mx-auto w-full max-w-4xl">
-          <SheetTitle>{props.label}</SheetTitle>
-          <SheetDescription>Choose a destination and update your search preferences.</SheetDescription>
-        </SheetHeader>
-        <div className="mx-auto w-full max-w-4xl px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-          <LeisureSearchForm key={JSON.stringify(props.initial)} {...props} className="max-w-none" onSubmitted={() => setOpen(false)} />
-        </div>
-      </SheetContent>
-    </Sheet>
+    <ResultsEditor summary={props.initial?.q || (props.pool ? "All pool passes" : "All treatments")}
+      preferences={summary} title={props.label} description="Choose a destination and update your search preferences.">
+      {(close) => <LeisureSearchForm key={JSON.stringify(props.initial)} {...props} className="max-w-none border-0 p-0 sm:p-0" onSubmitted={close} />}
+    </ResultsEditor>
   );
 }

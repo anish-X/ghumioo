@@ -9,7 +9,7 @@ import { DateSelector } from "@/components/search/date-and-guest-selectors";
 import { SearchInput, SearchPicker } from "@/components/search/search-fields";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { ResultsEditor } from "@/components/search/results-editor";
 import { cn } from "@/lib/utils";
 import {
   alternateRentalReturns, emptyRentalCriteria, formatRentalDate, formatRentalDuration, isRentalDate, isRentalTime,
@@ -104,12 +104,12 @@ export function RentalTimingFields({ value, onChange, className }: {
   );
 }
 
-export function RentalEligibilityFields({ preference, onChange, rider }: {
-  preference: RentalPreference; onChange: (value: RentalPreference) => void; rider: boolean;
+export function RentalEligibilityFields({ preference, onChange, rider, collapsedInitially }: {
+  preference: RentalPreference; onChange: (value: RentalPreference) => void; rider: boolean; collapsedInitially?: boolean;
 }) {
   const id = useId();
   return (
-    <details open={preference.age || preference.licence ? true : undefined} className="text-label">
+    <details open={!collapsedInitially && (preference.age || preference.licence) ? true : undefined} className="text-label">
       <summary className="focus-ring w-fit cursor-pointer rounded-md py-2 font-medium text-link">
         {rider ? "Rider" : "Driver"} preferences <span className="font-normal text-muted-foreground">(optional)</span>
       </summary>
@@ -198,9 +198,9 @@ function RentalSearchForm({ category, routes, initial = emptyRentalCriteria, lan
         <Button type="submit" disabled={pending} className="h-14 w-full xl:w-auto"><Search aria-hidden />{pending ? "Searching…" : "Search rentals"}</Button>
       </div>
       <div className="flex flex-wrap items-start justify-between gap-x-5 gap-y-1">
-        <RentalEligibilityFields preference={criteria} rider={rider} onChange={change} />
+        <RentalEligibilityFields preference={criteria} rider={rider} onChange={change} collapsedInitially={!landing} />
         <p className="py-2 text-meta text-muted-foreground" aria-live="polite">
-          {duration.minutes ? `${formatRentalDuration(duration.minutes)} · ` : ""}Nepal local time
+          {duration.minutes ? `${formatRentalDuration(duration.minutes)} · ` : ""}Nepal time
         </p>
       </div>
       {error && <p ref={errorRef} role="alert" tabIndex={-1} className="field-error">{error}</p>}
@@ -213,29 +213,20 @@ export function RentalLandingSearch(props: SearchProps) {
 }
 
 export function RentalSearchEditor({ category, routes, initial = emptyRentalCriteria }: SearchProps) {
-  const [open, setOpen] = useState(false);
   const locations = rentalLocations(routes);
   const from = locations.find(({ id }) => id === initial.origin)?.label;
   const to = locations.find(({ id }) => id === initial.destination)?.label;
   const duration = rentalDuration(initial);
+  const timing = duration.minutes
+    ? `${formatRentalDate(initial.fromDate)} ${initial.fromTime} – ${formatRentalDate(initial.toDate)} ${initial.toTime} · ${formatRentalDuration(duration.minutes)}`
+    : "Any dates";
+  const licence = initial.licence === "nepal" ? "Nepal licence" : initial.licence === "other" ? "Licence from another country" : "";
+  const preferences = [timing, initial.age && `Age ${initial.age}`, licence].filter(Boolean).join(" · ");
+
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 rounded-xl border bg-card p-3 sm:px-4">
-        <p className="text-label font-semibold">{from ? `${from} pickup · ${to ?? from} return` : "All pickup locations"}</p>
-        <p className="col-span-2 text-meta text-muted-foreground">
-          {duration.minutes ? `${formatRentalDate(initial.fromDate)} ${initial.fromTime} to ${formatRentalDate(initial.toDate)} ${initial.toTime} · ${formatRentalDuration(duration.minutes)}` : "Add dates and times for a rental total"}
-        </p>
-        <SheetTrigger asChild><Button type="button" size="sm" variant="outline" className="col-start-2 row-start-1">Edit search</Button></SheetTrigger>
-      </div>
-      <SheetContent side="bottom" className="max-h-[90dvh] overscroll-contain">
-        <SheetHeader className="mx-auto w-full max-w-6xl pb-0">
-          <SheetTitle>Edit rental search</SheetTitle>
-          <SheetDescription>Choose your pickup, return and preferred rental period.</SheetDescription>
-        </SheetHeader>
-        <div className="mx-auto w-full max-w-6xl px-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
-          <RentalSearchForm category={category} routes={routes} initial={initial} onSubmitted={() => setOpen(false)} />
-        </div>
-      </SheetContent>
-    </Sheet>
+    <ResultsEditor summary={from ? `${from} pickup · ${to ?? from} return` : "All pickup locations"}
+      preferences={preferences} title="Edit rental search" description="Choose pickup, return and rental dates in Nepal time.">
+      {(close) => <RentalSearchForm key={JSON.stringify(initial)} category={category} routes={routes} initial={initial} onSubmitted={close} />}
+    </ResultsEditor>
   );
 }

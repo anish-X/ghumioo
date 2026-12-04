@@ -49,9 +49,28 @@
   --brand-blue: #164dc7;
   --brand-warm: linear-gradient(125deg, var(--brand-yellow), var(--brand-orange), var(--brand-pink));
   --brand-cool: linear-gradient(125deg, var(--brand-cyan), var(--brand-blue));
+  --marketplace-text: #212121;
+  --marketplace-secondary-text: #595959;
+  --marketplace-surface: #f5f5f5;
+  --marketplace-line: #e8e8e8;
+  --marketplace-selected: #fff2e8;
+  --marketplace-brand-orange: #ff7900;
+  --marketplace-action: #c74300;
+  --marketplace-action-hover: #ac3900;
+  --marketplace-action-pressed: #8e3000;
+  --marketplace-action-foreground: #fff;
+  --marketplace-category-height: 3rem;
+  --marketplace-search-width: 20rem;
+  --type-marketplace-nav: 0.8125rem;
+  --attractions-content-width: 72.5rem;
+  --homepage-search-width: 40rem;
+  --homepage-section-gap: 1.75rem;
+  --homepage-display: clamp(2.25rem, 3.8vw, 3.5rem);
+  --homepage-hero-height: 17rem;
 
   --background: #ffffff;
   --foreground: var(--brand-navy);
+  --subtle-foreground: #35425c;
   --card: var(--background);
   --card-foreground: var(--foreground);
   --popover: var(--background);
@@ -69,6 +88,8 @@
   --accent: #eef3fc;
   --accent-foreground: var(--foreground);
   --accent-pressed: #e1eaf9;
+  --selected: var(--secondary);
+  --selected-border: var(--primary);
   --destructive: #a62a24;
   --destructive-surface: #fff0ef;
   --destructive-hover: #ffe2e0;
@@ -108,7 +129,6 @@
 
 /* Attraction Tickets landing roles. These values do not set shared defaults. */
 body:has([data-page="attractions-landing"]) {
-  --attractions-content-width: 72.5rem;
   --attractions-hero-height: 21.25rem;
   --attractions-hero-touch-height: 14.75rem;
   --attractions-display-size: 2.75rem;
@@ -131,14 +151,19 @@ body:has([data-page="attractions-landing"]) {
 [data-page="attraction-detail"],
 [data-page="ticket-detail"] {
   --container-page: 72.5rem;
-  --attraction-gallery-aspect: 3.35;
-  --attraction-detail-nav-height: 3rem;
+}
+
+[data-page="attraction-detail"] {
+  --container-page: var(--attractions-content-width);
+  --container-booking-rail: 18.75rem;
 }
 
 @media (width >= 40rem) {
   :root {
     --page-gutter: 1.5rem;
     --section-gap: 3rem;
+    --homepage-section-gap: 2.5rem;
+    --homepage-hero-height: clamp(20rem, 26vw, 26rem);
   }
 }
 
@@ -153,13 +178,14 @@ body:has([data-page="attractions-landing"]) {
     --leading-title: 2.75rem;
     --type-section: 1.75rem;
     --leading-section: 2.25rem;
+    --homepage-section-gap: 3rem;
   }
 }
 
 @theme inline {
-  --font-sans: var(--font-geist-sans), system-ui, sans-serif;
+  --font-sans: var(--font-geist-sans), "Noto Sans Devanagari", system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), monospace;
-  --font-heading: var(--font-geist-sans), system-ui, sans-serif;
+  --font-heading: var(--font-geist-sans), "Noto Sans Devanagari", system-ui, sans-serif;
 
   --text-hero: var(--type-hero);
   --text-hero--line-height: var(--leading-hero);
@@ -175,11 +201,16 @@ body:has([data-page="attractions-landing"]) {
   --text-label--line-height: 1.25rem;
   --text-meta: 0.75rem;
   --text-meta--line-height: 1.125rem;
+  --text-price: 1.125rem;
+  --text-price--line-height: 1.5rem;
+  --text-product-compact: 0.9375rem;
+  --text-product-compact--line-height: 1.25rem;
 
   --spacing-dense: var(--control-dense);
   --spacing-section: var(--section-gap);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-subtle-foreground: var(--subtle-foreground);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
@@ -197,6 +228,8 @@ body:has([data-page="attractions-landing"]) {
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent-pressed: var(--accent-pressed);
+  --color-selected: var(--selected);
+  --color-selected-border: var(--selected-border);
   --color-destructive: var(--destructive);
   --color-destructive-surface: var(--destructive-surface);
   --color-destructive-hover: var(--destructive-hover);

@@ -8,7 +8,7 @@ export const dayPeriods = [
 ] as const;
 
 export const leisureSortOptions = [
-  { id: "recommended", label: "Recommended" }, { id: "price-asc", label: "Lowest estimated total" },
+  { id: "recommended", label: "Catalogue order" }, { id: "price-asc", label: "Lowest estimated total" },
 ] as const;
 
 export interface LeisureCriteria {

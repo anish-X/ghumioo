@@ -85,8 +85,8 @@ test("applies class and capacity filters, sorts fares and resolves eligible lega
   await page.goto(search);
   const cards = page.locator('[data-slot="charter-card"]');
   await expect(cards).toHaveCount(4);
-  await page.getByRole("combobox", { name: /Sort/ }).click();
-  await page.getByRole("option", { name: "Highest example fare" }).click();
+  await page.getByRole("button", { name: /Sort/ }).click();
+  await page.getByRole("menuitemradio", { name: "Highest example fare" }).click();
   await expect(cards.first()).toContainText("Kathmandu–Chitwan coach");
   const filters = page.getByRole("complementary", { name: "Filters" });
   await filters.getByRole("checkbox", { name: "30 seats or more" }).check();
@@ -95,7 +95,7 @@ test("applies class and capacity filters, sorts fares and resolves eligible lega
   await expect(page.getByRole("heading", { name: "No matching vehicle examples" })).toBeVisible();
   await page.getByRole("button", { name: "Remove Minibus filter" }).click();
   await expect(cards).toHaveCount(2);
-  await page.getByRole("button", { name: "Clear all" }).click();
+  await page.getByRole("button", { name: "Clear all filters" }).click();
   await expect(cards).toHaveCount(4);
 
   await page.goto(`${search}?${reverseSearch}&example=pokhara-coach#vehicle-example`);

@@ -1,11 +1,12 @@
 import { LeisureDetail } from "@/features/listings/leisure-detail";
 import { leisurePreferenceHref, readLeisurePreference } from "@/features/catalogue/leisure/selection";
 import { CharterDetail } from "@/features/listings/charter-detail";
-import { charterDetailRoute, charterHref, readCharterPreference } from "@/features/catalogue/charters/search";
+import { charterDetailRoute, readCharterPreference } from "@/features/catalogue/charters/search";
+import { charterPlanningHref, readCharterItinerary } from "@/features/catalogue/charters/quotation";
 import { charterPlaces } from "@/server/listings/charters";
 import { RentalDetail } from "@/features/listings/rental-detail";
 import { readRentalFacets, readRentalSelection, rentalHref } from "@/features/catalogue/rentals/search";
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { mobilityFixtures } from "@/data/fixtures/mobility/catalogue";
 import { notFound, permanentRedirect } from "next/navigation";
 import { experiencePreferenceHref, readExperiencePreference } from "@/features/catalogue/experiences/packages";
@@ -20,6 +21,11 @@ import { readTransportSelection, transportHref } from "@/features/catalogue/tran
 import { canonicalListings, findListingById, listingHref } from "@/server/listings/catalogue";
 
 type Props = PageProps<"/listings/[listingId]/[slug]">;
+
+export const viewport: Viewport = {
+  viewportFit: "cover",
+  interactiveWidget: "resizes-content",
+};
 
 export function generateStaticParams() {
   return canonicalListings.map(({ id, slug }) => ({ listingId: id, slug }));
@@ -57,11 +63,12 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
     const { preference, error } = readCharterPreference(raw, charterPlaces);
     const hasRoute = raw.origin !== undefined || raw.destination !== undefined;
     const route = charterDetailRoute(listing.routes, preference);
-    if (slug !== listing.slug) permanentRedirect(charterHref(canonical, preference));
+    const itinerary = readCharterItinerary(raw.itinerary);
+    if (slug !== listing.slug) permanentRedirect(charterPlanningHref(canonical, preference, itinerary));
     const adjusted = error || (!route ? "This charter does not cover the requested route. Choose a supported direction or explore a quote." : "");
     const initial = route && (!hasRoute || preference.origin || preference.destination)
       ? { ...preference, origin: route.origin.id, destination: route.destination.id } : preference;
-    return <CharterDetail key={JSON.stringify([listing.id, initial, adjusted])} listing={listing} initial={initial} adjusted={adjusted} />;
+    return <CharterDetail key={JSON.stringify([listing.id, initial, adjusted, itinerary])} listing={listing} initial={initial} adjusted={adjusted} itinerary={itinerary} />;
   }
   if (listing.family === "rental") {
     const raw = await searchParams;

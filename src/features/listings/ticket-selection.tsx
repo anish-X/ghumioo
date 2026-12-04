@@ -1,52 +1,22 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
-import { CalendarDays, Minus, Plus, Ticket } from "lucide-react";
+import { useId, useRef, useState, type ReactNode } from "react";
+import { CalendarDays, Check, Minus, Plus } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { DateSelector } from "@/components/search/date-and-guest-selectors";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { validPackageQuantity, type TicketPackage, type TicketPreference, type TicketSchedule } from "@/features/catalogue/tickets/packages";
+import type { PriceDisplayProps } from "@/components/marketplace/listing-cards";
+import { ticketPreferenceHref, validPackageQuantity, type TicketPackage, type TicketPreference, type TicketSchedule } from "@/features/catalogue/tickets/packages";
 import { ticketToday, validTicketDate } from "@/features/catalogue/tickets/search";
 import { formatNpr } from "@/lib/money";
+import { cn } from "@/lib/utils";
+
+import { CommercePrice, CommerceSummary, exampleBookingStatus as bookingStatus, MobileCommerceAction, MobileRate } from "./commerce-summary";
+import { PackageOffer } from "./package-offer";
+import { ReviewFields, ReviewTotal, SelectionReview, useSelectionReview } from "./selection-review";
 
 const dateLabel = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "Asia/Kathmandu" });
-const bookingStatus = "Live availability and booking are unavailable for this example.";
 const sectionClass = "scroll-mt-16 space-y-4 rounded-sm border-t py-5 sm:py-6";
-
-function TicketTotals({ ticket, date, quantity, schedule, showTotal = true }: {
-  ticket: TicketPackage;
-  date: string;
-  quantity: number;
-  schedule?: TicketSchedule;
-  showTotal?: boolean;
-}) {
-  const unitPrice = formatNpr(ticket.price.amountMinor);
-  const total = formatNpr(ticket.price.amountMinor * quantity);
-
-  return (
-    <dl className="space-y-3 text-label" aria-live="polite">
-      <div className="space-y-0.5">
-        <dt className="text-muted-foreground">Package</dt>
-        <dd className="font-semibold">{ticket.title}</dd>
-      </div>
-      <div className="flex flex-wrap justify-between gap-x-3">
-        <dt className="text-muted-foreground">{schedule?.label ?? "Preferred visit date"}</dt>
-        <dd>{schedule ? ticket.scheduleDescription : date ? dateLabel.format(new Date(`${date}T00:00:00Z`)) : "No date selected"}</dd>
-      </div>
-      <div className="flex flex-wrap justify-between gap-x-3">
-        <dt className="text-muted-foreground">{schedule ? "Tickets" : ticket.category}</dt>
-        <dd>{quantity} × {unitPrice}</dd>
-      </div>
-      {showTotal && (
-        <div className="flex flex-wrap items-baseline justify-between gap-x-3 border-t pt-3">
-          <dt className="font-semibold">Example total</dt>
-          <dd className="text-card-title font-bold tabular-nums">{total}</dd>
-        </div>
-      )}
-    </dl>
-  );
-}
 
 function TicketTerms({ ticket }: { ticket: TicketPackage }) {
   return (
@@ -88,15 +58,21 @@ function TicketTerms({ ticket }: { ticket: TicketPackage }) {
   );
 }
 
-export function TicketSelection({ packages, schedule, initial, adjusted, intro, children }: {
+export function TicketSelection({ packages, schedule, initial, adjusted, title, canonical, intro, children }: {
   packages: readonly [TicketPackage, ...TicketPackage[]];
   schedule?: TicketSchedule;
+  title: string;
+  canonical: string;
   initial: TicketPreference;
   adjusted: boolean;
   intro: ReactNode;
   children: ReactNode;
 }) {
+  const packageGroupId = useId();
   const [selection, setSelection] = useState(initial);
+  const [touched, setTouched] = useState(initial.quantity > packages[0].quantity.min || initial.packageId !== packages[0].id);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  const review = useSelectionReview();
   const [showDateError, setShowDateError] = useState(false);
   const [showAdjustment, setShowAdjustment] = useState(adjusted);
   const selectedPackage = packages.find(({ id }) => id === selection.packageId);
@@ -105,27 +81,47 @@ export function TicketSelection({ packages, schedule, initial, adjusted, intro, 
   const today = ticketToday();
   const validDate = schedule ? date === "" : Boolean(date) && validTicketDate(date);
   const validSelection = Boolean(selectedPackage) && validPackageQuantity(ticket.quantity, quantity);
-  const total = formatNpr(ticket.price.amountMinor * quantity);
+  const amount = ticket.price.amountMinor * quantity;
+  const rate: PriceDisplayProps = { amountMinor: ticket.price.amountMinor, unit: "ticket" };
+  const ticketCharge = `${quantity} × ${formatNpr(ticket.price.amountMinor)}`;
+  const calculation = <><span>{ticketCharge}</span> per ticket</>;
+  const ready = validDate && validSelection;
+  const reviewFromSummary = ready && (!schedule || touched);
+
+  function update(next: TicketPreference) {
+    setSelection(next);
+    const href = ticketPreferenceHref(canonical, { ...next, packageId: next.packageId === packages[0].id ? undefined : next.packageId });
+    window.history.replaceState(null, "", `${href}${window.location.hash}`);
+  }
 
   function updatePackage(packageId: string) {
     const next = packages.find(({ id }) => id === packageId);
     if (!next) return;
-    setSelection((current) => ({
-      ...current, packageId, quantity: validPackageQuantity(next.quantity, current.quantity) ? current.quantity : next.quantity.min,
-    }));
+    setTouched(true);
+    update({ ...selection, packageId, quantity: validPackageQuantity(next.quantity, quantity) ? quantity : next.quantity.min });
   }
 
   function updateQuantity(delta: number) {
-    setSelection((current) => {
-      const next = current.quantity + delta;
-      return validPackageQuantity(ticket.quantity, next) ? { ...current, quantity: next } : current;
-    });
+    const next = quantity + delta;
+    if (!validPackageQuantity(ticket.quantity, next)) return;
+    setTouched(true);
+    update({ ...selection, quantity: next });
   }
 
   function resetSelection() {
-    setSelection({ packageId: packages[0].id, date: "", quantity: packages[0].quantity.min });
+    update({ packageId: packages[0].id, date: "", quantity: packages[0].quantity.min });
+    setTouched(false);
     setShowDateError(false);
     setShowAdjustment(false);
+  }
+
+  function openReview(event: React.MouseEvent<HTMLButtonElement>) {
+    if (ready) {
+      review.show(event);
+      return;
+    }
+    setShowDateError(true);
+    requestAnimationFrame(() => errorRef.current?.focus());
   }
 
   return (
@@ -133,30 +129,38 @@ export function TicketSelection({ packages, schedule, initial, adjusted, intro, 
       <div className="grid items-start gap-x-8 lg:grid-cols-[minmax(0,1fr)_var(--container-booking-rail)]">
         <div className="min-w-0">
           {intro}
-          <section id="packages" tabIndex={-1} aria-labelledby="packages-title" className={sectionClass}>
+          <section data-slot="detail-selection" id="packages" tabIndex={-1} aria-labelledby="packages-title" className={sectionClass}>
             <h2 id="packages-title" className="text-section font-title">Package options</h2>
             {showAdjustment && <p role="status" className="rounded-lg bg-warning-surface p-3 text-label text-warning">
               {schedule ? "This link included an unsupported date, package or quantity. Review the ticket example below."
                 : "Some preferences in this link were invalid. Review the date, package and quantity below."}
             </p>}
-            <div className="space-y-5 rounded-xl border bg-muted/60 p-3 sm:p-5">
-              <fieldset className="grid gap-2">
-                <legend className="field-label mb-2">Package</legend>
-                {packages.map((option) => (
-                  <label key={option.id} className="grid min-h-touch cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-1 rounded-lg border bg-background p-3 hover:border-input has-checked:border-primary has-checked:bg-secondary sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center">
-                    <input type="radio" name="ticket-package" value={option.id} checked={selection.packageId === option.id}
-                      onChange={(event) => updatePackage(event.currentTarget.value)} className="mt-1 size-4 accent-primary sm:mt-0" />
-                    <span>
-                      <span className="block text-label font-semibold">{option.title}</span>
-                      <span className="block text-meta text-muted-foreground">{schedule ? option.validity : `${option.category} · ${option.validity}`}</span>
-                    </span>
-                    <span className="col-start-2 text-meta text-muted-foreground sm:col-start-auto">
-                      <strong className="text-label font-bold text-foreground tabular-nums">{formatNpr(option.price.amountMinor)}</strong>
-                      {" "}per {option.price.basis}
-                    </span>
-                  </label>
-                ))}
+            <fieldset className="grid min-w-0 gap-2">
+                <legend className="sr-only">Ticket package</legend>
+                {packages.map((option, index) => {
+                  const checked = option.id === selection.packageId;
+                  const nameId = `${packageGroupId}-${index}`;
+                  return <PackageOffer key={option.id} nameId={nameId} name={option.title}
+                    terms={[...new Set([option.category === option.title ? option.scheduleDescription : option.category, option.validity])].filter(Boolean).join(" · ")} selected={checked}
+                    price={{ amountMinor: option.price.amountMinor, unit: "ticket" }}
+                    control={<label className="inline-flex cursor-pointer items-center">
+                      <input type="radio" name={packageGroupId} value={option.id} checked={checked} aria-labelledby={nameId}
+                        className="peer sr-only" onChange={() => updatePackage(option.id)} />
+                      <span className={cn(
+                        "inline-flex min-h-touch items-center gap-1.5 rounded-md border border-primary px-3 text-label font-semibold text-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring",
+                        checked ? "bg-primary text-primary-foreground" : "bg-card hover:bg-selected",
+                      )}>{checked && <Check aria-hidden className="size-4" />}{checked ? "Selected" : "Select"}</span>
+                    </label>}
+                    details={<>
+                      <p>{option.importantInformation}</p>
+                      {option.inclusions?.length ? <ul className="mt-2 list-disc space-y-1 pl-5">
+                        {option.inclusions.map((term) => <li key={term}>{term}</li>)}
+                      </ul> : null}
+                      {option.exclusions?.length ? <p className="mt-2">Exclusions: {option.exclusions.join(", ")}</p> : null}
+                    </>} />;
+                })}
               </fieldset>
+            <div className="space-y-4 rounded-xl bg-muted p-3 sm:p-5">
               {schedule ? (
                 <div className="space-y-1 rounded-lg border bg-background p-3">
                   <p className="field-label">{schedule.label}</p>
@@ -165,11 +169,11 @@ export function TicketSelection({ packages, schedule, initial, adjusted, intro, 
                 </div>
               ) : <div className="space-y-2">
                 <DateSelector label="Preferred visit date" value={date ? parseISO(date) : undefined} earliest={parseISO(today)}
-                  onChange={(next) => {
-                    setSelection((current) => ({ ...current, date: next ? format(next, "yyyy-MM-dd") : "" }));
+                  compact onChange={(next) => {
+                    update({ ...selection, date: next ? format(next, "yyyy-MM-dd") : "" });
                     setShowDateError(false);
                   }} />
-                {showDateError && <p role="alert" className="field-error">Choose today or a future date in Nepal to review your tickets.</p>}
+                {showDateError && <p ref={errorRef} role="alert" tabIndex={-1} className="field-error scroll-mb-24">Choose today or a future date in Nepal to review your tickets.</p>}
                 <p className="text-meta text-muted-foreground">Your date is a planning preference. Availability and entry times require venue confirmation.</p>
               </div>}
               <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4" role="group" aria-label="Ticket quantity">
@@ -178,57 +182,46 @@ export function TicketSelection({ packages, schedule, initial, adjusted, intro, 
                   <p className="text-meta text-muted-foreground">{formatNpr(ticket.price.amountMinor)} per ticket</p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Button type="button" size="icon-sm" variant="outline" aria-label="Remove one ticket" disabled={quantity <= ticket.quantity.min}
+                  <Button type="button" size="icon-sm" className="size-11" variant="outline" aria-label="Remove one ticket" disabled={quantity <= ticket.quantity.min}
                     onClick={() => updateQuantity(-1)}><Minus aria-hidden /></Button>
                   <output className="min-w-6 text-center tabular-nums" aria-label="Selected ticket quantity">{quantity}</output>
-                  <Button type="button" size="icon-sm" variant="outline" aria-label="Add one ticket" disabled={quantity >= ticket.quantity.max}
+                  <Button type="button" size="icon-sm" className="size-11" variant="outline" aria-label="Add one ticket" disabled={quantity >= ticket.quantity.max}
                     onClick={() => updateQuantity(1)}><Plus aria-hidden /></Button>
                 </div>
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t pt-4">
+              {!schedule && <p className="flex flex-wrap items-baseline justify-between gap-x-3 border-t pt-3 text-label" aria-live="polite">
+                Example total <strong className="text-price tabular-nums">{formatNpr(amount)}</strong>
+              </p>}
+              <div className={cn("flex flex-wrap items-center justify-between gap-x-3 gap-y-2", schedule && "border-t pt-4")}>
                 <Button type="button" variant="link" className="h-touch px-0 text-label" onClick={resetSelection}>Reset selection</Button>
-                <Dialog>
-                  <DialogTrigger asChild>
-                    <Button type="button" className="h-touch" disabled={!validSelection} onClick={(event) => {
-                      if (!validDate) {
-                        event.preventDefault();
-                        setShowDateError(true);
-                      }
-                    }}>Review selection</Button>
-                  </DialogTrigger>
-                  <DialogContent>
-                    <DialogHeader>
-                      <DialogTitle>Review your example tickets</DialogTitle>
-                      <DialogDescription>{bookingStatus}</DialogDescription>
-                    </DialogHeader>
-                    <TicketTotals ticket={ticket} date={date} quantity={quantity} schedule={schedule} />
-                    <DialogClose asChild><Button type="button" variant="outline" className="justify-self-start">Back to selection</Button></DialogClose>
-                  </DialogContent>
-                </Dialog>
+                <Button type="button" className="h-touch" disabled={!validSelection} onClick={openReview}>{ready ? "Review selection" : "Choose visit date"}</Button>
               </div>
             </div>
           </section>
           <TicketTerms ticket={ticket} />
           {children}
         </div>
-        <aside aria-labelledby="ticket-summary-title" className="sticky top-4 hidden space-y-3 rounded-xl border bg-card p-5 lg:block">
-          <h2 id="ticket-summary-title" className="text-label font-semibold">Ticket summary</h2>
-          <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-label text-muted-foreground" aria-live="polite">
-            Example total <strong className="text-section font-title text-foreground tabular-nums">{total}</strong>
-          </p>
-          <Button asChild className="h-touch w-full"><a href="#packages"><Ticket aria-hidden />Choose tickets</a></Button>
-          <div className="border-t pt-3"><TicketTotals ticket={ticket} date={date} quantity={quantity} schedule={schedule} showTotal={false} /></div>
-          <p className="text-meta text-muted-foreground">{bookingStatus}</p>
-        </aside>
+        <CommerceSummary title="Ticket summary" titleId="ticket-summary-title"
+          href={reviewFromSummary ? undefined : "#packages"}
+          action={reviewFromSummary ? <Button className="h-touch w-full" onClick={openReview}>Review tickets</Button> : "Choose tickets"}
+          price={<>
+            <CommercePrice rate={rate} total={reviewFromSummary ? amount : undefined} calculation={calculation} />
+            {!ready && quantity > 1 && <p className="text-meta text-muted-foreground">Ticket estimate <strong>{formatNpr(amount)}</strong></p>}
+          </>} />
       </div>
-      <div role="group" aria-label="Mobile ticket summary"
-        className="sticky bottom-0 z-(--layer-sticky) -mx-(--page-gutter) flex items-center justify-between gap-3 border-t bg-background px-(--page-gutter) pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-sticky lg:hidden">
-        <div>
-          <p className="text-meta text-muted-foreground">Example total</p>
-          <strong className="text-card-title tabular-nums" aria-live="polite">{total}</strong>
-        </div>
-        <Button asChild className="h-touch"><a href="#packages"><CalendarDays aria-hidden />Choose tickets</a></Button>
-      </div>
+      <MobileCommerceAction label="Mobile ticket summary" href={reviewFromSummary ? undefined : "#packages"}
+        price={<MobileRate rate={rate} total={(ready && (!schedule || touched)) || quantity > 1 ? amount : undefined} label={ready ? undefined : "Ticket estimate"} />}
+        action={reviewFromSummary ? <Button className="h-touch shrink-0" onClick={openReview}>Review tickets</Button>
+          : <><CalendarDays aria-hidden />Choose tickets</>} />
+      <SelectionReview review={review} ready={ready} title="Review your example tickets" disclosure={bookingStatus}>
+        <ReviewFields fields={[
+          ["Admission", title], ["Package", ticket.title],
+          [schedule?.label ?? "Preferred visit date", schedule ? ticket.scheduleDescription : date ? dateLabel.format(new Date(`${date}T00:00:00Z`)) : ""],
+          [schedule ? "Tickets" : ticket.category, calculation],
+        ]} />
+        <ReviewTotal amount={amount} />
+        <p className="text-label text-muted-foreground">{ticket.importantInformation}</p>
+      </SelectionReview>
     </>
   );
 }

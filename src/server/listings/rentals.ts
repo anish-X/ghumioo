@@ -37,7 +37,7 @@ export const rentalListings = categories.filter((category) => category.template 
       pickup: city,
       returns: alternate ? [city, alternate] : [city],
       photos: [vehicleClass.id === "scooter" ? rentalPhotos.scooterExterior : source.media,
-        ...(vehicleClass.id === "suv" ? [rentalPhotos.suvInterior] : [])],
+        ...(vehicleClass.id === "suv" && source.transmission === "Automatic" ? [rentalPhotos.suvInterior] : [])],
       option: {
         id: source.id,
         vehicleClass,

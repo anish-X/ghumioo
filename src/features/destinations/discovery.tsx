@@ -1,62 +1,77 @@
-import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { MapPin, Search } from "lucide-react";
 import { Breadcrumb, Container, Section, SectionHeading } from "@/components/layout/layout";
 import { HorizontalCarousel } from "@/components/layout/horizontal-carousel";
 import { OfferBanner, PlaceCard } from "@/components/marketplace/discovery-cards";
+import { DiscoveryHero, DiscoveryProducts, DiscoverySearchPanel, DiscoveryShortcuts } from "@/components/marketplace/discovery-layout";
+import { CategoryIllustration } from "@/components/marketplace/shell/category-illustration";
 import { EmptyState } from "@/components/states/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { destinationHref, destinations, type Destination, type DestinationId } from "@/config/destinations";
-import { findListingBySource, listingHref } from "@/server/listings/catalogue";
+import { findListingBySource } from "@/server/listings/catalogue";
 import { marketplaceLinks, marketplaceQueryLimit } from "@/config/marketplace-navigation";
 import { destinationPhotos, getDestinationPhotoCredits } from "@/data/fixtures/destinations/photos";
+import { CatalogueDiscoveryCard, discoveryCover } from "@/features/catalogue/discovery-listing-card";
 import { getDestinationInventory, type DestinationInventory } from "./inventory";
-import { transportHref } from "@/features/catalogue/transport/search";
 
 const groups = [
   { id: "things-to-do", title: "Things to do" },
   { id: "stays", title: "Hotels & Stays" },
   { id: "transport", title: "Transport & rentals" },
+  { id: "local-services", title: "Pools & wellness" },
 ] as const;
 
-function DestinationCollection({ id, title, entries, destinationId }: {
+function groupFor(category: DestinationInventory["category"]) {
+  if (category.id === "swimming-pools" || category.id === "spa-wellness") return "local-services";
+  return category.group === "events" ? "things-to-do" : category.group;
+}
+
+function destinationProducts(entries: DestinationInventory[]) {
+  return entries.flatMap(({ category, examples }) => examples.flatMap(({ id }) => {
+    const listing = findListingBySource(category.id, id);
+    return listing ? [listing] : [];
+  }));
+}
+
+function staggerDestinationCovers(listings: ReturnType<typeof destinationProducts>) {
+  const remaining = [...listings];
+  const ordered: typeof remaining = [];
+  let previousCover: NonNullable<ReturnType<typeof discoveryCover>>["src"] | undefined;
+
+  while (remaining.length) {
+    const distinct = remaining.findIndex((listing) => discoveryCover(listing)?.src !== previousCover);
+    const next = remaining.splice(Math.max(0, distinct), 1)[0]!;
+    ordered.push(next);
+    previousCover = discoveryCover(next)?.src;
+  }
+  return ordered;
+}
+
+function DestinationCollection({ id, title, listings, destinationId, sparse }: {
   id: string;
   title: string;
-  entries: DestinationInventory[];
+  listings: ReturnType<typeof destinationProducts>;
   destinationId: DestinationId;
+  sparse: boolean;
 }) {
-  if (!entries.length) return null;
+  if (!listings.length) return null;
+  if (sparse || listings.length <= 2) {
+    return (
+      <Section aria-labelledby={id} className="space-y-2.5 sm:space-y-3">
+        <SectionHeading id={id} title={title} compact />
+        <ul className={sparse ? "grid gap-3" : "destination-sparse grid max-w-3xl gap-3 sm:grid-cols-2"}>
+          {listings.map((listing) => (
+            <li key={listing.id} className="min-w-0"><CatalogueDiscoveryCard listing={listing} fromDestination={destinationId} /></li>
+          ))}
+        </ul>
+      </Section>
+    );
+  }
   return (
-    <Section aria-labelledby={id}>
-      <SectionHeading id={id} title={title} />
-      <ul className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-        {entries.map(({ category, examples, href }) => (
-          <li key={category.id} className="min-w-0 rounded-lg border bg-card px-4 pb-4">
-            <h3 className="text-card-title font-title">
-              <Link href={href} className="inline-flex min-h-touch items-center gap-2 rounded-sm text-link hover:underline">
-                Browse {category.name}<ArrowRight className="size-4 shrink-0" aria-hidden />
-              </Link>
-            </h3>
-            <ul className="space-y-1 text-label text-muted-foreground">
-              {examples.map(({ id, title }) => {
-                const listing = findListingBySource(category.id, id);
-                const direction = (listing?.family === "transport" || listing?.family === "charter") ? listing.routes.find(({ origin }) => origin.id === destinationId) : undefined;
-                const detailHref = listing && (direction ? transportHref(listingHref(listing),
-                  { origin: direction.origin.id, destination: direction.destination.id }) : listingHref(listing));
-                return (
-                  <li key={id}>
-                    {detailHref ? (
-                      <Link href={detailHref} className="inline-flex min-h-touch items-center rounded-sm text-link hover:underline">{title}</Link>
-                    ) : title}
-                  </li>
-                );
-              })}
-            </ul>
-          </li>
-        ))}
-      </ul>
-    </Section>
+    <DiscoveryProducts title={title}>
+      {staggerDestinationCovers(listings).map((listing) => <CatalogueDiscoveryCard key={listing.id} listing={listing} fromDestination={destinationId} />)}
+    </DiscoveryProducts>
   );
 }
 
@@ -73,78 +88,82 @@ export function DestinationDiscovery({ destination, query }: { destination: Dest
   const href = destinationHref(id);
   const { media } = destinationPhotos[id];
   const inventory = getDestinationInventory(id, query);
+  const collections = groups.map((group) => ({
+    ...group,
+    listings: destinationProducts(inventory.filter(({ category }) => groupFor(category) === group.id)),
+  })).filter(({ listings }) => listings.length > 0);
+  const sparse = collections.reduce((total, { listings }) => total + listings.length, 0) <= 2;
   const nearby = getNearbyDestinations(destination);
   const credits = getDestinationPhotoCredits([id, ...nearby.map(({ id }) => id)]);
 
   return (
-    <Container className="space-y-6 pt-2 pb-section sm:space-y-10 sm:pt-4">
-      <Breadcrumb items={[{ label: "Home", href: "/" }]} current={label} />
-      <section aria-labelledby="destination-title" className="grid overflow-hidden rounded-xl border bg-card md:grid-cols-2">
-        <div className="relative order-first aspect-video bg-muted md:order-last md:aspect-auto md:min-h-64">
-          <Image src={media.src} alt={media.alt} fill sizes="(min-width: 768px) 600px, 100vw" preload className="object-cover" />
+    <div data-discovery="destination">
+      <Container className="space-y-section pb-section">
+        <div>
+          <Breadcrumb items={[{ label: "Home", href: "/" }]} current={label} />
+          <DiscoveryHero title={label} description={`${region}, Nepal`} media={media} contained />
+          <DiscoverySearchPanel contained>
+            <form action={href} role="search" aria-label={`Search in ${label}`} className="flex items-center gap-2">
+              <label htmlFor="destination-query" className="sr-only">Search in {label}</label>
+              <div className="relative min-w-0 flex-1">
+                <MapPin className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+                <Input id="destination-query" name="q" type="search" defaultValue={query} maxLength={marketplaceQueryLimit}
+                  placeholder="Find listings" className="pl-10" />
+              </div>
+              <Button type="submit" className="h-touch shrink-0 px-3 sm:min-w-30"><Search className="hidden sm:block" aria-hidden /> Search</Button>
+            </form>
+          </DiscoverySearchPanel>
         </div>
-        <div className="flex flex-col justify-center gap-4 px-4 py-6 sm:p-8">
-          <div className="space-y-2">
-            <p className="text-label text-muted-foreground">{region}, Nepal</p>
-            <h1 id="destination-title" className="text-title font-bold tracking-tight">{label}</h1>
-          </div>
-          <form action={href} role="search" aria-label={`Search in ${label}`} className="space-y-2">
-            <label htmlFor="destination-query" className="field-label">Search in {label}</label>
-            <div className="flex gap-2">
-              <Input id="destination-query" name="q" type="search" defaultValue={query} maxLength={marketplaceQueryLimit}
-                placeholder="Try a guided walk" className="min-w-0 flex-1" />
-              <Button type="submit">Search</Button>
-            </div>
-          </form>
+
+        <div className="space-y-2">
+          <p className="text-label text-muted-foreground">Catalogue preview. Listings show example prices and terms. Live availability and booking are unavailable.</p>
+          {query && (
+            <p className="wrap-anywhere text-label">
+              Showing matches for <strong>“{query}”</strong>.{" "}
+              <Link href={href} className="focus-ring inline-flex min-h-touch items-center rounded-sm font-medium text-link underline">Clear search</Link>
+            </p>
+          )}
+          {inventory.length > 0 && (
+            <DiscoveryShortcuts title={`Categories in ${label}`} items={inventory.map(({ category, href }) => ({
+              label: category.name, href, icon: <CategoryIllustration id={category.id} />,
+            }))} />
+          )}
         </div>
-      </section>
-      <div className="space-y-3">
-        <p className="text-label text-muted-foreground">Catalogue preview. Listings are examples. Live availability and booking are unavailable.</p>
-        {query && (
-          <p className="wrap-anywhere text-label">
-            Showing matches for <strong>“{query}”</strong>.{" "}
-            <Link href={href} className="font-medium text-link underline">Clear search</Link>
-          </p>
-        )}
-        {inventory.length > 0 && (
-          <nav aria-label={`Categories in ${label}`} className="flex flex-wrap gap-2">
-            {inventory.map(({ category, href }) => (
-              <Button key={category.id} asChild variant="outline" size="sm"><Link href={href}>{category.name}</Link></Button>
+
+        {collections.length ? (
+          <div className={sparse ? "destination-sparse grid max-w-3xl gap-5 sm:grid-cols-2" : "space-y-section"}>
+            {collections.map(({ id: groupId, title, listings }) => (
+              <DestinationCollection key={groupId} id={groupId} title={title}
+                listings={listings} destinationId={id} sparse={sparse} />
             ))}
-          </nav>
+          </div>
+        ) : (
+          <EmptyState heading="h2" title={query ? "No matching examples" : "No catalogue examples yet"}
+            description={query ? "Try a different search or clear it to see this destination’s examples." : "Explore nearby destinations or plan a custom trip."} />
         )}
-      </div>
 
-      {inventory.length === 0 ? (
-        <EmptyState heading="h2" title={query ? "No matching examples" : "No catalogue examples yet"}
-          description={query ? "Try a different search or clear it to see this destination’s examples." : "Explore nearby destinations or plan a custom trip."} />
-      ) : groups.map((group) => (
-        <DestinationCollection key={group.id} id={group.id} title={group.title} destinationId={id} entries={inventory.filter(({ category }) => (
-          group.id === "things-to-do" ? category.group === "things-to-do" || category.group === "events" : category.group === group.id
-        ))} />
-      ))}
-
-      {nearby.length > 0 && (
-        <HorizontalCarousel title="Nearby destinations" size="compact">
-          {nearby.map(({ id }) => <PlaceCard key={id} id={id} media={destinationPhotos[id].media} />)}
-        </HorizontalCarousel>
-      )}
-      <Section aria-labelledby="destination-quote">
-        <SectionHeading id="destination-quote" title="Custom travel quotations" />
-        <OfferBanner title={`Planning a group trip to ${label}?`}
-          description="See the status of custom trip requests for group travel and multi-stop itineraries."
-          href={marketplaceLinks.quotations.href} actionLabel={marketplaceLinks.quotations.label} />
-      </Section>
-      <details className="border-t pt-2 text-label text-muted-foreground">
-        <summary className="w-fit cursor-pointer rounded-sm py-3 font-medium text-link">Destination photo credits</summary>
-        <p>Photos resized and converted to WebP. Marketplace images may be cropped.</p>
-        <ul className="mt-2 space-y-2">
-          {credits.map(({ title, author, url, license, licenseUrl }) => (
-            <li key={url}><a href={url} className="text-link underline">{title}</a> by {author},{" "}
-              <a href={licenseUrl} className="text-link underline">{license}</a>.</li>
-          ))}
-        </ul>
-      </details>
-    </Container>
+        {nearby.length > 0 && (
+          <HorizontalCarousel title="Nearby destinations" size="discovery-places">
+            {nearby.map(({ id }) => <PlaceCard key={id} id={id} media={destinationPhotos[id].media} landscape />)}
+          </HorizontalCarousel>
+        )}
+        <Section aria-labelledby="destination-quote" className="space-y-2.5 sm:space-y-3">
+          <SectionHeading id="destination-quote" title="Custom travel quotations" compact />
+          <OfferBanner title={`Planning a group trip to ${label}?`}
+            description="See the status of custom trip requests for group travel and multi-stop itineraries."
+            href={marketplaceLinks.quotations.href} actionLabel={marketplaceLinks.quotations.label} />
+        </Section>
+        <details className="border-t pt-2 text-label text-muted-foreground">
+          <summary className="focus-ring w-fit cursor-pointer rounded-sm py-3 font-medium text-link">Destination photo credits</summary>
+          <p>Photos resized and converted to WebP. Listing photo credits appear on the product pages.</p>
+          <ul className="mt-2 space-y-2">
+            {credits.map(({ title, author, url, license, licenseUrl }) => (
+              <li key={url}><a href={url} className="text-link underline">{title}</a> by {author},{" "}
+                <a href={licenseUrl} className="text-link underline">{license}</a>.</li>
+            ))}
+          </ul>
+        </details>
+      </Container>
+    </div>
   );
 }

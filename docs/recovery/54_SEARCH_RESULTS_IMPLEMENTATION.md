@@ -1,0 +1,30 @@
+# Phase 3C search results and comparison rollout
+
+The catalogue results now open with compact search context, measured counts, family-specific filtering and canonical inventory cards. The fixture disclosures sit near the search and its price decisions. The original preference forms open on demand and retain their normalized URL state. Normal result pages show the inventory immediately after the controls. Explicit example URLs show the compatibility section beneath the inventory.
+
+## Category matrix
+
+All rows use existing fixture inventory. **Pass** indicates the corresponding results and handoff regression coverage recorded in [Phase 3C QA](55_SEARCH_RESULTS_QA.md). The comparison track notation describes wide desktop, tablet and phone in that order. [Reference status and adaptation rationale](53_SEARCH_RESULTS_ARCHITECTURE.md#reference-evidence)
+
+| Category | Family | Search context | Supported facets | Card and NPR basis | Responsive | Regression | Reference | Remaining supplier dependency |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Tours & Experiences | Experience | Keyword, destination, date, guests | Activity, duration, guide language | Photo card with capacity, per guest | 3 → 2 → 1 | Pass | Observed desktop Dhulikhel | Verified guide, itinerary, departures and tour media |
+| Adventure | Experience | Keyword, destination, date, guests | Activity, duration, difficulty | Photo card with group limit, per guest | 3 → 2 → 1 | Pass | Adjacent Tours | Operator requirements, dates and activity media |
+| Wildlife | Experience | Keyword, park or reserve, date, guests | Activity, duration, session | Photo card with duration and session, per guest | 3 → 2 → 1 | Pass | Adjacent Tours | Park permits, operator schedule and outing media |
+| Attraction Tickets | Admission | Keyword, destination, visit date, quantity | Destination, attraction type, entry validity | Pilot card with admission tier, per ticket | 3 → 2 → 1 | Pass | Measured pilot | Verified venue media, admission terms and inventory |
+| Club Tickets | Admission | Keyword, destination, preferred date, quantity | Destination, nightlife format, entry session | Admission card with venue and session, per ticket | 3 → 2 → 1 | Pass | Adjacent Attractions | Verified venue, session and entry policy |
+| Mela Tickets | Admission | Keyword, destination, preferred date, quantity | Destination, fair type, pass type | Admission card with pass and entry context, per ticket | 3 → 2 → 1 | Pass | Adjacent Attractions | Verified fair dates and pass availability |
+| Event Tickets | Admission | Keyword, destination, quantity | Destination, event format, seating or entry tier | Admission card with seat or entry context, per ticket | 3 → 2 → 1 | Pass | Adjacent Attractions | Published performance times, actual tiers and ticket supply |
+| Hotels & Stays | Accommodation | Destination or property, check-in/out, adults, rooms | Property type, room type, meal plan | Property comparison, per room per night and valid room-night total | Three-part row → reflow → thumbnail and rate strip | Pass | Observed search and calendar | Verified property, rooms, rates, policies and photos |
+| Transport | Vehicle | Directed and reversible route, date/time, passengers, bags | Route type, vehicle class | Transfer comparison, per vehicle per one-way trip | Horizontal row → horizontal row → thumbnail and fare strip | Pass | Adjacent rental opening | Assigned vehicle, actual route availability and operator terms |
+| Self-drive Cars | Vehicle | Pickup/return, timed rental period, driver preferences | Class, transmission | Class comparison, per vehicle per day and valid billed total | Horizontal row → horizontal row → thumbnail and rate strip | Pass | Observed rental search | Verified fleet, rates, deposits and terms |
+| Bike & Scooter Rentals | Vehicle | Pickup/return, timed rental period, rider preferences | Type, transmission | Class comparison, per vehicle per day and valid billed total | Horizontal row → horizontal row → thumbnail and rate strip | Pass | Adjacent car rental opening | Verified class, fleet, conditions and rider requirements |
+| Bus Rentals | Vehicle | Directed and reversible route, date/time, group and luggage | Class, seats, bags | Charter comparison, per charter trip | Horizontal row → horizontal row → thumbnail and fare strip | Pass | Adjacent rental opening | Verified operator, fleet, route and quote terms |
+| Swimming Pools | Leisure | Keyword, destination, date, visit window, adults and children | Format, pass access | Photo admission card, per adult admission and eligible party total | 3 → 2 → 1 | Pass | Adjacent admissions | Verified facility, opening windows and adult/child admission |
+| Spa & Wellness | Leisure | Keyword, destination, date, preferred window, participants | Format, duration | Photo service card, per participant and valid party total | 3 → 2 → 1 | Pass | Adjacent experience results | Verified provider, treatment terms and appointment supply |
+
+Accommodation surfaces one example room and rate per fixture and labels the area photo. Rental cards show a vehicle class and billed duration. Transfer and charter totals cover one vehicle at the displayed fare. Leisure totals are based on the matched admission or treatment and the valid party criteria. Bus Rentals retains the validated custom-trip quotation link for capacity or directional gaps. [Commercial handoff](17_BOOKING_HANDOFF_CONTRACT.md)
+
+## Compatibility
+
+The approved Attractions pilot retains its core default geometry and specialized controls. Its explicit previews share the inventory-first ordering. Global search retains normalized query restoration, result-type navigation, destination and product matches, and name sorting. The sort label describes the existing catalogue order and mixed cards retain their family price units. Destination-local search stays inside the selected place. The Phase 3D plan records the work for the product openings and selection presentation. [Product detail rollout plan](56_PRODUCT_DETAIL_ROLLOUT_PLAN.md)

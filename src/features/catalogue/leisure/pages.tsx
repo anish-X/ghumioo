@@ -1,10 +1,12 @@
-import Image from "next/image";
 import Link from "next/link";
+import { ResultsGrid, ResultsPage } from "@/components/search/results-layout";
 import { Building2, Clock3, Flower2, Hand, Leaf, Sparkles, Sun, Waves, type LucideIcon } from "lucide-react";
 import { HorizontalCarousel } from "@/components/layout/horizontal-carousel";
-import { Breadcrumb, Container, ResponsiveGrid, Section, SectionHeading } from "@/components/layout/layout";
-import { CategoryCard, PlaceCard } from "@/components/marketplace/discovery-cards";
-import { PriceDisplay } from "@/components/marketplace/listing-cards";
+import { Container, Section, SectionHeading } from "@/components/layout/layout";
+import { PlaceCard } from "@/components/marketplace/discovery-cards";
+import { DiscoveryHero, DiscoveryProducts, DiscoverySearchPanel, DiscoveryShortcuts } from "@/components/marketplace/discovery-layout";
+import { CatalogueDiscoveryCard } from "../discovery-listing-card";
+import { MarketplaceResultCard, PriceDisplay } from "@/components/marketplace/listing-cards";
 import { EmptyState } from "@/components/states/states";
 import { Button } from "@/components/ui/button";
 import type { LeisureCategory } from "@/config/categories";
@@ -18,7 +20,6 @@ import {
 import { listingHref } from "@/server/listings/catalogue";
 import { findLeisureListing } from "@/server/listings/leisure";
 import { formatNpr } from "@/lib/money";
-import { LeisureCard } from "./cards";
 import { leisurePreferenceHref, leisureSearchPreference } from "./selection";
 import type { LeisureContent, LeisureExample, LeisureIcon } from "./types";
 
@@ -63,75 +64,43 @@ const previewCopy = {
 export function LeisureLanding({ category, content }: LeisurePageProps) {
   const path = category.searchRoute;
   const pool = category.id === "swimming-pools";
+  const featured = pool ? [...content.examples.filter(({ id }) => id !== "kathmandu-family"),
+    ...content.examples.filter(({ id }) => id === "kathmandu-family")] : content.examples;
 
   return (
-    <>
-      <section aria-labelledby="service-title" className="relative isolate bg-foreground text-white">
-        <Image src={content.hero.src} alt="" fill sizes="100vw" preload className="object-cover object-center" />
-        <div aria-hidden className="absolute inset-0 bg-black/55" />
-        <Container className="relative flex min-h-46 items-center py-6 sm:min-h-64 sm:py-8">
-          <div className="max-w-xl space-y-2">
-            <h1 id="service-title" className="text-title font-bold tracking-tight">{category.name}</h1>
-            <p className="text-body">{content.description}</p>
-          </div>
-        </Container>
-      </section>
-
-      <Container className="space-y-7 pt-4 pb-section sm:space-y-10 sm:pt-5">
+    <div data-discovery={pool ? "pool" : "wellness"}>
+      <DiscoveryHero title={category.name} description={content.description} media={content.hero}
+        crop={pool ? "object-[center_52%]" : "object-[center_45%]"} />
+      <DiscoverySearchPanel>
         <LeisureSearchForm path={path} label={`Search ${category.name}`} keywordLabel={content.keywordLabel}
-          placeholder={content.placeholder} destinations={content.destinations} pool={pool} />
-        <div className="space-y-6">
-          <section aria-labelledby="service-formats" className="space-y-3">
-            <SectionHeading id="service-formats" title={content.browseHeading} />
-            <ul className="grid grid-cols-2 gap-2 min-[375px]:grid-cols-4 sm:gap-4 lg:max-w-160">
-              {content.formats.map(({ id, label, icon }) => {
-                const Icon = icons[icon];
-                return (
-                  <li key={id} className="min-w-0">
-                    <CategoryCard className="h-full min-h-20 px-0.5 py-2 sm:px-2" title={label} icon={<Icon />}
-                      href={leisureHref(path, { filters: [id] })} />
-                  </li>
-                );
-              })}
-            </ul>
-            {!pool && (
-              <ul aria-label="Browse by duration" className="flex flex-wrap gap-2">
-                {content.facet.options.map(({ id, label }) => (
-                  <li key={id}><Button asChild variant="outline" className="min-h-touch"><Link href={leisureHref(path, { filters: [id] })}>{label}</Link></Button></li>
-                ))}
-              </ul>
-            )}
-          </section>
-
-          <Section aria-labelledby="service-ideas" className="space-y-3 sm:space-y-4">
-            <div className="space-y-1">
-              <SectionHeading id="service-ideas" title={content.featuredHeading}
-                action={<Button asChild size="sm" variant="outline"><Link href={path}>Browse all</Link></Button>} />
-              <p className="text-label text-muted-foreground">{pool ? previewCopy.pool : previewCopy.wellness}</p>
-            </div>
-            <ResponsiveGrid>
-              {content.examples.map((example) => {
-                const listing = findLeisureListing(category.id, example.id);
-                return <LeisureCard key={listing.id} listing={listing} href={listingHref(listing)} />;
-              })}
-            </ResponsiveGrid>
-          </Section>
+          placeholder={content.placeholder} destinations={content.destinations} pool={pool} className="discovery-query" />
+      </DiscoverySearchPanel>
+      <Container className="space-y-section pt-5 pb-section sm:pt-7">
+        <div className="flex flex-col gap-2 lg:flex-row lg:items-end lg:gap-x-6">
+          <DiscoveryShortcuts id="service-formats" title={content.browseHeading} items={content.formats.map(({ id, label, icon }) => {
+            const Icon = icons[icon];
+            return { label, icon: <Icon />, href: leisureHref(path, { filters: [id] }) };
+          })} />
+          {!pool && <DiscoveryShortcuts id="service-duration" title="Browse by duration" items={content.facet.options.map(({ id, label }) => ({
+            label, href: leisureHref(path, { filters: [id] }),
+          }))} />}
         </div>
-
-        <HorizontalCarousel title={content.destinationHeading} size="compact">
-          {content.destinations.map(({ id, region, media }) => (
-            <PlaceCard key={id} id={id} description={region} media={media} />
-          ))}
+        <DiscoveryProducts title={content.featuredHeading} description={pool ? previewCopy.pool : previewCopy.wellness} href={path}>
+          {featured.map(({ id }) => {
+            const listing = findLeisureListing(category.id, id);
+            return <CatalogueDiscoveryCard key={listing.id} listing={listing} />;
+          })}
+        </DiscoveryProducts>
+        <HorizontalCarousel title={content.destinationHeading} size="discovery-places">
+          {content.destinations.map(({ id, region, media }) => <PlaceCard key={id} id={id} description={region} media={media} landscape />)}
         </HorizontalCarousel>
-
         <Section aria-labelledby="service-planning">
           <SectionHeading id="service-planning" title={pool ? "Before you swim" : "Before your session"} />
-          <p className="rounded-xl border bg-muted p-4 text-label text-muted-foreground sm:p-6">{content.planning}</p>
+          <p className="rounded-lg bg-muted p-4 text-label text-muted-foreground">{content.planning}</p>
         </Section>
-
         <LeisurePhotoCredits content={content} />
       </Container>
-    </>
+    </div>
   );
 }
 
@@ -151,38 +120,48 @@ export function LeisureResults({ category, content, searchParams }: LeisurePageP
   ].filter(Boolean).join(" · ");
 
   return (
-    <Container className="space-y-4 py-4 sm:space-y-5 sm:py-5">
-      <Breadcrumb items={[{ label: "Home", href: "/" }, { label: category.name, href: category.route }]} current="Search" />
-      <section aria-labelledby="service-search-title" className="space-y-4">
-        <div className="space-y-2">
-          <h1 id="service-search-title" className="text-title font-bold tracking-tight">{category.name} search</h1>
-          <p className="text-label text-muted-foreground">{pool ? previewCopy.pool : previewCopy.wellness} Dates are planning preferences.</p>
-        </div>
-        <LeisureSearchEditor path={path} label={`Search ${category.name}`}
-          keywordLabel={content.keywordLabel} placeholder={content.placeholder} destinations={content.destinations}
-          pool={pool} initial={criteria} summary={summary} />
-      </section>
-
+    <ResultsPage title={`${category.name} search`} category={category}
+      disclosure={pool ? previewCopy.pool : "Example prices per participant. The supplier confirms appointment times."}
+      search={<LeisureSearchEditor path={path} label={`Search ${category.name}`}
+        keywordLabel={content.keywordLabel} placeholder={content.placeholder} destinations={content.destinations}
+        pool={pool} initial={criteria} summary={summary} />}>
       <Section id="results" aria-labelledby="service-matches" className="scroll-mt-4">
         <h2 id="service-matches" className="sr-only">Search results</h2>
         <LeisureResultsControls path={path} criteria={criteria} groups={leisureFilterGroups(content)} count={matches.length}>
           {matches.length ? (
-            <ResponsiveGrid variant="results" className="sm:grid-cols-2 lg:grid-cols-3">
+            <ResultsGrid>
               {matches.map((example) => {
                 const listing = findLeisureListing(category.id, example.id);
-                return <LeisureCard key={listing.id} listing={listing}
+                const windows = dayPeriods.filter(({ id }) => example.periods.includes(id)).map(({ label }) => label).join(", ");
+                const details = example.kind === "pool"
+                  ? `${listing.package.label} · ${windows}`
+                  : `${example.duration} minutes · Example windows: ${windows}`;
+                return <MarketplaceResultCard key={listing.id} title={example.title} media={example.media}
+                  kind={listing.classification.label} location={`${example.area} · ${listing.destination.label}`} details={details}
+                  price={{ amountMinor: example.amountMinor }} unit={example.kind === "pool" ? "adult admission" : "participant"}
+                  estimate={totalGuests > 1 && (
+                    <p className="text-meta text-muted-foreground">
+                      {example.kind === "pool" && criteria.children > 0 && example.childAmountMinor !== undefined && (
+                        <span className="block">{formatNpr(example.childAmountMinor)} per child admission</span>
+                      )}
+                      <strong className="text-foreground tabular-nums">{formatNpr(exampleTotal(example, criteria))}</strong>
+                      {` estimated total for ${totalGuests} guests`}
+                    </p>
+                  )}
                   href={leisurePreferenceHref(listingHref(listing), leisureSearchPreference(criteria))} />;
               })}
-            </ResponsiveGrid>
+            </ResultsGrid>
           ) : (
             <EmptyState title={pool ? "No matching pool examples" : "No matching wellness examples"}
-              description={error || "Try changing the time, guest count, destination or filters."}
+              description={error || (pool && criteria.children > 0
+                ? "No pass matches these criteria with a child rate. Try another location or visit window."
+                : "Try changing the time, guest count, destination or filters.")}
               action={<Button asChild variant="outline"><Link href={path}>Clear search</Link></Button>} />
           )}
         </LeisureResultsControls>
       </Section>
       {preview && (
-        <Section id="service-example" aria-labelledby="service-example-title" className="scroll-mt-4 rounded-xl border bg-muted p-4 sm:p-6">
+        <Section id="service-example" aria-labelledby="service-example-title" className="scroll-mt-4 space-y-3 rounded-xl border bg-card p-4">
           <SectionHeading id="service-example-title" title={preview.title}
             description={preview.kind === "pool" ? "Example pool admission" : "Example wellness session"}
             action={<Button asChild size="sm" variant="outline"><Link href={`${leisureHref(path, criteria)}#results`}>Close preview</Link></Button>} />
@@ -208,6 +187,6 @@ export function LeisureResults({ category, content, searchParams }: LeisurePageP
       )}
 
       <LeisurePhotoCredits content={content} />
-    </Container>
+    </ResultsPage>
   );
 }

@@ -32,7 +32,7 @@ test("uses the measured desktop roles only on the Attractions landing", async ({
   await searchGroup.getByRole("searchbox", { name: "Attraction or venue" }).fill("museum");
   await searchGroup.getByRole("searchbox").press("Enter");
   await expect(page).toHaveURL(/\/categories\/attraction-tickets\/search\?q=museum$/);
-  await expect(utility).toHaveCSS("min-height", "64px");
+  await expect(utility).toHaveCSS("min-height", "56px");
   await page.goto("/categories/club-tickets");
   await expect(searchGroup).toHaveCount(0);
   await expectSize(utility, 1200, 64);

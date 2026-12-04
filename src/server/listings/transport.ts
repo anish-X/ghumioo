@@ -52,7 +52,7 @@ export const transportServices = transportContent.listings.map((source) => {
       fare: { basis: "per-vehicle", currency: "NPR", amountMinor: source.amountMinor },
       pickupTerms: source.terms,
     }],
-    media: source.media,
+    media: vehicle.id === "sedan" ? undefined : source.media,
   } satisfies TransportService & { family: "transport"; category: typeof category; source: typeof source };
 });
 

@@ -2,14 +2,14 @@
 
 import { useId, useRef, useState, useTransition } from "react";
 import { format, parseISO } from "date-fns";
-import { ArrowLeftRight, ArrowRight, MapPin, Minus, Plane, Plus, Search, Users } from "lucide-react";
+import { ArrowLeftRight, MapPin, Minus, Plane, Plus, Search, Users } from "lucide-react";
 import { Popover as PopoverPrimitive } from "radix-ui";
 import { useRouter } from "next/navigation";
 import { DateSelector } from "@/components/search/date-and-guest-selectors";
 import { SearchInput, SearchPicker } from "@/components/search/search-fields";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { ResultsEditor } from "@/components/search/results-editor";
 import {
   defaultTransportCriteria, formatTransportDate, matchesTransportRoute, transportClock, transportDateError,
   transportHref, transportLimits, transportRouteError, transportSearchPath, type TransportCriteria,
@@ -168,12 +168,12 @@ export function TransportSearchForm({ places, routes, initial = defaultTransport
         onSubmitted?.();
       }}>
       <div className="grid min-w-0 gap-2 lg:grid-cols-[minmax(0,2.8fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-start">
-        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:gap-2">
+        <div data-slot="discovery-route-fields" className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:gap-2">
           <LocationField charter={Boolean(charter)} label="Pickup location" value={origin} current={places.find(({ id }) => id === origin)}
             places={places.filter(({ id }) => id === origin || routes.some((route) => matchesTransportRoute(route, { origin: id, destination })))}
             onChange={(id) => change({ ...preference, origin: id })} />
           <Button type="button" variant="outline" size="icon-sm" className="size-touch rounded-full max-sm:col-start-2 max-sm:row-span-2 max-sm:row-start-1 max-sm:size-11"
-            disabled={!canReverse} aria-label="Reverse route"
+            disabled={!canReverse} aria-label="Reverse route" data-slot="route-reverse"
             onClick={() => change({ ...preference, origin: destination, destination: origin })}>
             <ArrowLeftRight className="max-sm:rotate-90" aria-hidden />
           </Button>
@@ -189,7 +189,7 @@ export function TransportSearchForm({ places, routes, initial = defaultTransport
           <Search aria-hidden /> {pending ? "Searching…" : charter ? "Search charters" : "Search rides"}
         </Button>
       </div>
-      <details className="group" open={initial.fromTime ? true : undefined}>
+      <details className="group" open={!onSubmitted && initial.fromTime ? true : undefined}>
         <summary className="focus-ring flex min-h-touch w-fit cursor-pointer list-none items-center gap-2 rounded-sm px-1 text-label font-medium text-link [&::-webkit-details-marker]:hidden">
           <Plus className="size-4 group-open:hidden" aria-hidden /><Minus className="hidden size-4 group-open:block" aria-hidden />
           {fromTime ? `Preferred pickup at ${fromTime}` : "Add a preferred pickup time"}
@@ -202,33 +202,21 @@ export function TransportSearchForm({ places, routes, initial = defaultTransport
 }
 
 export function TransportSearchEditor({ places, routes, initial = defaultTransportCriteria, charter }: TransportSearchFormProps) {
-  const [open, setOpen] = useState(false);
   const from = places.find(({ id }) => id === initial.origin)?.label ?? "Any pickup";
   const to = places.find(({ id }) => id === initial.destination)?.label ?? "Any drop-off";
+  const preferences = [
+    initial.fromDate ? formatTransportDate(initial.fromDate) : "Any date",
+    initial.fromTime && `${initial.fromTime} Nepal time`,
+    `${initial.passengers} ${initial.passengers === 1 ? "passenger" : "passengers"}`,
+    `${initial.bags} ${initial.bags === 1 ? "bag" : "bags"}`,
+  ].filter(Boolean).join(" · ");
 
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 rounded-xl border bg-card p-3 sm:px-4">
-        <p className="flex flex-wrap items-center gap-x-1.5 text-label font-semibold">
-          <span>{from}</span><ArrowRight className="size-4 shrink-0 text-muted-foreground" aria-hidden /><span className="sr-only">to</span><span>{to}</span>
-        </p>
-        <p className="col-span-2 row-start-2 text-meta text-muted-foreground">
-          {initial.fromDate ? formatTransportDate(initial.fromDate) : "Any date"}
-          {initial.fromTime && ` · ${initial.fromTime} Nepal time`}
-          {` · ${initial.passengers} ${initial.passengers === 1 ? "passenger" : "passengers"}`}
-          {(charter || initial.bags > 0) && ` · ${initial.bags} ${initial.bags === 1 ? "bag" : "bags"}`}
-        </p>
-        <SheetTrigger asChild><Button type="button" size="sm" variant="outline" className="col-start-2 row-start-1">Edit search</Button></SheetTrigger>
-      </div>
-      <SheetContent side="bottom" className="max-h-[90dvh] overscroll-contain">
-        <SheetHeader className="mx-auto w-full max-w-6xl pb-0">
-          <SheetTitle>{charter ? "Edit charter search" : "Edit transport search"}</SheetTitle>
-          <SheetDescription>Choose a one-way route and your travel preferences.</SheetDescription>
-        </SheetHeader>
-        <div className="mx-auto w-full max-w-6xl px-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
-          <TransportSearchForm places={places} routes={routes} initial={initial} charter={charter} requireRoute={false} onSubmitted={() => setOpen(false)} />
-        </div>
-      </SheetContent>
-    </Sheet>
+    <ResultsEditor summary={<>{from}<span aria-hidden> → </span><span className="sr-only"> to </span>{to}</>}
+      preferences={preferences} title={charter ? "Edit charter search" : "Edit transport search"}
+      description="Choose a one-way route and your travel preferences.">
+      {(close) => <TransportSearchForm key={JSON.stringify(initial)} places={places} routes={routes}
+        initial={initial} charter={charter} requireRoute={false} onSubmitted={close} />}
+    </ResultsEditor>
   );
 }

@@ -4,7 +4,7 @@ import type { TicketContent } from "./types";
 export const ticketQuantities = [1, 2, 3, 4, 5, 6, 7, 8] as const;
 
 export const ticketSortOptions = [
-  { id: "recommended", label: "Recommended" },
+  { id: "recommended", label: "Catalogue order" },
   { id: "price-asc", label: "Lowest ticket price" },
 ] as const;
 

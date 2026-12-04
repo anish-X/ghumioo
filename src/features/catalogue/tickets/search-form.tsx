@@ -91,7 +91,7 @@ export function TicketSearchForm({
           <Button size="lg" type="submit" className="px-4 sm:min-w-35" disabled={pending}>
             {pending ? "Searching…" : "Search"}
           </Button>
-          <div className={cn("col-span-full grid min-w-0 grid-cols-2 items-end gap-2 sm:gap-3", initial && dateLabel && "sm:grid-cols-3")}>
+          <div data-slot="ticket-search-criteria" className={cn("col-span-full grid min-w-0 grid-cols-2 items-end gap-2 sm:gap-3", initial && dateLabel && "sm:grid-cols-3")}>
             {preferences}
             {initial && (
               <div className="grid min-w-0 gap-2">
