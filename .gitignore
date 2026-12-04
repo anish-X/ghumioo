@@ -43,5 +43,15 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
-docs
-references
+# Keep the recovery record and approved contract available to version control.
+/docs/*
+!/docs/RECOVERY_PROGRESS.md
+!/docs/recovery/
+/docs/recovery/*
+!/docs/recovery/*.md
+!/docs/audit/
+/docs/audit/*
+!/docs/audit/11_REVISED_DESIGN_CONTRACT.md
+
+# Keep the screenshot and source-material archives local.
+references/

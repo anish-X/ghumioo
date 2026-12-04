@@ -38,9 +38,10 @@ interface FilterSidebarProps {
   selected: readonly string[];
   onChange: (next: string[]) => void;
   resultCount?: number;
+  stickyMobileActions?: boolean;
 }
 
-function FilterOptions({ groups, selected, onChange }: FilterSidebarProps) {
+export function FilterOptions({ groups, selected, onChange }: FilterSidebarProps) {
   return (
     <div className="space-y-4">
       {groups.map(({ id, label, options }) => (
@@ -50,7 +51,7 @@ function FilterOptions({ groups, selected, onChange }: FilterSidebarProps) {
             const checked = selected.includes(optionId);
             return (
               <label key={optionId} className="flex min-h-touch items-center gap-3 rounded-md px-1 text-label hover:bg-accent has-disabled:cursor-not-allowed has-disabled:text-disabled-foreground">
-                <input type="checkbox" className="size-4 shrink-0 accent-primary"
+                <input type="checkbox" name={id} value={optionId} className="size-4 shrink-0 accent-primary"
                   checked={checked} disabled={disabled}
                   onChange={() => onChange(checked ? selected.filter((id) => id !== optionId) : [...selected, optionId])} />
                 {optionLabel}
@@ -63,20 +64,20 @@ function FilterOptions({ groups, selected, onChange }: FilterSidebarProps) {
   );
 }
 
-function MobileFilters({ groups, selected, onChange }: FilterSidebarProps) {
+function MobileFilters({ groups, selected, onChange, stickyMobileActions }: FilterSidebarProps) {
   const [draft, setDraft] = useState([...selected]);
   const resultCount = draft.length === 1 ? "1 selected" : `${draft.length} selected`;
 
   return (
     <>
-      <SheetHeader>
+      <SheetHeader className={stickyMobileActions ? "shrink-0" : undefined}>
         <SheetTitle>Filters</SheetTitle>
         <SheetDescription aria-live="polite">{resultCount}</SheetDescription>
       </SheetHeader>
-      <div className="px-5 sm:px-6">
+      <div className={cn("px-5 sm:px-6", stickyMobileActions && "min-h-0 flex-1 overflow-y-auto overscroll-contain")}>
         <FilterOptions groups={groups} selected={draft} onChange={setDraft} />
       </div>
-      <SheetFooter>
+      <SheetFooter className={stickyMobileActions ? "grid shrink-0 grid-cols-2" : undefined}>
         <Button type="button" variant="outline" onClick={() => setDraft([])} disabled={!draft.length}>Clear filters</Button>
         <SheetClose asChild>
           <Button type="button" onClick={() => onChange(draft)}>Apply filters</Button>
@@ -108,7 +109,7 @@ export function FilterSidebar(props: FilterSidebarProps) {
               <SlidersHorizontal aria-hidden /> Filters{selected.length ? ` (${selected.length})` : ""}
             </Button>
           </SheetTrigger>
-          <SheetContent side="bottom" className="max-h-[85dvh]">
+          <SheetContent side="bottom" className={cn("max-h-[85dvh]", props.stickyMobileActions && "overflow-hidden")}>
             <MobileFilters {...props} key={JSON.stringify(selected)} />
           </SheetContent>
         </Sheet>

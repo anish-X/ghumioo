@@ -106,7 +106,7 @@ test("opens grouped categories on hover and keeps direct keyboard access", async
   await expect(trigger).toBeFocused();
 });
 
-test("ranks a matching place first and exposes canonical and preview links from search", async ({ page }) => {
+test("ranks a matching place first and exposes canonical listing links from search", async ({ page }) => {
   await page.goto("/");
   const search = page.getByRole("combobox", { name: "Search Ghumioo" });
   await search.fill("Bhaktapur");
@@ -117,12 +117,12 @@ test("ranks a matching place first and exposes canonical and preview links from 
   await expect(page).toHaveURL("/listings/demo-tour-001/bhaktapur-old-town-walk");
 
   await search.fill("Pokhara family stay");
-  await expect(page.getByRole("option", { name: "Pokhara family stay Stay preview", exact: true })).toBeVisible();
+  await expect(page.getByRole("option", { name: "Pokhara family stay Stay", exact: true })).toBeVisible();
   await search.press("Enter");
-  const result = page.getByRole("link", { name: "Pokhara family stay Stay preview" });
+  const result = page.getByRole("link", { name: "Pokhara family stay Stay" });
   await result.click();
-  await expect(page).toHaveURL(/\/categories\/hotels-stays\/search\?destination=pokhara&example=pokhara-family#stay-example$/);
-  await expect(page.getByRole("heading", { level: 2, name: "Pokhara family stay", exact: true })).toBeVisible();
+  await expect(page).toHaveURL("/listings/demo-stay-005/pokhara-family-stay");
+  await expect(page.getByRole("heading", { level: 1, name: "Pokhara family stay", exact: true })).toBeVisible();
 });
 
 test.describe("phone navigation", () => {

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { MarketplaceStatus } from "@/components/marketplace/shell/marketplace-status";
-import { getPlannedMarketplacePage, plannedMarketplacePaths } from "@/config/marketplace-navigation";
+import { getPlannedMarketplacePage, marketplaceLinks, plannedMarketplacePaths } from "@/config/marketplace-navigation";
 
 interface HoldingPageProps {
   params: Promise<{ destination: string[] }>;
@@ -10,7 +10,7 @@ interface HoldingPageProps {
 export const dynamicParams = false;
 
 export function generateStaticParams() {
-  return plannedMarketplacePaths.map((href) => ({ destination: href.slice(1).split("/") }));
+  return plannedMarketplacePaths.filter((href) => href !== marketplaceLinks.quotations.href).map((href) => ({ destination: href.slice(1).split("/") }));
 }
 
 async function getPage(params: HoldingPageProps["params"]) {

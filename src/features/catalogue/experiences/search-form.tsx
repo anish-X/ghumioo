@@ -11,9 +11,10 @@ import { Button } from "@/components/ui/button";
 import { normalizeMarketplaceQuery } from "@/config/marketplace-navigation";
 import { cn } from "@/lib/utils";
 import {
-  defaultExperienceCriteria, experienceSearchHref, experienceTravelDay, isExperienceTravelDate,
+  defaultExperienceCriteria, experienceSearchHref,
   maxExperienceGuests, type ExperienceCriteria,
 } from "./search";
+import { experienceTravelDay, isExperienceTravelDate } from "./packages";
 
 interface ExperienceSearchFormProps {
   searchRoute: string;
@@ -44,7 +45,7 @@ export function ExperienceSearchForm({
       aria-label={label}
       aria-busy={pending}
       className={cn(
-        "grid w-full max-w-(--container-search) grid-cols-[minmax(0,1fr)_auto] items-end gap-x-2 gap-y-3 rounded-xl border bg-card p-3 text-foreground sm:gap-x-3 sm:p-4 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1.6fr)]",
+        "grid w-full max-w-(--container-search) grid-cols-[minmax(0,1fr)_auto] items-end gap-x-2 gap-y-3 rounded-xl border bg-card p-3 text-foreground sm:gap-x-3 sm:p-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto]",
         className,
       )}
       onSubmit={(event) => {
@@ -62,9 +63,6 @@ export function ExperienceSearchForm({
       }}
     >
       <SearchInput label="What would you like to do?" value={q} onChange={setQuery} placeholder={placeholder} />
-      <Button size="lg" type="submit" className="px-4 sm:min-w-35" disabled={pending}>
-        {pending ? "Searching…" : "Search"}
-      </Button>
       <div className="col-span-full grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2 sm:gap-3 lg:col-span-1">
         <DestinationSelector
           label={parkSearch ? "Park or reserve" : "Destination"}
@@ -85,6 +83,9 @@ export function ExperienceSearchForm({
           Date &amp; guests <ChevronDown className={showPreferences ? "rotate-180" : undefined} aria-hidden />
         </Button>
       </div>
+      <Button size="lg" type="submit" className="col-start-2 row-start-1 px-4 lg:col-start-3 lg:min-w-28" disabled={pending}>
+        {pending ? "Searching…" : "Search"}
+      </Button>
       <div id={preferencesId} hidden={!showPreferences} className="col-span-full border-t pt-3">
         <div className="grid gap-3 sm:max-w-xl sm:grid-cols-2">
           <DateSelector

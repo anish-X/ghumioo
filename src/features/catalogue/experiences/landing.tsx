@@ -38,10 +38,10 @@ export function ExperienceLanding({ category, content, credits }: ExperienceLand
 
   return (
     <>
-      <section aria-labelledby="category-title" className="relative isolate bg-foreground text-white">
+      <section data-page="experience-landing" aria-labelledby="category-title" className="relative isolate bg-foreground text-white">
         <Image src={hero.src} alt="" fill sizes="100vw" preload className="object-cover" />
-        <div className="absolute inset-0 bg-linear-to-t from-black/85 via-black/50 to-black/15 sm:bg-linear-to-r sm:from-black/80 sm:via-black/60 sm:to-black/15" aria-hidden />
-        <Container className="relative flex flex-col justify-center gap-3 py-4 sm:min-h-85 sm:gap-5 sm:py-8">
+        <div className="absolute inset-0 bg-black/65 sm:bg-linear-to-r sm:from-black/75 sm:via-black/55 sm:to-black/20" aria-hidden />
+        <Container className="relative flex flex-col justify-center gap-3 py-4 sm:min-h-70 sm:gap-5 sm:py-8">
           <div className="max-w-xl space-y-2">
             <h1 id="category-title" className="text-title font-bold tracking-tight">{name}</h1>
             <p className="text-body">{description}</p>
@@ -52,16 +52,16 @@ export function ExperienceLanding({ category, content, credits }: ExperienceLand
             placeholder={content.keywordPlaceholder}
             destinations={destinations}
             parkSearch={category.id === "wildlife"}
-            className="order-first sm:order-none"
+            className="border-transparent"
           />
         </Container>
       </section>
 
       <Container className="space-y-section py-6 sm:pt-8 sm:pb-section">
-        <div className="space-y-6 sm:space-y-8">
+        <div className="space-y-5 sm:space-y-6">
           <section aria-labelledby="activity-title" className="space-y-3 sm:space-y-4">
             <SectionHeading id="activity-title" title={content.activityHeading} />
-            <ul className="grid grid-cols-2 gap-2 min-[375px]:grid-cols-4 sm:gap-4 lg:max-w-160">
+            <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3 lg:max-w-160">
               {activities.map(({ id, label, icon }) => {
                 const Icon = icons[icon];
                 return (
@@ -69,7 +69,7 @@ export function ExperienceLanding({ category, content, credits }: ExperienceLand
                     <CategoryCard
                       title={label} icon={<Icon />}
                       href={experienceSearchHref(searchRoute, { filters: [id] })}
-                    className="h-full min-h-20 px-0.5 py-2 sm:px-2"
+                    className="h-full min-h-17 px-2 py-2 lg:min-h-17"
                     />
                   </li>
                 );
@@ -80,12 +80,12 @@ export function ExperienceLanding({ category, content, credits }: ExperienceLand
           <Section aria-labelledby="sample-title">
             <div className="space-y-1">
               <SectionHeading
-                id="sample-title" title={content.listingHeading}
+                id="sample-title" title={content.listingHeading} compact
                 action={<Button variant="outline" size="sm" asChild><Link href={searchRoute}>Browse all</Link></Button>}
               />
               <p className="text-label text-muted-foreground">Catalogue preview. Example itineraries and prices in NPR per guest.</p>
             </div>
-            <ResponsiveGrid>
+            <ResponsiveGrid className="gap-3 sm:gap-4">
               {content.listings.slice(0, 4).map((listing) => (
                 <div key={listing.id} className="min-w-0 [&>article]:h-full">
                   <ExperienceListingCard
@@ -105,6 +105,21 @@ export function ExperienceLanding({ category, content, credits }: ExperienceLand
             <PlaceCard key={id} id={id} description={region} media={media} />
           ))}
         </HorizontalCarousel>
+
+        {category.id === "tours-experiences" && (
+          <Section aria-labelledby="day-trips-title">
+            <SectionHeading id="day-trips-title" title="Day trips"
+              action={<Button variant="outline" size="sm" asChild>
+                <Link href={experienceSearchHref(searchRoute, { filters: ["day-trip"] })}>Browse day trips</Link>
+              </Button>} />
+            <ResponsiveGrid className="gap-3 sm:gap-4">
+              {content.listings.filter(({ activity }) => activity === "day-trip").map((listing) => (
+                <ExperienceListingCard key={listing.id} listing={listing} content={content} categoryId={category.id}
+                  previewHref={experienceSearchHref(searchRoute, {}, listing.id)} />
+              ))}
+            </ResponsiveGrid>
+          </Section>
+        )}
 
         <Section aria-labelledby="planning-title">
           <SectionHeading id="planning-title" title="Before you go" />

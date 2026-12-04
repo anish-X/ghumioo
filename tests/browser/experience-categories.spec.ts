@@ -23,7 +23,7 @@ for (const { id, title, activity, discovery } of categories) {
     await expect(page.getByRole("region", { name: activity })).toBeVisible();
     await expect(page.getByRole("region", { name: discovery })).toBeVisible();
     await expect(page.getByText("Catalogue preview. Example itineraries and prices in NPR per guest.")).toBeVisible();
-    await expect(page.getByRole("main").locator("[data-slot=listing-card]")).toHaveCount(4);
+    await expect(page.getByRole("main").locator("[data-slot=listing-card]")).toHaveCount(id === "tours-experiences" ? 5 : 4);
   });
 }
 
@@ -57,7 +57,12 @@ test("searches tours by destination, keyword and party size and carries a date p
   expect(criteria.get("date")).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   await expect(page.getByText(/Preferred date:/)).toBeVisible();
   await expect(page.getByRole("region", { name: "Search results" }).getByRole("status")).toHaveText("1 example");
-  await expect(page.getByRole("link", { name: "Phewa lakeside walk", exact: true })).toBeVisible();
+  const product = page.getByRole("link", { name: "Phewa lakeside walk", exact: true });
+  await expect(product).toHaveAttribute("href", `/listings/demo-tour-003/phewa-lakeside-walk?date=${criteria.get("date")}&guests=2`);
+  await product.click();
+  await expect(page.getByLabel("Preferred date")).toHaveValue(criteria.get("date")!);
+  await expect(page.getByLabel("Participants")).toHaveValue("2");
+  await page.goBack();
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "noindex, follow");
 });
 
@@ -71,10 +76,11 @@ test("combines Adventure facets, clears empty results and preserves criteria in 
   await expect(page.getByRole("heading", { name: "No matching examples" })).toBeVisible();
   await page.getByRole("button", { name: "Remove Easy filter" }).click();
   await expect(page).toHaveURL("/categories/adventure/search?filter=trek");
-  await page.getByRole("link", { name: "Poon Hill sunrise trek" }).click();
+  await page.getByRole("link", { name: "Preview itinerary: Poon Hill sunrise trek" }).click();
   const preview = page.getByRole("region", { name: "Poon Hill sunrise trek" });
   await expect(preview.getByText("Challenging", { exact: true })).toBeVisible();
   await expect(preview.getByText("NPR 18,400")).toBeVisible();
+  await expect(preview.getByRole("link", { name: "View full details" })).toHaveAttribute("href", "/listings/demo-adventure-001/poon-hill-sunrise-trek");
   await preview.getByRole("link", { name: "Close preview" }).click();
   await expect(page).toHaveURL("/categories/adventure/search?filter=trek#results");
   await expect(preview).toHaveCount(0);
@@ -95,14 +101,15 @@ test.describe("Wildlife on touch", () => {
 
     await page.getByRole("button", { name: "Filters", exact: true }).tap();
     const sheet = page.getByRole("dialog", { name: "Filters" });
+    await expect(sheet.getByRole("button", { name: "Apply filters" })).toBeInViewport();
     await sheet.getByRole("checkbox", { name: "Morning", exact: true }).tap();
     await sheet.getByRole("button", { name: "Apply filters" }).tap();
     await expect(page).toHaveURL("/categories/wildlife/search?destination=bardiya&filter=morning");
     await expect(sheet).toBeHidden();
     await expect(page.getByRole("button", { name: "Filters (1)", exact: true })).toBeFocused();
     await page.reload();
-    await expect(page.getByRole("link", { name: "Bardiya riverside nature walk" })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Bardiya forest safari" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Bardiya riverside nature walk", exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Bardiya forest safari", exact: true })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   });
 });
@@ -119,7 +126,7 @@ test("validates experience search inputs and rejects unknown category URLs", asy
   await page.getByRole("combobox", { name: "Sort by" }).click();
   await page.getByRole("option", { name: "Lowest price" }).click();
   await expect(page).toHaveURL("/categories/wildlife/search?sort=price-asc");
-  await expect(results.getByRole("article").first().getByRole("link")).toHaveText("Rapti River canoe outing");
+  await expect(results.getByRole("article").first().getByRole("heading")).toHaveText("Rapti River canoe outing");
 
   expect((await request.get("/categories/unknown")).status()).toBe(404);
   expect((await request.get("/categories/unknown/search")).status()).toBe(404);

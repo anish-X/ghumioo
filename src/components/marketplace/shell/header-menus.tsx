@@ -56,7 +56,7 @@ export function AccountMenu() {
   return (
     <DropdownMenu modal={false} open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
-        <Button type="button" size="sm">
+        <Button type="button" size="sm" data-slot="marketplace-account-trigger">
           <UserRound aria-hidden /> Account <ChevronDown aria-hidden />
         </Button>
       </DropdownMenuTrigger>

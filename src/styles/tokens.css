@@ -128,6 +128,13 @@ body:has([data-page="attractions-landing"]) {
   --attractions-rail-gap: 1.25rem;
 }
 
+[data-page="attraction-detail"],
+[data-page="ticket-detail"] {
+  --container-page: 72.5rem;
+  --attraction-gallery-aspect: 3.35;
+  --attraction-detail-nav-height: 3rem;
+}
+
 @media (width >= 40rem) {
   :root {
     --page-gutter: 1.5rem;

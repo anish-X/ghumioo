@@ -74,7 +74,8 @@ export function ticketSearchHref(path: string, criteria: Partial<TicketCriteria>
 }
 
 export function findTicketListings(content: TicketContent, criteria: TicketCriteria) {
-  const { destination, filters, q, sort } = criteria;
+  const { destination, date, filters, q, sort } = criteria;
+  if (content.schedule && date) return [];
   const words = q.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   const selectedGroups = ticketFilterGroups(content).map(({ options }) => options.filter(({ id }) => filters.includes(id)))
     .filter((options) => options.length);
@@ -85,7 +86,8 @@ export function findTicketListings(content: TicketContent, criteria: TicketCrite
 
     const place = content.destinations.find(({ id }) => id === listing.destination);
     const type = content.types.find(({ id }) => id === listing.type);
-    const text = [listing.title, listing.venue, listing.tier, listing.admission, type?.label, place?.label, place?.region].join(" ").toLowerCase();
+    const facet = content.schedule ? content.facet.options.find(({ id }) => id === listing.facet) : undefined;
+    const text = [facet?.label, listing.title, listing.venue, listing.tier, listing.admission, type?.label, place?.label, place?.region].join(" ").toLowerCase();
     return !q || (words.length > 0 && words.every((word) => text.includes(word)));
   });
 

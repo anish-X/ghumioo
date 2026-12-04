@@ -1,25 +1,28 @@
-import { normalizeMarketplaceQuery } from "@/config/marketplace-navigation";
+import { normalizeMarketplaceQuery } from "../../../config/marketplace-navigation";
+import type { StayKind, StayPreference } from "./types";
+
+export const stayKindNames = { hotel: "Hotel", heritage: "Heritage stay", guesthouse: "Guesthouse" } as const satisfies Record<StayKind, string>;
 
 export const stayFilterGroups = [
   { id: "property", label: "Property type", options: [
     { id: "hotel", label: "Hotels" }, { id: "heritage", label: "Heritage stays" },
     { id: "guesthouse", label: "Guesthouses" },
   ] },
+  { id: "room", label: "Room type", options: [
+    { id: "double-room", label: "Double room" }, { id: "twin-room", label: "Twin room" },
+    { id: "family-room", label: "Family room" },
+  ] },
   { id: "meals", label: "Meal plan", options: [{ id: "breakfast", label: "Breakfast included" }] },
 ] as const;
 
 export const staySortOptions = [
   { id: "recommended", label: "Recommended" }, { id: "nightly-asc", label: "Lowest nightly price" },
+  { id: "nightly-desc", label: "Highest nightly price" },
 ] as const;
 
-export interface StayCriteria {
+export interface StayCriteria extends StayPreference {
   q: string;
   destination: string;
-  fromDate: string;
-  toDate: string;
-  adults: number;
-  children: number;
-  rooms: number;
   filters: string[];
   sort: (typeof staySortOptions)[number]["id"];
 }
@@ -35,28 +38,31 @@ export const defaultStayCriteria: StayCriteria = {
 const nepalDate = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Asia/Kathmandu", year: "numeric", month: "2-digit", day: "2-digit",
 });
+const displayedDate = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "UTC", day: "numeric", month: "short", year: "numeric",
+});
 
-export function stayToday() {
-  return nepalDate.format(new Date());
+export function stayToday(now = new Date()) {
+  return nepalDate.format(now);
 }
 
-function dayNumber(date: string) {
+export function formatStayDate(date: string) {
+  return displayedDate.format(new Date(`${date}T00:00:00Z`));
+}
+
+function calendarDay(date: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return NaN;
   const value = new Date(`${date}T00:00:00Z`);
+  // UTC midnight gives each calendar date an ordinal independent of local offsets.
   return Number.isFinite(value.getTime()) && value.toISOString().startsWith(date) ? value.getTime() / 86400000 : NaN;
 }
 
 export function stayNights(fromDate: string, toDate: string) {
-  return dayNumber(toDate) - dayNumber(fromDate);
+  return calendarDay(toDate) - calendarDay(fromDate);
 }
 
-export function validStayDates(fromDate: string, toDate: string) {
-  return (!fromDate && !toDate) || (fromDate >= stayToday() && stayNights(fromDate, toDate) > 0);
-}
-
-function boundedCount(value: string | undefined, fallback: number, min: number, max: number) {
-  const count = value && /^\d{1,2}$/.test(value) ? Number(value) : fallback;
-  return Math.min(max, Math.max(min, count));
+export function validStayDates(fromDate: string, toDate: string, today = stayToday()) {
+  return (!fromDate && !toDate) || (fromDate >= today && stayNights(fromDate, toDate) > 0);
 }
 
 export type StaySearchParams = Record<string, string | string[] | undefined>;
@@ -66,11 +72,21 @@ export function parseStaySearch(raw: StaySearchParams, destinationIds: readonly 
   const destination = single("destination") ?? "";
   const fromDate = single("fromDate") ?? "";
   const toDate = single("toDate") ?? "";
-  const invalidDates = !validStayDates(fromDate, toDate);
-  const unknownDestination = Boolean(destination && !destinationIds.includes(destination));
-  const adults = boundedCount(single("adults"), 2, 1, maxStayGuests);
-  const children = boundedCount(single("children"), 0, 0, maxStayGuests - adults);
-  const rooms = boundedCount(single("rooms"), 1, 1, maxStayRooms);
+  const invalidDates = Array.isArray(raw.fromDate) || Array.isArray(raw.toDate) || !validStayDates(fromDate, toDate);
+  const unknownDestination = Array.isArray(raw.destination) || Boolean(destination && !destinationIds.includes(destination));
+  let invalidCounts = false;
+
+  function count(key: "adults" | "children" | "rooms", min: number, max: number) {
+    if (raw[key] === undefined) return defaultStayCriteria[key];
+    const value = single(key);
+    if (value && /^\d{1,2}$/.test(value) && Number(value) >= min && Number(value) <= max) return Number(value);
+    invalidCounts = true;
+    return defaultStayCriteria[key];
+  }
+
+  const adults = count("adults", 1, maxStayGuests);
+  const children = count("children", 0, maxStayGuests);
+  const rooms = count("rooms", 1, maxStayRooms);
   const rawFilters = Array.isArray(raw.filter) ? raw.filter : [raw.filter];
   const allowedFilters = stayFilterGroups.flatMap(({ options }) => [...options].map(({ id }) => id));
   const criteria: StayCriteria = {
@@ -82,7 +98,7 @@ export function parseStaySearch(raw: StaySearchParams, destinationIds: readonly 
     filters: allowedFilters.filter((id) => rawFilters.includes(id)),
     sort: staySortOptions.find(({ id }) => id === single("sort"))?.id ?? "recommended",
   };
-  return { criteria, invalidDates, unknownDestination, example: single("example") };
+  return { criteria, invalidDates, invalidCounts, unknownDestination, example: single("example") };
 }
 
 export function staySearchHref(path: string, criteria: Partial<StayCriteria> = {}, example?: string) {

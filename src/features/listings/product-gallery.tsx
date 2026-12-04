@@ -5,8 +5,9 @@ import { Camera, ChevronLeft, ChevronRight } from "lucide-react";
 import { CardImage, type CardMedia } from "@/components/marketplace/card-image";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { cn } from "@/lib/utils";
 
-export function ProductGallery({ title, photos }: { title: string; photos: readonly CardMedia[] }) {
+export function ProductGallery({ title, photos, variant }: { title: string; photos: readonly CardMedia[]; variant?: "attraction" | "experience" | "stay" | "rental" }) {
   const [active, setActive] = useState(0);
   const multi = photos.length > 1;
   const photo = photos[active];
@@ -17,10 +18,15 @@ export function ProductGallery({ title, photos }: { title: string; photos: reado
   return (
     <section aria-label="Product gallery" className={multi ? "grid gap-2 md:grid-cols-[minmax(0,1fr)_9rem]" : ""}>
       <Dialog>
-        <div className="relative isolate aspect-[16/9] overflow-hidden rounded-xl bg-muted sm:aspect-[2.5]">
-          <CardImage media={photo && { ...photo, loading: "eager" }} sizes="(min-width: 1280px) 1060px, 100vw" />
+        <div className={cn("relative isolate aspect-[16/9] overflow-hidden rounded-xl bg-muted",
+          variant === "attraction" && "sm:aspect-(--attraction-gallery-aspect)",
+          variant === "experience" && "sm:aspect-[3.35]",
+          variant === "stay" && "sm:aspect-[3.25]",
+          variant === "rental" && "sm:aspect-[2.2]",
+          !variant && "sm:aspect-[2.5]")}>
+          <CardImage media={photo && { ...photo, loading: "eager" }} fit={variant === "rental" ? "contain" : undefined} sizes="(min-width: 1280px) 1060px, 100vw" />
           <DialogTrigger asChild>
-            <Button type="button" variant="outline" size="sm" className="absolute right-3 bottom-3">
+            <Button type="button" variant="outline" size="sm" className={cn("absolute right-3 bottom-3", variant === "attraction" && "h-touch")}>
               <Camera aria-hidden />{multi ? "View photos" : "View photo"}
             </Button>
           </DialogTrigger>

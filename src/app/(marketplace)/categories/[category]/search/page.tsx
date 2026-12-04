@@ -7,9 +7,11 @@ import { StayResults, stayDescription } from "@/features/catalogue/stays/pages";
 import { ticketFixtures } from "@/data/fixtures/tickets/catalogue";
 import { TicketResults } from "@/features/catalogue/tickets/pages";
 import { mobilityFixtures } from "@/data/fixtures/mobility/catalogue";
-import { MobilityResults } from "@/features/catalogue/mobility/pages";
+import { CharterResults } from "@/features/catalogue/charters/pages";
 import { leisureFixtures } from "@/data/fixtures/leisure/catalogue";
 import { LeisureResults } from "@/features/catalogue/leisure/pages";
+import { TransportResults } from "@/features/catalogue/transport/pages";
+import { RentalResults } from "@/features/catalogue/rentals/pages";
 
 type SearchPageProps = PageProps<"/categories/[category]/search">;
 
@@ -35,13 +37,14 @@ export async function generateMetadata({ params }: SearchPageProps): Promise<Met
 export default async function CategorySearchPage({ params, searchParams }: SearchPageProps) {
   const category = await getCategory(params);
 
+  if (category.id === "transport") return <TransportResults searchParams={await searchParams} />;
+  if (category.template === "rental") return <RentalResults category={category} searchParams={await searchParams} />;
+
   if (isLeisureCategory(category)) {
     return <LeisureResults category={category} content={leisureFixtures[category.id]} searchParams={await searchParams} />;
   }
 
-  if (isMobilityCategory(category)) {
-    return <MobilityResults category={category} content={mobilityFixtures[category.id]} searchParams={await searchParams} />;
-  }
+  if (category.id === "bus-rentals") return <CharterResults searchParams={await searchParams} />;
 
   if (isTicketBatchCategory(category)) {
     return <TicketResults category={category} content={ticketFixtures[category.id]} searchParams={await searchParams} />;

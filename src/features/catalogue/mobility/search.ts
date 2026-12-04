@@ -8,19 +8,15 @@ export interface MobilityCriteria {
   destination: string;
   fromDate: string;
   fromTime: string;
-  toDate: string;
-  toTime: string;
   passengers: number;
   bags: number;
-  age: number;
-  licence: "" | "nepal" | "other";
   filters: string[];
   sort: "recommended" | "price-asc";
 }
 
 export const defaultMobilityCriteria: MobilityCriteria = {
-  origin: "", destination: "", fromDate: "", fromTime: "", toDate: "", toTime: "",
-  passengers: 1, bags: 0, age: 0, licence: "", filters: [], sort: "recommended",
+  origin: "", destination: "", fromDate: "", fromTime: "",
+  passengers: 1, bags: 0, filters: [], sort: "recommended",
 };
 
 export const mobilitySort = [
@@ -47,18 +43,15 @@ function validLocalDateTime(date: string, time: string) {
   return Number.isFinite(value.getTime()) && value.toISOString().startsWith(date);
 }
 
-export function mobilityError(criteria: MobilityCriteria, rental: boolean) {
-  const { origin, destination, fromDate, fromTime, toDate, toTime } = criteria;
-  if (origin && origin === destination) return rental ? "Choose a different return location or use the pickup location." : "Choose different pickup and drop-off locations.";
-  if (!fromDate && !fromTime && !toDate && !toTime) return "";
+export function mobilityError(criteria: MobilityCriteria) {
+  const { origin, destination, fromDate, fromTime } = criteria;
+  if (origin && origin === destination) return "Choose different pickup and drop-off locations.";
+  if (!fromDate && !fromTime) return "";
 
   if (!validLocalDateTime(fromDate, fromTime)) return "Choose a valid pickup date and time.";
   const now = nepalClock();
   const start = `${fromDate}T${fromTime}`;
   if (start < `${now.date}T${now.time}`) return "Choose a pickup time from now onward in Nepal local time.";
-  if (rental && (!validLocalDateTime(toDate, toTime) || `${toDate}T${toTime}` <= start)) {
-    return "Choose a return date and time after pickup.";
-  }
   return "";
 }
 
@@ -67,8 +60,8 @@ export function mobilityLimits(template: MobilityCategory["template"]) {
 }
 
 const requestKeys = [
-  "origin", "destination", "fromDate", "fromTime", "toDate", "toTime",
-  "passengers", "bags", "age", "licence", "sort",
+  "origin", "destination", "fromDate", "fromTime",
+  "passengers", "bags", "sort",
 ] as const;
 
 export function mobilityHref(path: string, criteria: Partial<MobilityCriteria> = {}, example?: string) {
@@ -99,46 +92,30 @@ export function parseMobilitySearch(raw: MobilitySearchParams, category: Mobilit
   const destination = single("destination") ?? "";
   const placeExists = (value: string) => !value || content.places.some(({ id }) => id === value);
   const unknownLocation = !placeExists(origin) || !placeExists(destination);
-  const rental = category.template === "rental";
-  const licence = rental ? single("licence") : undefined;
   const limits = mobilityLimits(category.template);
   const criteria: MobilityCriteria = {
     origin: placeExists(origin) ? origin : "", destination: placeExists(destination) ? destination : "",
     fromDate: single("fromDate") ?? "", fromTime: single("fromTime") ?? "",
-    toDate: rental ? single("toDate") ?? "" : "", toTime: rental ? single("toTime") ?? "" : "",
-    passengers: rental ? 1 : integer("passengers", 1, limits.passengers, 1),
-    bags: rental ? 0 : integer("bags", 0, limits.bags, 0),
-    age: rental ? integer("age", 1, 120, 0) : 0,
-    licence: licence === "nepal" || licence === "other" ? licence : "",
+    passengers: integer("passengers", 1, limits.passengers, 1),
+    bags: integer("bags", 0, limits.bags, 0),
     filters: content.filters.flatMap(({ options }) => options.map(({ id }) => id)).filter((id) => rawFilters.includes(id)),
     sort: single("sort") === "price-asc" ? "price-asc" : "recommended",
   };
   const error = unknownLocation ? "Choose a location from the preview catalogue."
     : invalidCount ? "Enter a valid passenger, luggage or age value for this category."
-      : mobilityError(criteria, rental);
+      : mobilityError(criteria);
   return { criteria, error, example: single("example") };
 }
 
-export function findMobilityListings(content: MobilityContent, criteria: MobilityCriteria, rental: boolean) {
-  const { origin, destination, passengers, bags, age, filters, sort } = criteria;
+export function findMobilityListings(content: MobilityContent, criteria: MobilityCriteria) {
+  const { origin, destination, passengers, bags, filters, sort } = criteria;
   const selectedGroups = content.filters.map(({ options }) => options.filter(({ id }) => filters.includes(id))).filter((options) => options.length);
   const fitsRoute = (from: string, to?: string) => (!origin || origin === from) && (!destination || destination === to);
   const results = content.listings.filter((listing) => {
     if (!selectedGroups.every((group) => group.some(({ id }) => listing.filters.includes(id)))) return false;
-    if (rental) {
-      return (!origin || origin === listing.origin) && (!destination || destination === listing.alternateReturn)
-        && (!age || age >= (listing.minimumAge ?? 0));
-    }
-
     return (fitsRoute(listing.origin, listing.destination)
       || Boolean(listing.reversible && listing.destination && fitsRoute(listing.destination, listing.origin)))
       && passengers <= listing.seats && bags <= (listing.bags ?? 0);
   });
   return sort === "price-asc" ? results.sort((a, b) => a.amountMinor - b.amountMinor) : results;
-}
-
-export function rentalDays(criteria: MobilityCriteria) {
-  const start = new Date(`${criteria.fromDate}T${criteria.fromTime}:00+05:45`).getTime();
-  const end = new Date(`${criteria.toDate}T${criteria.toTime}:00+05:45`).getTime();
-  return Math.ceil((end - start) / 86400000);
 }

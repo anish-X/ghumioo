@@ -1,4 +1,4 @@
-import { categories, isLeisureCategory, isMobilityCategory, isTicketBatchCategory, type Category } from "@/config/categories";
+import { categories, isLeisureCategory, isTicketBatchCategory, type Category } from "@/config/categories";
 import type { DestinationId } from "@/config/destinations";
 import { findMarketplaceCategories } from "@/config/marketplace-navigation";
 import { experienceFixtures } from "@/data/fixtures/experiences/catalogue";
@@ -7,10 +7,15 @@ import { mobilityFixtures } from "@/data/fixtures/mobility/catalogue";
 import { ticketFixtures } from "@/data/fixtures/tickets/catalogue";
 import { defaultExperienceCriteria, experienceSearchHref, findExperienceListings } from "@/features/catalogue/experiences/search";
 import { defaultLeisureCriteria, findLeisureExamples, leisureHref } from "@/features/catalogue/leisure/search";
-import { defaultMobilityCriteria, findMobilityListings, mobilityHref, type MobilityCriteria } from "@/features/catalogue/mobility/search";
+import { charterHref, compareCharters, defaultCharterCriteria } from "@/features/catalogue/charters/search";
+import { charterServices } from "@/server/listings/charters";
 import { findStayListings } from "@/features/catalogue/stays/listings";
 import { defaultStayCriteria, staySearchHref } from "@/features/catalogue/stays/search";
 import { defaultTicketCriteria, findTicketListings, ticketSearchHref } from "@/features/catalogue/tickets/search";
+import { defaultTransportCriteria, findTransportServices, transportHref } from "@/features/catalogue/transport/search";
+import { emptyRentalCriteria, findRentals, rentalHref } from "@/features/catalogue/rentals/search";
+import { rentalsForCategory } from "@/server/listings/rentals";
+import { transportContent, transportServices } from "@/server/listings/transport";
 
 function getCategoryInventory(category: Category, destination: DestinationId, q: string, words: string[]) {
   const path = category.searchRoute;
@@ -36,16 +41,28 @@ function getCategoryInventory(category: Category, destination: DestinationId, q:
     examples: findLeisureExamples(leisureFixtures[category.id], { ...defaultLeisureCriteria, ...criteria }),
   };
 
-  if (isMobilityCategory(category)) {
-    const content = mobilityFixtures[category.id];
-    const rental = category.template === "rental";
-    const outgoing = { ...defaultMobilityCriteria, origin: destination };
-    const matches = (filters: MobilityCriteria) => findMobilityListings(content, filters, rental)
-      .filter(({ title }) => !q || words.every((word) => title.toLowerCase().includes(word)));
-    const departures = matches(outgoing);
-    // Rentals are tied to their pickup location. Driver-operated rides can also serve this place as a drop-off.
-    const filters = departures.length || rental ? outgoing : { ...defaultMobilityCriteria, destination };
-    return { href: mobilityHref(path, filters), examples: filters === outgoing ? departures : matches(filters) };
+  if (category.id === "transport") {
+    const filters = { ...defaultTransportCriteria, origin: destination };
+    const examples = findTransportServices(transportServices, filters, transportContent.filters)
+      .filter(({ service }) => !q || words.every((word) => service.title.toLowerCase().includes(word)))
+      .map(({ service }) => service.source);
+    return { href: transportHref(path, filters), examples };
+  }
+
+  if (category.template === "rental") {
+    const filters = { ...emptyRentalCriteria, origin: destination };
+    const examples = findRentals(rentalsForCategory(category.id), filters, mobilityFixtures[category.id].filters)
+      .filter(({ title }) => !q || words.every((word) => title.toLowerCase().includes(word)))
+      .map(({ source }) => source);
+    return { href: rentalHref(path, filters), examples };
+  }
+
+  if (category.id === "bus-rentals") {
+    const filters = { ...defaultCharterCriteria, origin: destination };
+    const examples = compareCharters(charterServices, filters)
+      .filter(({ service }) => !q || words.every((word) => service.title.toLowerCase().includes(word)))
+      .map(({ service }) => service.source);
+    return { href: charterHref(path, filters), examples };
   }
 }
 

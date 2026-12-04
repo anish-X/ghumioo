@@ -66,7 +66,7 @@ export function GlobalSearch({ variant = "header", listings }: {
   return (
     <form action="/search" role="search" aria-label={hero ? "Homepage search" : "Marketplace search"}
       data-slot={hero ? "homepage-search" : "marketplace-search"}
-      className={hero ? "relative w-full max-w-(--container-search)" : "min-w-0 flex-1 lg:relative lg:max-w-100"}
+      className={hero ? "relative w-full max-w-[46rem]" : "min-w-0 flex-1 lg:relative lg:max-w-100"}
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) close(); }}
       onSubmit={(event) => {
         event.preventDefault();
@@ -80,7 +80,7 @@ export function GlobalSearch({ variant = "header", listings }: {
           input.current?.focus();
         }
       }}>
-      <div className={cn("relative", hero && "flex h-13 items-center gap-1 rounded-lg bg-background p-1")}>
+      <div className={cn("relative", hero && "flex min-h-13 items-center gap-1 rounded-lg bg-background p-1 sm:min-h-14")}>
         <Input
           ref={input}
           aria-label={hero ? "Search Nepal" : "Search Ghumioo"}
@@ -109,7 +109,7 @@ export function GlobalSearch({ variant = "header", listings }: {
         {hero ? (
           <>
             <Search className="pointer-events-none absolute left-4 size-4 text-muted-foreground" aria-hidden />
-            <Button type="submit" className="h-touch shrink-0 px-4">Search</Button>
+            <Button type="submit" data-slot="homepage-search-submit" className="h-touch shrink-0 px-4 sm:h-12 sm:min-w-28">Search</Button>
           </>
         ) : (
           <button type="submit" aria-label="Submit search"

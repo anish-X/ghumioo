@@ -16,9 +16,20 @@ interface SectionHeadingProps {
   title: string;
   description?: string;
   action?: ReactNode;
+  compact?: boolean;
 }
 
-export function SectionHeading({ id, title, description, action }: SectionHeadingProps) {
+export function SectionHeading({ id, title, description, action, compact }: SectionHeadingProps) {
+  if (compact) {
+    return (
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5">
+        <h2 id={id} className="text-section font-title max-sm:text-[1.25rem] max-sm:leading-7">{title}</h2>
+        {action}
+        {description && <p className="col-span-full text-label text-muted-foreground">{description}</p>}
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
       <div className="space-y-1">
@@ -51,7 +62,7 @@ interface BreadcrumbItem {
   href: string;
 }
 
-export function Breadcrumb({ items, current }: { items: readonly BreadcrumbItem[]; current: string }) {
+export function Breadcrumb({ items, current, compact }: { items: readonly BreadcrumbItem[]; current: string; compact?: boolean }) {
   return (
     <nav aria-label="Breadcrumb">
       <ol className="flex flex-wrap items-center gap-x-2 text-label text-muted-foreground">
@@ -63,7 +74,7 @@ export function Breadcrumb({ items, current }: { items: readonly BreadcrumbItem[
             <ChevronRight className="size-3 shrink-0" aria-hidden />
           </li>
         ))}
-        <li aria-current="page" className="font-medium text-foreground">{current}</li>
+        <li aria-current="page" className={cn("font-medium text-foreground", compact && "max-sm:sr-only")}>{current}</li>
       </ol>
     </nav>
   );

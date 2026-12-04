@@ -19,7 +19,7 @@ export interface ExperienceDestination extends DestinationOption {
 export interface ExperienceListing {
   id: string;
   title: string;
-  destination: string;
+  destination: DestinationId;
   activity: string;
   duration: string;
   durationMinutes: number;
@@ -45,4 +45,34 @@ export interface ExperienceCategoryContent {
   filters: readonly FilterGroup[];
   planning: { title: string; description: string };
   photoCredits: readonly string[];
+}
+
+export interface ExperienceDetailFixture {
+  id: string;
+  slug: string;
+  packageName: string;
+  highlights?: readonly string[];
+  itinerary?: readonly string[];
+  meetingPoint?: string;
+  pickup?: string;
+  inclusions?: readonly string[];
+  exclusions?: readonly string[];
+  eligibility?: string;
+  cancellation?: string;
+  activityRequirements?: readonly string[];
+  groupType?: "private" | "shared";
+  primaryPhoto?: CardMedia;
+  cardPhoto?: CardMedia;
+  additionalPhoto?: CardMedia;
+  primaryCredit?: string;
+}
+
+export interface ExperiencePackage {
+  id: string;
+  name: string;
+  currency: "NPR";
+  basis: "per-person";
+  amountMinor: number;
+  maxGuests: number;
+  groupType?: ExperienceDetailFixture["groupType"];
 }

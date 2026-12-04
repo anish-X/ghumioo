@@ -7,11 +7,12 @@ import { OfferBanner, PlaceCard } from "@/components/marketplace/discovery-cards
 import { EmptyState } from "@/components/states/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { destinationHref, destinations, type Destination } from "@/config/destinations";
+import { destinationHref, destinations, type Destination, type DestinationId } from "@/config/destinations";
 import { findListingBySource, listingHref } from "@/server/listings/catalogue";
 import { marketplaceLinks, marketplaceQueryLimit } from "@/config/marketplace-navigation";
 import { destinationPhotos, getDestinationPhotoCredits } from "@/data/fixtures/destinations/photos";
 import { getDestinationInventory, type DestinationInventory } from "./inventory";
+import { transportHref } from "@/features/catalogue/transport/search";
 
 const groups = [
   { id: "things-to-do", title: "Things to do" },
@@ -19,10 +20,11 @@ const groups = [
   { id: "transport", title: "Transport & rentals" },
 ] as const;
 
-function DestinationCollection({ id, title, entries }: {
+function DestinationCollection({ id, title, entries, destinationId }: {
   id: string;
   title: string;
   entries: DestinationInventory[];
+  destinationId: DestinationId;
 }) {
   if (!entries.length) return null;
   return (
@@ -39,10 +41,13 @@ function DestinationCollection({ id, title, entries }: {
             <ul className="space-y-1 text-label text-muted-foreground">
               {examples.map(({ id, title }) => {
                 const listing = findListingBySource(category.id, id);
+                const direction = (listing?.family === "transport" || listing?.family === "charter") ? listing.routes.find(({ origin }) => origin.id === destinationId) : undefined;
+                const detailHref = listing && (direction ? transportHref(listingHref(listing),
+                  { origin: direction.origin.id, destination: direction.destination.id }) : listingHref(listing));
                 return (
                   <li key={id}>
-                    {listing ? (
-                      <Link href={listingHref(listing)} className="inline-flex min-h-touch items-center rounded-sm text-link hover:underline">{title}</Link>
+                    {detailHref ? (
+                      <Link href={detailHref} className="inline-flex min-h-touch items-center rounded-sm text-link hover:underline">{title}</Link>
                     ) : title}
                   </li>
                 );
@@ -114,7 +119,7 @@ export function DestinationDiscovery({ destination, query }: { destination: Dest
         <EmptyState heading="h2" title={query ? "No matching examples" : "No catalogue examples yet"}
           description={query ? "Try a different search or clear it to see this destination’s examples." : "Explore nearby destinations or plan a custom trip."} />
       ) : groups.map((group) => (
-        <DestinationCollection key={group.id} id={group.id} title={group.title} entries={inventory.filter(({ category }) => (
+        <DestinationCollection key={group.id} id={group.id} title={group.title} destinationId={id} entries={inventory.filter(({ category }) => (
           group.id === "things-to-do" ? category.group === "things-to-do" || category.group === "events" : category.group === group.id
         ))} />
       ))}

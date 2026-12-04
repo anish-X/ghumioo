@@ -1,36 +1,25 @@
 import Image from "next/image";
 import Link from "next/link";
-import {
-  ArrowRight, Building2, CarFront, Compass, Footprints, LayoutGrid, MapPin, Route, Sparkles,
-  Ticket, Wallet, type LucideIcon,
-} from "lucide-react";
+import { ArrowRight, ChevronRight, MapPin, Route, Wallet } from "lucide-react";
 import { Container, Section, SectionHeading } from "@/components/layout/layout";
 import { HorizontalCarousel } from "@/components/layout/horizontal-carousel";
 import { CategoryCard, PlaceCard, PromotionalCard, TrustIndicator } from "@/components/marketplace/discovery-cards";
 import { ExperienceCard, HotelCard } from "@/components/marketplace/listing-cards";
-import { CategoryMenu } from "@/components/marketplace/shell/category-navigation";
+import type { CardMedia } from "@/components/marketplace/card-image";
+import { CategoryIllustration } from "@/components/marketplace/shell/category-illustration";
+import { CategoryDirectory } from "@/components/marketplace/shell/category-navigation";
 import { GlobalSearch } from "@/components/marketplace/shell/global-search";
 import { Button } from "@/components/ui/button";
 import { categories, type CategoryId } from "@/config/categories";
 import { destinationHref } from "@/config/destinations";
 import { marketplaceDestinationsHref, marketplaceLinks } from "@/config/marketplace-navigation";
-import { experienceFixtures } from "@/data/fixtures/experiences/catalogue";
+import { experiencePhotoCredits, wildlifeMedia } from "@/data/fixtures/experiences/catalogue";
 import { featuredCategories, featuredDestinations, homepageMedia, homepagePhotoCredits } from "@/data/fixtures/homepage/content";
-import { stayListings } from "@/data/fixtures/stays/catalogue";
-import { experienceSearchHref } from "@/features/catalogue/experiences/search";
+import { potteryPhotoCredit } from "@/data/fixtures/listings/tours";
+import { stayProperties } from "@/server/listings/stays";
 import { staySearchHref } from "@/features/catalogue/stays/search";
-import { listingHref, tourListings } from "@/server/listings/catalogue";
+import { experienceListings, listingHref, tourListings } from "@/server/listings/catalogue";
 import { marketplaceSearchListings } from "@/server/marketplace/search-index";
-
-const categoryIcons: Record<(typeof featuredCategories)[number], LucideIcon> = {
-  "tours-experiences": Compass,
-  "attraction-tickets": Ticket,
-  "hotels-stays": Building2,
-  transport: Route,
-  "self-drive-cars": CarFront,
-  adventure: Footprints,
-  "spa-wellness": Sparkles,
-};
 
 function getCategory(id: CategoryId) {
   const category = categories.find((entry) => entry.id === id);
@@ -40,50 +29,69 @@ function getCategory(id: CategoryId) {
 
 const stays = getCategory("hotels-stays");
 const adventure = getCategory("adventure");
-const adventureContent = experienceFixtures.adventure;
+const adventures = experienceListings.filter(({ category }) => category.id === adventure.id);
+const photoCredits = [
+  ...homepagePhotoCredits,
+  potteryPhotoCredit,
+  ...experiencePhotoCredits.filter(({ title }) => title === "Rapti River near Chitwan"),
+];
 
 function HomepageHero() {
   return (
     <section aria-labelledby="homepage-title" data-slot="homepage-hero"
-      className="relative z-10 isolate grid rounded-xl bg-brand-navy text-white min-[50rem]:min-h-84 min-[50rem]:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-      <div data-slot="homepage-hero-media" className="relative order-first h-42 overflow-hidden rounded-t-xl sm:max-[50rem]:h-54 min-[50rem]:order-last min-[50rem]:h-auto min-[50rem]:rounded-tl-none min-[50rem]:rounded-r-xl">
-        <Image src={homepageMedia.hero.src} alt={homepageMedia.hero.alt} fill
-          sizes="(min-width: 1280px) 655px, (min-width: 800px) 55vw, 100vw" preload
-          className="object-cover object-[center_47%]" />
-        <Link href={destinationHref("pokhara")}
-          className="absolute right-2 bottom-2 inline-flex min-h-touch items-center gap-1.5 rounded-md bg-brand-navy px-3 text-meta font-medium text-white hover:underline focus-visible:outline-white sm:right-4 sm:bottom-4">
-          <MapPin className="size-3.5" aria-hidden /> Phewa Lake, Pokhara
-        </Link>
+      className="relative z-10 isolate grid min-h-[15.75rem] items-center bg-brand-navy py-6 text-white sm:min-h-[clamp(18rem,22.4vw,24.375rem)] sm:py-9">
+      <div data-slot="homepage-hero-media" className="absolute inset-0 -z-10">
+        <Image src={homepageMedia.hero.src} alt={homepageMedia.hero.alt} fill sizes="100vw" preload
+          className="object-cover object-[56%_50%] sm:object-[center_49%]" />
+        <div className="homepage-hero-shade absolute inset-0" />
       </div>
-      <div className="flex min-w-0 flex-col justify-center gap-4 p-4 sm:gap-5 sm:p-7 lg:p-9">
-        <div className="space-y-1 sm:space-y-2">
-          <h1 id="homepage-title" className="text-[clamp(2rem,4vw,3.25rem)] leading-[1.08] font-bold tracking-tight">Explore Nepal</h1>
-          <p className="max-w-95 text-label text-white/90 sm:text-body">Find things to do, places to stay and ways to get there.</p>
+      <Container className="flex min-w-0 flex-col gap-4 sm:gap-5">
+        <div className="space-y-1.5">
+          <h1 id="homepage-title" className="w-fit text-[clamp(2.125rem,3.8vw,3.5rem)] leading-[1.08] font-bold tracking-tight">Explore Nepal</h1>
+          <p className="max-w-120 text-label text-white sm:text-body">Find things to do, places to stay and ways to get there.</p>
         </div>
         <GlobalSearch variant="hero" listings={marketplaceSearchListings} />
-      </div>
+      </Container>
     </section>
   );
 }
 
 function HomepageCategories() {
-  const tile = "home-category-tile min-h-17 justify-start gap-1.5 border-transparent px-0 py-2 sm:px-2 lg:min-h-18 [&>span:first-child]:text-(--category-icon,var(--primary)) max-sm:[&>span:last-child]:leading-4 max-sm:[&>span:last-child]:tracking-tight";
   return (
-    <nav aria-label="Homepage categories" className="grid grid-cols-4 gap-x-1 gap-y-2 border-b py-3 sm:gap-x-2 lg:grid-cols-8">
+    <nav aria-label="Homepage categories" className="grid grid-cols-4 gap-x-1 gap-y-1 border-b py-2 sm:grid-cols-8 sm:gap-x-2.5 sm:border-0 sm:py-5">
       {featuredCategories.map((id) => {
         const category = getCategory(id);
-        const Icon = categoryIcons[id];
-        return <CategoryCard key={id} title={category.name} href={category.route} icon={<Icon />} className={tile} />;
+        return <CategoryCard key={id} variant="homepage" title={category.name} href={category.route} icon={<CategoryIllustration id={id} />} />;
       })}
-      <CategoryMenu trigger={<CategoryCard title="All categories" icon={<LayoutGrid />} className={tile} />} />
+      <CategoryDirectory trigger={<CategoryCard variant="homepage" title="All categories" icon={<CategoryIllustration id="all" />} />} />
     </nav>
+  );
+}
+
+function TravelCampaign({ title, subtitle, href, media }: {
+  title: string;
+  subtitle: string;
+  href: string;
+  media: CardMedia;
+}) {
+  return (
+    <Link href={href} className="group relative isolate flex h-full min-h-[8.5rem] items-end overflow-hidden rounded-[0.625rem] bg-brand-navy p-3.5 text-white after:pointer-events-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-white focus-visible:after:ring-inset sm:min-h-40 sm:p-4">
+      <Image src={media.src} alt="" fill sizes="(min-width: 768px) 370px, (min-width: 640px) 40vw, 78vw" className="-z-20 object-cover" />
+      <div className="absolute inset-0 -z-10 bg-linear-to-t from-black/90 via-black/50 to-transparent" />
+      <div>
+        <h3 className="text-lg leading-tight font-semibold group-hover:underline">{title}</h3>
+        <p className="mt-1 flex items-center gap-1 text-meta leading-snug">
+          {subtitle}<ChevronRight aria-hidden className="size-4 shrink-0" />
+        </p>
+      </div>
+    </Link>
   );
 }
 
 function BrowseLink({ href, children }: { href: string; children: string }) {
   return (
-    <Link href={href} className="inline-flex min-h-touch items-center gap-1 rounded-sm text-label font-semibold text-link hover:underline">
-      {children}<ArrowRight className="size-4 shrink-0" aria-hidden />
+    <Link href={href} className="inline-flex min-h-touch items-center gap-1 rounded-sm text-meta font-semibold whitespace-nowrap text-link hover:underline sm:text-label">
+      {children}<ArrowRight className="hidden size-4 shrink-0 sm:block" aria-hidden />
     </Link>
   );
 }
@@ -132,52 +140,54 @@ function BiddingSection() {
 export default function Home() {
   return (
     <div data-page="homepage">
-      <Container className="pt-3 pb-section sm:pt-5">
-        <HomepageHero />
+      <HomepageHero />
+      <Container className="pb-section">
         <HomepageCategories />
-        <div className="mt-7 space-y-8 lg:mt-9 lg:space-y-12">
-          <Section aria-labelledby="offers-title" className="space-y-3 sm:space-y-4">
-            <SectionHeading id="offers-title" title="Travel offers" description="Browse trip ideas while offers are in development." />
-            <div className="grid gap-3 sm:grid-cols-2 sm:gap-4">
-              <TripIdea title="Lakeside breaks" subtitle="Find stay ideas around Phewa Lake."
-                href={staySearchHref(stays.searchRoute, { destination: "pokhara" })} media={homepageMedia.phewa} />
-              <TripIdea title="Heritage days" subtitle="Explore the old town of Bhaktapur."
-                href={destinationHref("bhaktapur")} media={homepageMedia.bhaktapur} />
-            </div>
+        <div className="mt-5 space-y-7 sm:mt-4 sm:space-y-10 lg:mt-6 lg:space-y-12">
+          <Section aria-labelledby="offers-title" className="space-y-2 sm:space-y-3">
+            <SectionHeading id="offers-title" title="Travel offers" description="Curated trip ideas. Offers are in development." compact />
+            <ul className="-mx-1 grid auto-cols-[78%] grid-flow-col gap-3.5 overflow-x-auto overscroll-x-contain p-1 snap-x scroll-px-1 sm:auto-cols-[42%] lg:auto-cols-fr lg:grid-cols-3">
+              <li className="min-w-0 snap-start"><TravelCampaign title="Lakeside breaks" subtitle="Browse stays around Phewa Lake"
+                href={staySearchHref(stays.searchRoute, { destination: "pokhara" })} media={homepageMedia.phewa} /></li>
+              <li className="min-w-0 snap-start"><TravelCampaign title="Heritage days" subtitle="Explore the old town of Bhaktapur"
+                href={destinationHref("bhaktapur")} media={homepageMedia.bhaktapur} /></li>
+              <li className="min-w-0 snap-start"><TravelCampaign title="Along the Rapti" subtitle="Explore Chitwan’s river country"
+                href={destinationHref("chitwan")} media={wildlifeMedia.rapti} /></li>
+            </ul>
           </Section>
 
           <HorizontalCarousel title="Popular destinations" size="homepage-destinations"
             action={<BrowseLink href={marketplaceDestinationsHref}>All destinations</BrowseLink>}>
-            {featuredDestinations.map(({ id, media }) => <PlaceCard key={id} id={id} media={media} />)}
+            {featuredDestinations.map(({ id, media }) => <PlaceCard key={id} id={id} media={media} homepage />)}
           </HorizontalCarousel>
 
           <HorizontalCarousel title="Recommended experiences" size="homepage-products"
             description="Development preview. Itineraries and prices are illustrative."
             action={<BrowseLink href={getCategory("tours-experiences").route}>All tours</BrowseLink>}>
-            {tourListings.map(({ id, slug, source, destination, kind }) => (
-              <ExperienceCard key={id} title={source.title} href={listingHref({ id, slug })} location={destination.label}
-                duration={source.duration} experienceType={kind} media={source.media} price={{ amountMinor: source.amountMinor }} />
+            {tourListings.map(({ id, slug, source, destination, kind, cardPhoto }) => (
+              <ExperienceCard key={id} title={source.title} href={listingHref({ id, slug })} location={destination.label} homepage
+                duration={source.duration} experienceType={kind}
+                media={cardPhoto ?? source.media}
+                price={{ amountMinor: source.amountMinor }} />
             ))}
           </HorizontalCarousel>
 
           <HorizontalCarousel title="Hotels and stays" size="homepage-products"
             description="Room previews with example nightly rates."
             action={<BrowseLink href={stays.route}>All stays</BrowseLink>}>
-            {stayListings.map(({ id, title, location, destination, roomType, maxGuests, media, amountMinor }) => (
-              <HotelCard key={id} title={title} location={location} roomType={roomType} occupancy={`${maxGuests} guests`}
-                media={media} price={{ amountMinor }} layout="stacked" href={staySearchHref(stays.searchRoute, { destination }, id)} />
+            {stayProperties.map(({ source: { id, title, location, roomType, maxGuests, media, amountMinor }, ...property }) => (
+              <HotelCard key={id} title={title} location={location} roomType={roomType} occupancy={`${maxGuests} guests`} homepage
+                media={media} price={{ amountMinor }} layout="stacked" href={listingHref(property)} />
             ))}
           </HorizontalCarousel>
 
           <HorizontalCarousel title="Adventure activities" size="homepage-products"
             description="Sample routes, activity details and prices."
             action={<BrowseLink href={adventure.route}>All adventures</BrowseLink>}>
-            {adventureContent.listings.map((listing) => (
-              <ExperienceCard key={listing.id} title={listing.title}
-                href={experienceSearchHref(adventure.searchRoute, { destination: listing.destination }, listing.id)}
-                location={adventureContent.destinations.find(({ id }) => id === listing.destination)?.label ?? listing.destination}
-                duration={listing.duration} experienceType={adventureContent.activities.find(({ id }) => id === listing.activity)?.label}
-                media={listing.media} price={{ amountMinor: listing.amountMinor }} />
+            {adventures.map(({ id, slug, source, destination, kind }) => (
+              <ExperienceCard key={id} homepage title={source.title} href={listingHref({ id, slug })}
+                location={destination.label} duration={source.duration} experienceType={kind}
+                media={source.media} price={{ amountMinor: source.amountMinor }} />
             ))}
           </HorizontalCarousel>
 
@@ -224,7 +234,7 @@ export default function Home() {
             <summary className="w-fit cursor-pointer rounded-sm py-3 font-medium text-link">Photo credits</summary>
             <p className="mt-3">Photos resized and converted to WebP. Marketplace images may be cropped.</p>
             <ul className="mt-2 space-y-2">
-              {homepagePhotoCredits.map(({ title, author, url, license, licenseUrl }) => (
+              {photoCredits.map(({ title, author, url, license, licenseUrl }) => (
                 <li key={url}>
                   <a href={url} className="text-link underline">{title}</a> by {author},{" "}
                   <a href={licenseUrl} className="text-link underline">{license}</a>.

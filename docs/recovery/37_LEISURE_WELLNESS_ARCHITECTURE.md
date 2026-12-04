@@ -1,0 +1,29 @@
+# Swimming Pools and Spa & Wellness architecture
+
+The eight original examples supply discovery, pricing and terms. The leisure adapter joins each example to its category, destination, classification, product photo, package and canonical identity. It uses the shared fixture catalogue convention and existing App Router pages. Product IDs use a pool or wellness prefix and the stable source key. Each display slug follows the existing title. The canonical resolver uses the ID, redirects stale slugs with validated preferences, returns 404 for an unknown ID and emits a query-free canonical with fixture noindex. [Fixture catalogue](../../src/data/fixtures/leisure/catalogue.ts) · [Server read model](../../src/server/listings/leisure.ts) · [Product navigation contract](03_PRODUCT_NAVIGATION_CONTRACT.md)
+
+| Boundary | Shared behavior | Swimming Pools | Spa & Wellness |
+| --- | --- | --- | --- |
+| Discovery | Keyword, destination, Nepal date preference, group capacity, classification, URL facets and example party-total sort | Pool type and pass type, with child quantities where fixtures supply a rate | Service type and duration, with participant count |
+| Package | One fixture package per listing, with a listing-scoped identifier | Day pass or timed entry. Adult rate and optional child rate per admission. Entry and facility terms come from the fixture. | One priced session per participant. Duration, inclusions and service terms come from the fixture. |
+| Timing | Review requires a real date from today onward in Asia/Kathmandu. Descriptive windows are optional and supported per package. | Visit windows describe the scope of the admission example. They carry no guaranteed opening hours or inventory. | Individual massage and spa rituals accept an optional exact Nepal-local time instead of a window. Group yoga and meditation use supplied descriptions. Exact times validate against the Nepal clock. |
+| Example quantity | Integer quantities bounded by each listing limit | At least one adult. Children require a fixture child rate. Adult and child amounts are multiplied independently and added. | Participant count multiplied by the service’s own rate. Session length does not change the rate calculation. |
+| Review | Shared date, price and dialog primitives. One state drives the planner, sticky total and review. Incoming and in-page preferences use the same domain rules. | Admission review records guest mix, preferred visit and applicable terms. | Session review records treatment or activity, session length, preference and participants. |
+| Production | Supplier-owned identity, authoritative availability and price, and reservations require separate work. | Admission inventory is capacity for entry, with date and session constraints. | Appointment inventory must account for simultaneous staff, room and resource availability across intervals. |
+
+Public detail links can carry only `package`, `date`, `period`, `time`, `adults` and `children`. Search can pass date, descriptive window and counts. The example review is ephemeral and accepts no personal, clinical or payment information. The canonical page reads and validates the query on the server. The client rechecks the current Nepal clock when opening the review. [Preference contract](../../src/features/catalogue/leisure/selection.ts) · [Booking handoff](17_BOOKING_HANDOFF_CONTRACT.md#pool-admission-inventory-and-fulfilment)
+
+The customer brochure describes recreational pool access and relaxation experiences. The supplier brochure adds day passes, wellness centres and massage. The original prototype lists both as separate categories. None of the three sources supplies venue-specific appointment schedules or authoritative rates. [Customer brochure](../../references/product/customer%20brochure.pdf) · [Supplier brochure](../../references/product/supplier%20brochure.pdf) · [Prototype](../../references/product/recreate_2.html)
+
+## Reference evidence
+
+| Label | Evidence and decision |
+| --- | --- |
+| Measured | The Attractions pilot documents desktop and touch landmarks for cards, the filter rail and compact discovery. Those measurements apply to the sampled Attractions roles. [Measurements](../audit/04_KLOOK_DESIGN_MEASUREMENTS.md) |
+| Observed | The saved desktop Tours opening places search near a wide photo and compact destination cards. The water parks results show a filter rail, sort and three photo-led columns. The desktop Universal booking screenshot shows options next to a secondary price area. Dates, markets and CSS viewports are unknown for these older saved desktop captures. [Tours](../../references/klook/desktop/tour%26experience.png) · [Water parks](../../references/klook/desktop/attractionticketwaterparks.png) · [Booking](../../references/klook/desktop/universalticketbook.png) |
+| Observed | The Theme Parks filter capture shows a touch sheet at 390 × 844, signed-out English/USD Chromium on 3 December 2026 Nepal time. [Touch filters](../../references/audit/klook/theme-parks-390x844-filters.png) |
+| Inferred | The closest comparable roles are admission discovery for pool passes and short-activity discovery for wellness services. The evidence supports the order of search, comparison and package controls. It does not establish exact geometry or appointment behavior. |
+| Deliberate adaptation | Use a legible photo hero, compact search below the image, original service-specific shortcuts and an editable results summary. Reflow at tablet widths and use the shared touch sheets. Keep package dates and timing beside the service rate, with a sticky phone review action. Use the project’s Geist typography, white surfaces and brand accent. |
+| Unavailable | Same-role pool and wellness category, results, product and appointment screenshots were unavailable in the saved audit. No exact fidelity claim was made. |
+
+[Implementation](38_LEISURE_WELLNESS_IMPLEMENTATION.md) · [Browser verification](39_LEISURE_WELLNESS_QA.md)

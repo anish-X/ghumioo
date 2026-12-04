@@ -41,7 +41,7 @@ test("uses the measured desktop roles only on the Attractions landing", async ({
 test.describe("Attractions on touch", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
-  test("keeps search first and preserves canonical destinations and the ticket example", async ({ page }) => {
+  test("keeps search first and opens canonical destinations and tickets", async ({ page }) => {
     await page.goto(landing);
     const searchGroup = page.locator('[data-slot="attractions-search-group"]');
     const searchBox = await searchGroup.boundingBox();
@@ -69,7 +69,7 @@ test.describe("Attractions on touch", () => {
     await expect(page).toHaveURL("/destinations/kathmandu");
     await page.goBack();
     await rail.getByRole("link", { name: "Bhaktapur heritage square pass" }).tap();
-    await expect(page).toHaveURL(/example=bhaktapur-heritage#ticket-example$/);
-    await expect(page.getByRole("region", { name: "Bhaktapur heritage square pass" })).toBeVisible();
+    await expect(page).toHaveURL("/listings/demo-attraction-001/bhaktapur-heritage-square-pass");
+    await expect(page.getByRole("heading", { level: 1, name: "Bhaktapur heritage square pass" })).toBeVisible();
   });
 });

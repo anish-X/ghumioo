@@ -7,12 +7,13 @@ import { useRouter } from "next/navigation";
 import { DateSelector, GuestSelector } from "@/components/search/date-and-guest-selectors";
 import { DestinationSelector, type DestinationOption } from "@/components/search/destination-selector";
 import { SearchInput } from "@/components/search/search-fields";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { normalizeMarketplaceQuery } from "@/config/marketplace-navigation";
 import { cn } from "@/lib/utils";
 import { dayPeriods, defaultLeisureCriteria, leisureHref, leisureToday, maxLeisureGuests, validLeisureDate, type LeisureCriteria } from "./search";
 
-function SelectField({ label, value, onChange, children }: {
+export function LeisureSelectField({ label, value, onChange, children }: {
   label: string; value: string; onChange: (value: string) => void; children: ReactNode;
 }) {
   const id = useId();
@@ -35,10 +36,11 @@ interface LeisureSearchFormProps {
   pool: boolean;
   initial?: LeisureCriteria;
   className?: string;
+  onSubmitted?: () => void;
 }
 
 export function LeisureSearchForm({
-  path, label, keywordLabel, placeholder, destinations, pool, initial = defaultLeisureCriteria, className,
+  path, label, keywordLabel, placeholder, destinations, pool, initial = defaultLeisureCriteria, className, onSubmitted,
 }: LeisureSearchFormProps) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -66,6 +68,7 @@ export function LeisureSearchForm({
         startTransition(() => router.push(leisureHref(path, {
           ...initial, q: normalizeMarketplaceQuery(query), destination, date: preferredDate, period, ...guests,
         })));
+        onSubmitted?.();
       }}>
       <SearchInput label={keywordLabel} value={query} onChange={setQuery} placeholder={placeholder} />
       <Button size="lg" type="submit" className="px-4 sm:min-w-35" disabled={pending}>{pending ? "Searching…" : "Search"}</Button>
@@ -81,28 +84,54 @@ export function LeisureSearchForm({
 
       <div id={preferencesId} hidden={!open} className="col-span-full border-t pt-3">
         <div className="grid gap-3 sm:grid-cols-3">
-          <DateSelector label={pool ? "Visit date" : "Preferred date"} value={date} earliest={parseISO(leisureToday())}
+          <DateSelector compact label={pool ? "Visit date" : "Preferred date"} value={date} earliest={parseISO(leisureToday())}
             onChange={(next) => { setDate(next); setInvalidDate(false); }} />
-          <SelectField label="Preferred time (Nepal time)" value={period}
+          <LeisureSelectField label="Preferred time (Nepal time)" value={period}
             onChange={(value) => setPeriod(dayPeriods.find(({ id }) => id === value)?.id ?? "")}>
             <option value="">Any time</option>
             {dayPeriods.map(({ id, label }) => <option value={id} key={id}>{label}</option>)}
-          </SelectField>
+          </LeisureSelectField>
           {pool ? (
             <GuestSelector value={guests} maxGuests={maxLeisureGuests}
               onChange={({ adults, children }) => setGuests({ adults, children })} />
           ) : (
-            <SelectField label="Guests" value={String(guests.adults)}
+            <LeisureSelectField label="Guests" value={String(guests.adults)}
               onChange={(value) => setGuests({ adults: Number(value), children: 0 })}>
               {Array.from({ length: maxLeisureGuests }, (_, i) => (
                 <option key={i + 1} value={i + 1}>{i + 1} {i === 0 ? "guest" : "guests"}</option>
               ))}
-            </SelectField>
+            </LeisureSelectField>
           )}
         </div>
         <p className="mt-2 text-meta text-muted-foreground">Dates are planning preferences. Times filter the example windows.</p>
         {invalidDate && <p role="alert" className="mt-2 field-error">Choose today or a future date.</p>}
       </div>
     </form>
+  );
+}
+
+export function LeisureSearchEditor({ summary, ...props }: LeisureSearchFormProps & { summary: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Sheet open={open} onOpenChange={setOpen}>
+      <div className="flex items-center justify-between gap-3 rounded-xl border bg-card p-3 sm:px-4">
+        <div className="min-w-0">
+          <p className="break-words text-label font-semibold">{props.initial?.q || "All " + (props.pool ? "pool experiences" : "wellness experiences")}</p>
+          <p className="text-meta text-muted-foreground">{summary}</p>
+        </div>
+        <SheetTrigger asChild>
+          <Button type="button" variant="outline" className="min-h-touch shrink-0">Edit search</Button>
+        </SheetTrigger>
+      </div>
+      <SheetContent side="bottom" className="max-h-[90dvh] overflow-y-auto overscroll-contain">
+        <SheetHeader className="mx-auto w-full max-w-4xl">
+          <SheetTitle>{props.label}</SheetTitle>
+          <SheetDescription>Choose a destination and update your search preferences.</SheetDescription>
+        </SheetHeader>
+        <div className="mx-auto w-full max-w-4xl px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+          <LeisureSearchForm key={JSON.stringify(props.initial)} {...props} className="max-w-none" onSubmitted={() => setOpen(false)} />
+        </div>
+      </SheetContent>
+    </Sheet>
   );
 }

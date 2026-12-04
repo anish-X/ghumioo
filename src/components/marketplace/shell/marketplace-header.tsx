@@ -13,7 +13,7 @@ export function MarketplaceHeader() {
   return (
     <header className="relative border-b bg-background" data-slot="marketplace-header">
       <Container data-slot="marketplace-utility" className="flex min-h-14 items-center gap-2 sm:min-h-16 lg:gap-6">
-        <MarketplaceLogo compact />
+        <MarketplaceLogo />
         <GlobalSearch listings={marketplaceSearchListings} />
         <div className="ml-auto flex shrink-0 items-center gap-1 lg:gap-2">
           <div className="hidden items-center gap-1 lg:flex">

@@ -5,6 +5,7 @@ import { EmptyState } from "@/components/states/states";
 import { Button } from "@/components/ui/button";
 import { ExperienceListingPreview, ExperienceListingCard } from "./listing-preview";
 import { ExperienceResultsControls } from "./results-controls";
+import { experiencePreferenceHref } from "./packages";
 import { ExperienceSearchForm } from "./search-form";
 import {
   experienceFilterGroups, experienceSearchHref, findExperienceListings, parseExperienceSearch, type ExperienceSearchParams,
@@ -27,14 +28,15 @@ export function ExperienceResults({ category, content, searchParams }: Experienc
   const { q, destination, date, adults, children } = criteria;
   const destinationLabel = content.destinations.find(({ id }) => id === destination)?.label;
   const guestCount = adults + children;
+  const preference = { date, guests: guestCount };
 
   return (
-    <Container className="space-y-6 py-4 sm:space-y-8 sm:py-6">
-      <Breadcrumb items={[{ label: "Home", href: "/" }, { label: category.name, href: category.route }]} current="Search" />
-      <section aria-labelledby="category-search-title" className="space-y-4">
-        <div className="space-y-2">
-          <h1 id="category-search-title" className="text-title font-bold tracking-tight">{category.name} search</h1>
-          <p className="text-body text-muted-foreground">Catalogue preview. Example itineraries and prices in NPR per guest.</p>
+    <Container data-page="experience-results" className="space-y-4 pt-2 pb-8 sm:space-y-5 sm:pt-3">
+      <Breadcrumb items={[{ label: "Home", href: "/" }, { label: category.name, href: category.route }]} current="Search" compact />
+      <section aria-labelledby="category-search-title" className="space-y-2.5">
+        <div className="space-y-1">
+          <h1 id="category-search-title" className="text-2xl font-bold tracking-tight sm:text-3xl">{category.name} search</h1>
+          <p className="text-label text-muted-foreground">Example itineraries and NPR prices per guest.</p>
         </div>
         <ExperienceSearchForm
           key={JSON.stringify([q, destination, date, adults, children])}
@@ -44,6 +46,7 @@ export function ExperienceResults({ category, content, searchParams }: Experienc
           destinations={content.destinations}
           parkSearch={category.id === "wildlife"}
           initial={criteria}
+          className="max-w-none bg-muted/50"
         />
         <p className="text-label text-muted-foreground">
           {destinationLabel && `${destinationLabel} · `}
@@ -65,23 +68,24 @@ export function ExperienceResults({ category, content, searchParams }: Experienc
             }
           />
           <ExperienceListingPreview listing={preview} content={content} />
-          {detail && <Button asChild size="sm"><Link href={listingHref(detail)}>View full details</Link></Button>}
+          {detail && <Button asChild size="sm"><Link href={experiencePreferenceHref(listingHref(detail), preference)}>View full details</Link></Button>}
         </Section>
       )}
 
       <Section id="results" aria-labelledby="results-title" className="scroll-mt-4">
-        <SectionHeading id="results-title" title="Search results" />
+        <h2 id="results-title" className="sr-only">Search results</h2>
         <ExperienceResultsControls
           groups={experienceFilterGroups(content)} criteria={criteria} searchRoute={category.searchRoute} count={listings.length}
         >
           {listings.length > 0 ? (
-            <ResponsiveGrid className="lg:grid-cols-3">
+            <ResponsiveGrid variant="results" className="sm:grid-cols-2 xl:grid-cols-3">
               {listings.map((listing) => (
                 <div key={listing.id} className="min-w-0 [&>article]:h-full">
                   <ExperienceListingCard
                     listing={listing}
                     content={content}
                     categoryId={category.id}
+                    preference={preference}
                     previewHref={experienceSearchHref(category.searchRoute, criteria, listing.id)}
                   />
                 </div>

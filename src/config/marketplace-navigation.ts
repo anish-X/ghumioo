@@ -27,6 +27,7 @@ const suggestionTerms: Partial<Record<(typeof categories)[number]["id"], string>
   "hotels-stays": "hotel room accommodation lodging",
   "tours-experiences": "sightseeing guided tour experiences",
   "transport": "airport transfer taxi driver",
+  "bus-rentals": "bus rental charter group transportation coach minibus",
   "self-drive-cars": "car hire rental",
   "bike-scooter-rentals": "motorbike hire rental bike scooter",
   "spa-wellness": "massage wellbeing spa wellness",
@@ -52,9 +53,9 @@ export function findMarketplaceCategories(query: string) {
 export type MarketplaceSearchResult =
   | { kind: "category"; id: Category["id"]; name: string; route: Category["route"] }
   | { kind: "destination"; id: DestinationId; name: string; route: ReturnType<typeof destinationHref> }
-  | { kind: "experience" | "experience-preview" | "stay-preview"; id: string; name: string; route: string };
+  | { kind: "experience" | "stay" | "attraction" | "club-ticket" | "mela-ticket" | "event-ticket" | "transport" | "rental" | "charter" | "pool" | "wellness"; id: string; name: string; route: string };
 
-export type MarketplaceSearchListing = Extract<MarketplaceSearchResult, { kind: "experience" | "experience-preview" | "stay-preview" }> & {
+export type MarketplaceSearchListing = Exclude<MarketplaceSearchResult, { kind: "category" | "destination" }> & {
   keywords: string;
 };
 
@@ -62,8 +63,16 @@ export const marketplaceSearchLabels = {
   destination: "Destination",
   category: "Category",
   experience: "Experience",
-  "experience-preview": "Experience preview",
-  "stay-preview": "Stay preview",
+  attraction: "Attraction ticket",
+  "club-ticket": "Club ticket",
+  "mela-ticket": "Mela ticket",
+  "event-ticket": "Event ticket",
+  stay: "Stay",
+  transport: "Transport service",
+  rental: "Vehicle rental",
+  charter: "Bus charter",
+  pool: "Pool admission",
+  wellness: "Spa & wellness",
 } satisfies Record<MarketplaceSearchResult["kind"], string>;
 
 export const marketplaceDestinationResults = destinations.map(({ id, label }) => ({
@@ -74,10 +83,12 @@ export function findMarketplaceResults(query: string, listings: readonly Marketp
   const normalized = normalizeMarketplaceQuery(query);
   const terms = normalized.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   const matches = (text: string) => terms.length > 0 && terms.every((term) => text.toLowerCase().includes(term));
+  const matchingListings = listings.filter(({ name, keywords }) => matches(`${name} ${keywords}`));
 
   return [
     ...marketplaceDestinationResults.filter(({ name }) => matches(name)),
-    ...listings.filter(({ name, keywords }) => matches(`${name} ${keywords}`)),
+    ...matchingListings.filter(({ kind }) => kind !== "transport" && kind !== "rental" && kind !== "charter"),
     ...findMarketplaceCategories(normalized).map(({ id, name, route }) => ({ kind: "category" as const, id, name, route })),
+    ...matchingListings.filter(({ kind }) => kind === "transport" || kind === "rental" || kind === "charter"),
   ];
 }

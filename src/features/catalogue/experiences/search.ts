@@ -1,5 +1,6 @@
 import type { FilterGroup } from "@/components/search/filters";
 import { normalizeMarketplaceQuery } from "@/config/marketplace-navigation";
+import { isExperienceTravelDate } from "./packages";
 import type { ExperienceCategoryContent, ExperienceListing } from "./types";
 
 export const maxExperienceGuests = 16;
@@ -27,22 +28,21 @@ export const defaultExperienceCriteria: ExperienceCriteria = {
   q: "", destination: "", date: "", adults: 1, children: 0, filters: [], sort: "recommended",
 };
 
-const nepalDate = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "Asia/Kathmandu", year: "numeric", month: "2-digit", day: "2-digit",
-});
-
-export function experienceTravelDay() {
-  return nepalDate.format(new Date());
-}
-
-export function isExperienceTravelDate(date: string, today = experienceTravelDay()) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < today) return false;
-  const parsed = new Date(`${date}T00:00:00Z`);
-  return Number.isFinite(parsed.getTime()) && parsed.toISOString().startsWith(date);
-}
+const durationOptions = [
+  { id: "under-four-hours", label: "Under 4 hours", matches: (minutes: number) => minutes < 240 },
+  { id: "half-to-full-day", label: "4 hours to 1 day", matches: (minutes: number) => minutes >= 240 && minutes <= 1440 },
+  { id: "multi-day", label: "Multi-day", matches: (minutes: number) => minutes > 1440 },
+];
 
 export function experienceFilterGroups(content: ExperienceCategoryContent): readonly FilterGroup[] {
-  return [{ id: "activity", label: "Activity", options: content.activities }, ...content.filters];
+  const groups = [
+    { id: "activity", label: "Activity", options: content.activities.filter(({ id }) => content.listings.some((listing) => listing.activity === id)) },
+    ...content.filters,
+  ];
+  if (content.filters.some(({ id }) => id === "duration")) return groups;
+  const options = durationOptions.filter(({ matches }) => content.listings.some(({ durationMinutes }) => matches(durationMinutes)))
+    .map(({ id, label }) => ({ id, label }));
+  return [...groups, { id: "duration", label: "Duration", options }];
 }
 
 function guestCount(value: string | undefined, min: number, max: number) {
@@ -102,7 +102,8 @@ export function findExperienceListings(content: ExperienceCategoryContent, crite
     if (criteria.destination && criteria.destination !== listing.destination) return false;
     if (groupSize > listing.maxGuests) return false;
 
-    const options = [listing.activity, ...listing.filters];
+    const duration = durationOptions.find(({ matches }) => matches(listing.durationMinutes));
+    const options = [listing.activity, ...listing.filters, duration?.id];
     if (!selectedGroups.every((group) => group.some(({ id }) => options.includes(id)))) return false;
 
     const destination = content.destinations.find(({ id }) => id === listing.destination);

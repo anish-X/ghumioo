@@ -4,23 +4,27 @@ import { Building2, Clock3, Flower2, Hand, Leaf, Sparkles, Sun, Waves, type Luci
 import { HorizontalCarousel } from "@/components/layout/horizontal-carousel";
 import { Breadcrumb, Container, ResponsiveGrid, Section, SectionHeading } from "@/components/layout/layout";
 import { CategoryCard, PlaceCard } from "@/components/marketplace/discovery-cards";
-import { ExperienceCard, PriceDisplay, TicketCard } from "@/components/marketplace/listing-cards";
+import { PriceDisplay } from "@/components/marketplace/listing-cards";
 import { EmptyState } from "@/components/states/states";
 import { Button } from "@/components/ui/button";
 import type { LeisureCategory } from "@/config/categories";
 import { leisurePhotoCredits } from "@/data/fixtures/leisure/catalogue";
 import { LeisureResultsControls } from "./results-controls";
-import { LeisureSearchForm } from "./search-form";
+import { LeisureSearchEditor, LeisureSearchForm } from "./search-form";
 import {
   dayPeriods, exampleTotal, findLeisureExamples, leisureFilterGroups, leisureHref, parseLeisureSearch,
   type LeisureSearchParams,
 } from "./search";
+import { listingHref } from "@/server/listings/catalogue";
+import { findLeisureListing } from "@/server/listings/leisure";
+import { formatNpr } from "@/lib/money";
+import { LeisureCard } from "./cards";
+import { leisurePreferenceHref, leisureSearchPreference } from "./selection";
 import type { LeisureContent, LeisureExample, LeisureIcon } from "./types";
 
 const icons: Record<LeisureIcon, LucideIcon> = {
   waves: Waves, sun: Sun, building: Building2, clock: Clock3, hand: Hand, leaf: Leaf, flower: Flower2, sparkles: Sparkles,
 };
-const money = new Intl.NumberFormat("en-IN", { style: "currency", currency: "NPR", currencyDisplay: "code", minimumFractionDigits: 0, maximumFractionDigits: 2 });
 const dateLabel = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "Asia/Kathmandu" });
 
 interface LeisurePageProps {
@@ -36,7 +40,7 @@ function exampleAccess(example: LeisureExample) {
   return example.kind === "wellness" ? `${example.duration} minutes` : example.access === "day-pass" ? "Day pass" : "Timed entry";
 }
 
-function PhotoCredits({ content }: { content: LeisureContent }) {
+export function LeisurePhotoCredits({ content }: { content: LeisureContent }) {
   return (
     <details className="border-t pt-2 text-label text-muted-foreground">
       <summary className="w-fit cursor-pointer rounded-sm py-3 font-medium text-link">Photo credits</summary>
@@ -51,23 +55,9 @@ function PhotoCredits({ content }: { content: LeisureContent }) {
   );
 }
 
-function SampleService({ example, content, href }: { example: LeisureExample; content: LeisureContent; href: string }) {
-  const service = content.formats.find(({ id }) => id === example.format)?.label;
-  const props = {
-    title: example.title, href, location: `${example.area} · ${locationName(content, example.destination) ?? example.destination}`,
-    media: example.media, price: { amountMinor: example.amountMinor },
-  };
-
-  return example.kind === "pool" ? (
-    <TicketCard {...props} ticketType={service} admission={`${exampleAccess(example)} · Adult rate`} />
-  ) : (
-    <ExperienceCard {...props} experienceType={service} duration={exampleAccess(example)} />
-  );
-}
-
 const previewCopy = {
-  pool: "Catalogue preview. Example adult prices in NPR per ticket.",
-  wellness: "Catalogue preview. Example prices in NPR per guest for one session.",
+  pool: "Example adult admission prices. Pool photos are illustrative.",
+  wellness: "Example prices per participant for one session. Photos are illustrative.",
 };
 
 export function LeisureLanding({ category, content }: LeisurePageProps) {
@@ -77,20 +67,19 @@ export function LeisureLanding({ category, content }: LeisurePageProps) {
   return (
     <>
       <section aria-labelledby="service-title" className="relative isolate bg-foreground text-white">
-        <Image src={content.hero.src} alt="" fill sizes="100vw" preload className="object-cover" />
-        <div aria-hidden className="absolute inset-0 bg-linear-to-t from-black/90 via-black/70 to-black/20 sm:bg-linear-to-r sm:from-black/85 sm:via-black/75 sm:to-black/20" />
-        <Container className="relative flex flex-col justify-center gap-4 py-4 sm:min-h-85 sm:py-5">
+        <Image src={content.hero.src} alt="" fill sizes="100vw" preload className="object-cover object-center" />
+        <div aria-hidden className="absolute inset-0 bg-black/55" />
+        <Container className="relative flex min-h-46 items-center py-6 sm:min-h-64 sm:py-8">
           <div className="max-w-xl space-y-2">
             <h1 id="service-title" className="text-title font-bold tracking-tight">{category.name}</h1>
             <p className="text-body">{content.description}</p>
           </div>
-          <LeisureSearchForm path={path} label={`Search ${category.name}`} keywordLabel={content.keywordLabel}
-            placeholder={content.placeholder} destinations={content.destinations} pool={pool}
-            className="order-first sm:order-none" />
         </Container>
       </section>
 
-      <Container className="space-y-section py-6 sm:py-8">
+      <Container className="space-y-7 pt-4 pb-section sm:space-y-10 sm:pt-5">
+        <LeisureSearchForm path={path} label={`Search ${category.name}`} keywordLabel={content.keywordLabel}
+          placeholder={content.placeholder} destinations={content.destinations} pool={pool} />
         <div className="space-y-6">
           <section aria-labelledby="service-formats" className="space-y-3">
             <SectionHeading id="service-formats" title={content.browseHeading} />
@@ -105,6 +94,13 @@ export function LeisureLanding({ category, content }: LeisurePageProps) {
                 );
               })}
             </ul>
+            {!pool && (
+              <ul aria-label="Browse by duration" className="flex flex-wrap gap-2">
+                {content.facet.options.map(({ id, label }) => (
+                  <li key={id}><Button asChild variant="outline" className="min-h-touch"><Link href={leisureHref(path, { filters: [id] })}>{label}</Link></Button></li>
+                ))}
+              </ul>
+            )}
           </section>
 
           <Section aria-labelledby="service-ideas" className="space-y-3 sm:space-y-4">
@@ -114,11 +110,10 @@ export function LeisureLanding({ category, content }: LeisurePageProps) {
               <p className="text-label text-muted-foreground">{pool ? previewCopy.pool : previewCopy.wellness}</p>
             </div>
             <ResponsiveGrid>
-              {content.examples.map((example) => (
-                <div key={example.id} className="min-w-0 [&>article]:h-full">
-                  <SampleService example={example} content={content} href={leisureHref(path, {}, example.id)} />
-                </div>
-              ))}
+              {content.examples.map((example) => {
+                const listing = findLeisureListing(category.id, example.id);
+                return <LeisureCard key={listing.id} listing={listing} href={listingHref(listing)} />;
+              })}
             </ResponsiveGrid>
           </Section>
         </div>
@@ -134,7 +129,7 @@ export function LeisureLanding({ category, content }: LeisurePageProps) {
           <p className="rounded-xl border bg-muted p-4 text-label text-muted-foreground sm:p-6">{content.planning}</p>
         </Section>
 
-        <PhotoCredits content={content} />
+        <LeisurePhotoCredits content={content} />
       </Container>
     </>
   );
@@ -146,10 +141,9 @@ export function LeisureResults({ category, content, searchParams }: LeisurePageP
   const matches = error ? [] : findLeisureExamples(content, criteria);
   const preview = matches.find(({ id }) => id === exampleId);
   const path = category.searchRoute;
-  const { filters, sort, ...formCriteria } = criteria;
   const totalGuests = criteria.adults + criteria.children;
   const summary = [
-    locationName(content, criteria.destination),
+    locationName(content, criteria.destination) ?? "Any destination",
     criteria.date ? dateLabel.format(new Date(`${criteria.date}T00:00:00Z`)) : undefined,
     dayPeriods.find(({ id }) => id === criteria.period)?.label,
     pool ? `${criteria.adults} ${criteria.adults === 1 ? "adult" : "adults"}` : `${criteria.adults} ${criteria.adults === 1 ? "guest" : "guests"}`,
@@ -157,19 +151,36 @@ export function LeisureResults({ category, content, searchParams }: LeisurePageP
   ].filter(Boolean).join(" · ");
 
   return (
-    <Container className="space-y-6 py-4 sm:space-y-8 sm:py-6">
+    <Container className="space-y-4 py-4 sm:space-y-5 sm:py-5">
       <Breadcrumb items={[{ label: "Home", href: "/" }, { label: category.name, href: category.route }]} current="Search" />
       <section aria-labelledby="service-search-title" className="space-y-4">
         <div className="space-y-2">
           <h1 id="service-search-title" className="text-title font-bold tracking-tight">{category.name} search</h1>
           <p className="text-label text-muted-foreground">{pool ? previewCopy.pool : previewCopy.wellness} Dates are planning preferences.</p>
         </div>
-        <LeisureSearchForm key={JSON.stringify(formCriteria)} path={path} label={`Search ${category.name}`}
+        <LeisureSearchEditor path={path} label={`Search ${category.name}`}
           keywordLabel={content.keywordLabel} placeholder={content.placeholder} destinations={content.destinations}
-          pool={pool} initial={{ ...formCriteria, filters, sort }} />
-        <p className="text-label text-muted-foreground">{summary}</p>
+          pool={pool} initial={criteria} summary={summary} />
       </section>
 
+      <Section id="results" aria-labelledby="service-matches" className="scroll-mt-4">
+        <h2 id="service-matches" className="sr-only">Search results</h2>
+        <LeisureResultsControls path={path} criteria={criteria} groups={leisureFilterGroups(content)} count={matches.length}>
+          {matches.length ? (
+            <ResponsiveGrid variant="results" className="sm:grid-cols-2 lg:grid-cols-3">
+              {matches.map((example) => {
+                const listing = findLeisureListing(category.id, example.id);
+                return <LeisureCard key={listing.id} listing={listing}
+                  href={leisurePreferenceHref(listingHref(listing), leisureSearchPreference(criteria))} />;
+              })}
+            </ResponsiveGrid>
+          ) : (
+            <EmptyState title={pool ? "No matching pool examples" : "No matching wellness examples"}
+              description={error || "Try changing the time, guest count, destination or filters."}
+              action={<Button asChild variant="outline"><Link href={path}>Clear search</Link></Button>} />
+          )}
+        </LeisureResultsControls>
+      </Section>
       {preview && (
         <Section id="service-example" aria-labelledby="service-example-title" className="scroll-mt-4 rounded-xl border bg-muted p-4 sm:p-6">
           <SectionHeading id="service-example-title" title={preview.title}
@@ -187,33 +198,16 @@ export function LeisureResults({ category, content, searchParams }: LeisurePageP
                 )}
               </dl>
             ) : <PriceDisplay amountMinor={preview.amountMinor} unit="guest" />}
+            <Button asChild size="sm"><Link href={leisurePreferenceHref(listingHref(findLeisureListing(category.id, preview.id)), leisureSearchPreference(criteria))}>View full details</Link></Button>
             {totalGuests > 1 && <p className="text-label">
-              <strong className="tabular-nums">{money.format(exampleTotal(preview, criteria) / 100)}</strong>
-              {` estimated for ${totalGuests} guests, before fees.`}
+              <strong className="tabular-nums">{formatNpr(exampleTotal(preview, criteria))}</strong>
+              {` example total for ${totalGuests} guests.`}
             </p>}
           </div>
         </Section>
       )}
 
-      <Section id="results" aria-labelledby="service-matches" className="scroll-mt-4">
-        <SectionHeading id="service-matches" title="Search results" />
-        <LeisureResultsControls path={path} criteria={criteria} groups={leisureFilterGroups(content)} count={matches.length}>
-          {matches.length ? (
-            <ResponsiveGrid className="lg:grid-cols-3">
-              {matches.map((example) => (
-                <div key={example.id} className="min-w-0 [&>article]:h-full">
-                  <SampleService example={example} content={content} href={leisureHref(path, criteria, example.id)} />
-                </div>
-              ))}
-            </ResponsiveGrid>
-          ) : (
-            <EmptyState title={pool ? "No matching pool examples" : "No matching wellness examples"}
-              description={error || "Try changing the time, guest count, destination or filters."}
-              action={<Button asChild variant="outline"><Link href={path}>Clear search</Link></Button>} />
-          )}
-        </LeisureResultsControls>
-      </Section>
-      <PhotoCredits content={content} />
+      <LeisurePhotoCredits content={content} />
     </Container>
   );
 }

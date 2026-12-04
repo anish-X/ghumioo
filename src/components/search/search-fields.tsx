@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, type ComponentProps, type FormEventHandler, type ReactNode } from "react";
+import { Popover as PopoverPrimitive } from "radix-ui";
 import { ChevronDown, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -88,22 +89,43 @@ interface SearchPickerProps {
   className?: string;
   compact?: boolean;
   icon?: ReactNode;
+  hideChevron?: boolean;
+  wrapValue?: boolean;
+  accommodation?: boolean;
+  transport?: boolean;
 }
 
-export function SearchPicker({ label, value, children, className, compact, icon }: SearchPickerProps) {
+export function SearchPicker({ label, value, children, className, compact, icon, accommodation, transport, hideChevron, wrapValue }: SearchPickerProps) {
   const id = useId();
+  const embeddedLabel = accommodation || transport;
 
   return (
     <div className="grid min-w-0 content-start gap-2">
-      <label id={`${id}-label`} className={compact ? "sr-only" : "field-label"} htmlFor={id}>{label}</label>
+      {!embeddedLabel && <label id={`${id}-label`} className={compact ? "sr-only" : "field-label"} htmlFor={id}>{label}</label>}
       <Popover>
         <PopoverTrigger asChild>
-          <PickerButton id={id} labelId={`${id}-label`} value={value} icon={icon}
-            className={compact ? "h-touch rounded-pill px-3 text-(length:--text-label)" : undefined} />
+          {embeddedLabel ? (
+            <Button id={id} type="button" variant="outline"
+              className={cn("h-14 w-full min-w-0 justify-start gap-2 border-transparent bg-muted px-3 text-left hover:border-input",
+                transport && "border-border bg-background px-2.5 sm:px-3", wrapValue && "min-h-14")}>
+              {icon}
+              <span className="grid min-w-0 flex-1 gap-0.5">
+                <span className="text-meta leading-tight text-muted-foreground">{label}</span>
+                <span className={cn("font-semibold text-foreground", wrapValue ? "text-(length:--text-label) leading-4 whitespace-normal" : "truncate text-label leading-tight")}>{value}</span>
+              </span>
+              {!hideChevron && <ChevronDown className={cn("size-4 text-muted-foreground", transport && "max-sm:hidden")} aria-hidden />}
+            </Button>
+          ) : <PickerButton id={id} labelId={`${id}-label`} value={value} icon={icon}
+            className={compact ? "h-touch rounded-pill px-3 text-(length:--text-label)" : undefined} />}
         </PopoverTrigger>
         <PopoverContent aria-label={label} align="start" collisionPadding={12}
           className={cn("w-84 max-h-(--radix-popover-content-available-height) overflow-auto", className)}>
           {children}
+          {accommodation && (
+            <PopoverPrimitive.Close asChild>
+              <Button type="button" size="sm" className="min-h-touch self-end">Done</Button>
+            </PopoverPrimitive.Close>
+          )}
         </PopoverContent>
       </Popover>
     </div>

@@ -13,6 +13,7 @@ import { Container } from "@/components/layout/layout";
 import { cn } from "@/lib/utils";
 import { PreferenceMenu } from "./header-menus";
 import { useResponsiveMenu } from "./use-responsive-menu";
+import { CategoryIllustration } from "./category-illustration";
 
 interface CategoryGroupsProps {
   groups?: readonly CategoryGroup[];
@@ -113,13 +114,51 @@ export function CategoryMenu({ group, trigger }: { group?: CategoryGroup; trigge
   );
 }
 
+export function CategoryDirectory({ trigger }: { trigger?: ReactElement }) {
+  const [open, setOpen] = useResponsiveMenu();
+
+  return (
+    <Sheet open={open} onOpenChange={setOpen}>
+      <SheetTrigger asChild>
+        {trigger ?? <Button type="button" variant="secondary" size="sm" className="gap-2 whitespace-nowrap">
+          <LayoutGrid aria-hidden />All categories
+        </Button>}
+      </SheetTrigger>
+      <SheetContent data-slot="homepage-category-directory" className="gap-0 overflow-hidden bg-muted data-[side=right]:w-[min(100%,39rem)]">
+        <SheetHeader className="shrink-0 border-b bg-background px-4 py-4 sm:px-5">
+          <SheetTitle>All categories</SheetTitle>
+          <SheetDescription className="sr-only">Browse Ghumioo’s travel categories.</SheetDescription>
+        </SheetHeader>
+        <nav aria-label="All travel categories" className="min-h-0 space-y-2 overflow-y-auto overscroll-contain p-3 sm:p-4">
+          {categoryGroups.map(({ id, label, categories }) => (
+            <section key={id} aria-labelledby={`directory-${id}`} className="rounded-lg bg-background p-3">
+              <h3 id={`directory-${id}`} className="mb-2 text-label font-semibold">{label}</h3>
+              <ul className="grid grid-cols-3 gap-1 sm:grid-cols-5">
+                {categories.map((category) => (
+                  <li key={category.id}>
+                    <Link href={category.route} onNavigate={() => setOpen(false)}
+                      className="focus-ring flex h-full min-h-16 flex-col items-center justify-start gap-1 rounded-md px-1 py-2 text-center text-meta leading-4 font-medium hover:bg-accent">
+                      <CategoryIllustration id={category.id} />
+                      {category.name}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </nav>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
 export function CategoryNavigation() {
   const pathname = usePathname();
 
   return (
     <nav aria-label="Marketplace categories" className="hidden border-t lg:block">
       <Container data-slot="marketplace-category-row" className="flex min-h-14 flex-wrap items-center gap-x-1 gap-y-2 py-2 max-xl:[&>*]:px-3 xl:gap-x-2">
-        <CategoryMenu />
+        {pathname === "/" ? <CategoryDirectory /> : <CategoryMenu />}
         <Button asChild size="sm" variant="ghost" data-slot="home-destinations-link" className="hidden">
           <Link href={marketplaceDestinationsHref}>Destinations</Link>
         </Button>

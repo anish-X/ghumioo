@@ -27,7 +27,7 @@ export default async function MarketplaceSearchPage({ searchParams }: SearchPage
         <h1 className="text-title font-bold tracking-tight">{placesOnly ? "Destinations in Nepal" : "Search Ghumioo"}</h1>
         <div className="space-y-1 text-muted-foreground wrap-anywhere">
           {query && <p>Showing matches for <strong className="text-foreground">“{query}”</strong></p>}
-          <p>{placesOnly ? "Discover places to go across Nepal." : "Find destinations, experiences, stays and marketplace categories."}</p>
+          <p>{placesOnly ? "Discover places to go across Nepal." : "Find destinations, attractions, experiences, stays, transport services and marketplace categories."}</p>
         </div>
         {results.length > 0 ? (
           <ul aria-label="Search matches" className="divide-y rounded-xl border">

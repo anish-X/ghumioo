@@ -1,88 +1,85 @@
 import Image from "next/image";
 import Link from "next/link";
+import { BedDouble, Building2, House, Mountain, MapPin } from "lucide-react";
 import { Breadcrumb, Container, ResponsiveGrid, Section, SectionHeading } from "@/components/layout/layout";
-import { HorizontalCarousel } from "@/components/layout/horizontal-carousel";
 import { PlaceCard } from "@/components/marketplace/discovery-cards";
-import { HotelCard, PriceDisplay } from "@/components/marketplace/listing-cards";
+import { PriceDisplay } from "@/components/marketplace/listing-cards";
 import { EmptyState } from "@/components/states/states";
 import { Button } from "@/components/ui/button";
 import type { Category } from "@/config/categories";
-import { stayDestinations, stayHero, stayListings, stayPhotoCredits } from "@/data/fixtures/stays/catalogue";
-import { findStayListings } from "./listings";
+import { stayDestinations, stayHero } from "@/data/fixtures/stays/catalogue";
+import { formatNpr } from "@/lib/money";
+import { listingHref } from "@/server/listings/catalogue";
+import { stayProperties } from "@/server/listings/stays";
+import { findStayProperties, stayDestinationIds, staySearchDestinations } from "./listings";
+import { StayCard } from "./cards";
+import type { StaySuggestion } from "./destination-input";
+import { StayPhotoCredits } from "./photo-credits";
 import { StayResultsControls } from "./results-controls";
-import { StaySearchForm } from "./search-form";
-import { parseStaySearch, stayFilterGroups, stayNights, staySearchHref, type StaySearchParams } from "./search";
+import { StayResultsSearch, StaySearchForm } from "./search-form";
+import { parseStaySearch, stayFilterGroups, staySearchHref, type StaySearchParams } from "./search";
+import { calculateStaySelection, stayExampleNotice, stayPartyError } from "./selection";
 
 export const stayDescription = "Explore hotels, heritage stays and guesthouses in Nepal. Compare example room layouts and nightly prices for Pokhara, Bandipur, Ghandruk and Bhaktapur.";
 
 type StayCategory = Extract<Category, { template: "stay" }>;
-type StayListing = (typeof stayListings)[number];
 const propertyTypes = stayFilterGroups[0].options;
-const formatMoney = new Intl.NumberFormat("en-IN", { style: "currency", currency: "NPR", currencyDisplay: "code", maximumFractionDigits: 0 });
-
-function StayCard({ stay, href, stacked }: { stay: StayListing; href: string; stacked?: boolean }) {
-  return (
-    <HotelCard title={stay.title} href={href} location={`${stay.area}, ${stay.location}`}
-      roomType={stay.roomType} occupancy={`Up to ${stay.maxGuests} guests per room`} media={stay.media}
-      price={{ amountMinor: stay.amountMinor }} layout={stacked ? "stacked" : "row"} />
-  );
-}
-
-function StayPhotoCredits() {
-  return (
-    <details className="border-t pt-2 text-label text-muted-foreground">
-      <summary className="w-fit cursor-pointer rounded-sm py-3 font-medium text-link">Photo credits</summary>
-      <p className="mt-2">Destination photos are resized, converted to WebP and cropped in the layout.</p>
-      <ul className="mt-2 space-y-2">
-        {stayPhotoCredits.map(({ title, author, url, license, licenseUrl }) => (
-          <li key={url}><a href={url} className="text-link underline">{title}</a> by {author},{" "}
-            <a href={licenseUrl} className="text-link underline">{license}</a>.</li>
-        ))}
-      </ul>
-    </details>
-  );
-}
+const propertyIcons = { hotel: Building2, heritage: House, guesthouse: Mountain };
+const suggestions: StaySuggestion[] = [
+  ...staySearchDestinations.map(({ id, name, region }) => ({ id, name, keywords: region, kind: "Destination" as const })),
+  ...stayProperties.map((stay) => ({ id: stay.id, name: stay.name, keywords: stay.area, kind: "Property" as const })),
+];
 
 export function StayLanding({ category }: { category: StayCategory }) {
   return (
     <>
-      <section aria-labelledby="stays-title" className="relative isolate bg-foreground text-white">
-        <Image src={stayHero.src} alt="" fill sizes="100vw" preload className="object-cover object-[center_45%]" />
-        <div aria-hidden className="absolute inset-0 bg-linear-to-r from-black/85 via-black/65 to-black/25" />
-        <Container className="relative flex min-h-46 flex-col justify-center gap-2 pt-6 pb-16 sm:min-h-65">
-          <h1 id="stays-title" className="text-title font-bold tracking-tight">{category.name}</h1>
-          <p className="max-w-xl text-body">Find a base for your trip, from lakeside hotels to heritage stays and village guesthouses.</p>
+      <section aria-labelledby="stays-title" data-slot="stay-hero" className="relative isolate bg-foreground text-white">
+        <Image src={stayHero.src} alt="" fill sizes="100vw" preload className="object-cover object-[center_43%]" />
+        <div aria-hidden className="absolute inset-0 bg-black/55" />
+        <Container className="relative flex min-h-48 flex-col justify-center gap-2 py-8 sm:min-h-65 sm:pb-16 lg:min-h-75">
+          <h1 id="stays-title" className="text-4xl leading-tight font-bold tracking-tight sm:text-5xl">{category.name}</h1>
+          <p className="max-w-md text-body font-medium text-white">Find lakeside hotels, heritage stays and mountain guesthouses across Nepal.</p>
         </Container>
       </section>
 
-      <Container className="relative -mt-10 space-y-section pb-section">
-        <StaySearchForm path={category.searchRoute} />
-
-        <Section aria-labelledby="stay-ideas">
-          <SectionHeading id="stay-ideas" title="Stay ideas across Nepal"
-            description="Catalogue preview. Example nightly rates are per room, with destination photography." />
-          <div className="flex flex-wrap gap-2">
-            {propertyTypes.map(({ id, label }) => (
-              <Button key={id} asChild variant="outline" size="sm">
-                <Link href={staySearchHref(category.searchRoute, { filters: [id] })}>{label}</Link>
-              </Button>
-            ))}
-          </div>
-          <ResponsiveGrid>
-            {stayListings.slice(0, 4).map((stay) => (
-              <div key={stay.id} className="min-w-0 [&>article]:h-full">
-                <StayCard stay={stay} stacked href={staySearchHref(category.searchRoute, {}, stay.id)} />
-              </div>
-            ))}
-          </ResponsiveGrid>
-          <Button asChild variant="outline"><Link href={category.searchRoute}>Browse all stays</Link></Button>
+      <Container className="relative -mt-5 space-y-9 pb-section sm:-mt-9 sm:space-y-11">
+        <StaySearchForm path={category.searchRoute} suggestions={suggestions} />
+        <Section aria-labelledby="stay-types" className="space-y-3 sm:space-y-4">
+          <SectionHeading id="stay-types" title="Explore by property type" />
+          <ul className="grid grid-cols-3 gap-2 sm:gap-3">
+            {propertyTypes.map(({ id, label }) => {
+              const Icon = propertyIcons[id];
+              return <li key={id}>
+                <Link href={staySearchHref(category.searchRoute, { filters: [id] })}
+                  className="focus-ring flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 rounded-lg border bg-card p-2 text-center text-meta font-semibold hover:border-input hover:bg-muted sm:min-h-17 sm:flex-row sm:items-center sm:justify-start sm:gap-2 sm:px-4 sm:text-left sm:text-label">
+                  <Icon className="size-5 shrink-0 text-primary" aria-hidden />{label}
+                </Link>
+              </li>;
+            })}
+          </ul>
         </Section>
-        <HorizontalCarousel title="Popular destinations" size="compact">
-          {stayDestinations.map(({ id, region, media }) => (
-            <PlaceCard key={id} id={id} description={region} media={media} />
-          ))}
-        </HorizontalCarousel>
-
+        <Section aria-labelledby="stay-destinations" className="space-y-3 sm:space-y-4">
+          <SectionHeading id="stay-destinations" title="Popular destinations" />
+          <ResponsiveGrid className="grid-cols-2">
+            {stayDestinations.map(({ id, region, media }) => <PlaceCard key={id} id={id} description={region} media={media} />)}
+          </ResponsiveGrid>
+        </Section>
+        <Section aria-labelledby="stay-ideas" className="space-y-3 sm:space-y-4">
+          <SectionHeading id="stay-ideas" title="Recommended stays"
+            description="Example nightly rates are per room. Photos show the surrounding destinations."
+            action={<Button asChild variant="outline"><Link href={category.searchRoute}>Browse all stays</Link></Button>} />
+          <ResponsiveGrid className="grid-cols-2">
+            {stayProperties.slice(0, 4).map((stay) => <StayCard key={stay.id} stay={stay} />)}
+          </ResponsiveGrid>
+        </Section>
+        <Section aria-labelledby="stay-breakfast" className="space-y-3 sm:space-y-4">
+          <SectionHeading id="stay-breakfast" title="Stays with breakfast"
+            description="These example rate plans include breakfast."
+            action={<Button asChild variant="outline"><Link href={staySearchHref(category.searchRoute, { filters: ["breakfast"] })}>See breakfast stays</Link></Button>} />
+          <ResponsiveGrid className="grid-cols-2">
+            {stayProperties.filter(({ source }) => source.breakfast).map((stay) => <StayCard key={stay.id} stay={stay} />)}
+          </ResponsiveGrid>
+        </Section>
         <StayPhotoCredits />
       </Container>
     </>
@@ -90,69 +87,61 @@ export function StayLanding({ category }: { category: StayCategory }) {
 }
 
 export function StayResults({ category, searchParams }: { category: StayCategory; searchParams: StaySearchParams }) {
-  const { criteria, invalidDates, unknownDestination, example } = parseStaySearch(searchParams, stayDestinations.map(({ id }) => id));
+  const { criteria, invalidDates, invalidCounts, unknownDestination, example } = parseStaySearch(searchParams, stayDestinationIds);
   const { q, destination, fromDate, toDate, rooms, adults, children } = criteria;
   const path = category.searchRoute;
-  const invalidOccupancy = rooms > adults;
-  const matches = invalidDates || unknownDestination || invalidOccupancy ? [] : findStayListings(criteria);
-  const preview = matches.find(({ id }) => id === example);
-  const nights = stayNights(fromDate, toDate);
-  const destinationLabel = stayDestinations.find(({ id }) => id === destination)?.name;
+  const occupancyError = invalidCounts ? "Choose between 1 and 8 rooms and up to 16 guests." : stayPartyError(criteria);
+  const matches = invalidDates || unknownDestination || occupancyError ? [] : findStayProperties(criteria);
+  const preview = matches.find(({ source }) => source.id === example);
+  const destinationLabel = staySearchDestinations.find(({ id }) => id === destination)?.name;
+  const validation = invalidDates ? "Choose a check-in from today onward and a later check-out."
+    : unknownDestination ? "Choose a destination from the accommodation catalogue." : occupancyError;
 
   return (
-    <Container className="space-y-6 py-4 sm:space-y-8 sm:py-6">
+    <Container className="space-y-4 py-4 sm:space-y-5 sm:py-6">
       <Breadcrumb items={[{ label: "Home", href: "/" }, { label: category.name, href: category.route }]} current="Search" />
-      <section aria-labelledby="stay-search-title" className="space-y-4">
-        <div className="space-y-2">
-          <h1 id="stay-search-title" className="text-title font-bold tracking-tight">Hotels &amp; Stays search</h1>
-          <p className="text-label text-muted-foreground">Catalogue preview. Rates are examples per room per night. Live availability and booking come with supplier inventory.</p>
-        </div>
-        <StaySearchForm key={JSON.stringify([q, destination, fromDate, toDate, adults, children, rooms])}
-          path={path} initial={criteria} destinationLabel={destinationLabel} />
-        <p className="text-label text-muted-foreground">
-          {adults} {adults === 1 ? "adult" : "adults"}
-          {children > 0 && ` · ${children} ${children === 1 ? "child" : "children"}`}
-          {` · ${rooms} ${rooms === 1 ? "room" : "rooms"}`}
-          {nights > 0 && ` · ${nights} ${nights === 1 ? "night" : "nights"}`}
-        </p>
-      </section>
+      <header className="space-y-1">
+        <h1 className="text-title font-bold tracking-tight">{destinationLabel ? `Stays in ${destinationLabel}` : "Hotels & Stays search"}</h1>
+        <p className="text-label text-muted-foreground">{stayExampleNotice}</p>
+      </header>
+      <StayResultsSearch key={JSON.stringify([q, destination, fromDate, toDate, adults, children, rooms, validation])}
+        path={path} initial={criteria} destinationLabel={destinationLabel} suggestions={suggestions} />
 
-      {preview && (
-        <Section id="stay-example" aria-labelledby="stay-example-title" className="scroll-mt-4 rounded-xl border bg-muted p-4 sm:p-6">
-          <SectionHeading id="stay-example-title" title={preview.title} description="Example room and rate"
-            action={<Button asChild size="sm" variant="outline"><Link href={`${staySearchHref(path, criteria)}#results`}>Close preview</Link></Button>} />
-          <div className="space-y-2">
-            <p className="text-body">{preview.roomType} · Up to {preview.maxGuests} guests per room</p>
-            <p className="text-label text-muted-foreground">{preview.breakfast ? "Sample rate includes breakfast." : "Sample rate is room only."} Confirm cancellation terms, taxes and fees with the property before booking.</p>
-            <PriceDisplay amountMinor={preview.amountMinor} unit="night" />
-            {nights > 0 && <p className="text-label">
-              <strong className="tabular-nums">{formatMoney.format(preview.amountMinor * rooms * nights / 100)}</strong>
-              {` estimated room total for ${rooms} ${rooms === 1 ? "room" : "rooms"} and ${nights} ${nights === 1 ? "night" : "nights"}, before taxes and fees.`}
-            </p>}
-          </div>
-        </Section>
-      )}
+      {preview && <StayPreview stay={preview} path={path} criteria={criteria} />}
 
-      <Section id="results" aria-labelledby="stay-results-title" className="scroll-mt-4">
-        <SectionHeading id="stay-results-title" title="Search results" />
+      <section id="results" aria-labelledby="stay-results-title" className="scroll-mt-4">
+        <h2 id="stay-results-title" className="sr-only">Search results</h2>
         <StayResultsControls criteria={criteria} path={path} count={matches.length}>
           {matches.length ? (
-            <div className="grid gap-4">
-              {matches.map((stay) => <StayCard key={stay.id} stay={stay} href={staySearchHref(path, criteria, stay.id)} />)}
+            <div className="grid gap-3">
+              {matches.map((stay) => <StayCard key={stay.id} stay={stay} criteria={criteria} row />)}
             </div>
           ) : (
             <EmptyState title="No matching stays"
-              description={
-                invalidDates ? "Choose a check-in from today onward and a later check-out."
-                  : invalidOccupancy ? "Choose at least one adult for each room."
-                    : unknownDestination ? "This destination is outside the preview catalogue. Try another city or area."
-                      : "Try another destination, adjust the room and guest counts, or clear your filters."
-              }
+              description={validation || "Try another destination, adjust your party, or remove filters."}
               action={<Button asChild variant="outline"><Link href={path}>Clear search</Link></Button>} />
           )}
         </StayResultsControls>
-      </Section>
+      </section>
       <StayPhotoCredits />
     </Container>
+  );
+}
+
+function StayPreview({ stay, path, criteria }: { stay: (typeof stayProperties)[number]; path: string; criteria: ReturnType<typeof parseStaySearch>["criteria"] }) {
+  const room = stay.rooms[0];
+  const rate = room.rates[0];
+  const { selection } = calculateStaySelection(stay, room.id, rate.id, criteria);
+  return (
+    <Section id="stay-example" aria-labelledby="stay-example-title" className="scroll-mt-4 space-y-3 rounded-xl border bg-muted p-4">
+      <SectionHeading id="stay-example-title" title={stay.name} description="Example room and rate"
+        action={<Button asChild size="sm" variant="outline"><Link href={`${staySearchHref(path, criteria)}#results`}>Close preview</Link></Button>} />
+      <p className="flex flex-wrap gap-x-4 gap-y-1 text-label"><span className="inline-flex items-center gap-1.5"><BedDouble aria-hidden className="size-4" />{room.name}</span>
+        <span className="inline-flex items-center gap-1.5"><MapPin aria-hidden className="size-4" />{stay.area}</span>
+        <span>{rate.name}</span></p>
+      <PriceDisplay amountMinor={rate.amountMinor} unit="room per night" />
+      {selection && <p className="text-label"><strong>{formatNpr(selection.totalMinor)}</strong> estimated room total for {criteria.rooms} {criteria.rooms === 1 ? "room" : "rooms"} and {selection.nights} {selection.nights === 1 ? "night" : "nights"}.</p>}
+      <Button asChild className="w-fit"><Link href={staySearchHref(listingHref(stay), criteria)}>View property and rooms</Link></Button>
+    </Section>
   );
 }

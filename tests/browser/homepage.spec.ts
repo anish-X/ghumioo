@@ -97,6 +97,17 @@ test("keeps the desktop category navigation within the viewport at its breakpoin
   const hero = page.locator('[data-slot="homepage-hero"]');
   const image = hero.locator('[data-slot="homepage-hero-media"]');
   expect((await image.boundingBox())?.height).toBe((await hero.boundingBox())?.height);
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const row = page.locator('[data-slot="marketplace-category-row"]');
+  const supplier = nav.getByRole("link", { name: "Become a Supplier" });
+  await expect(nav.getByRole("link", { name: "Destinations" })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280);
+  await expect.poll(async () => {
+    const rowBox = await row.boundingBox();
+    const linkBox = await supplier.boundingBox();
+    return rowBox && linkBox ? linkBox.x + linkBox.width - (rowBox.x + rowBox.width) : Infinity;
+  }).toBeLessThanOrEqual(1);
 });
 
 test("opens all registered category landings from the homepage directory", async ({ page }) => {
@@ -137,12 +148,12 @@ test("links each destination and opens the full directory and the collection lan
   }
 });
 
-test("opens canonical tours and existing product previews from their homepage cards", async ({ page }) => {
+test("opens canonical experiences and stays from their homepage cards", async ({ page }) => {
   await page.goto("/");
   for (const [section, title, destination] of [
     ["Recommended experiences", "Bhaktapur old-town walk", "/listings/demo-tour-001/bhaktapur-old-town-walk"],
-    ["Hotels and stays", "Pokhara lakeside stay", "/categories/hotels-stays/search?destination=pokhara&example=pokhara#stay-example"],
-    ["Adventure activities", "Poon Hill sunrise trek", "/categories/adventure/search?destination=annapurna&example=poon-hill-trek#example"],
+    ["Hotels and stays", "Pokhara lakeside stay", "/listings/demo-stay-001/pokhara-lakeside-stay"],
+    ["Adventure activities", "Poon Hill sunrise trek", "/listings/demo-adventure-001/poon-hill-sunrise-trek"],
   ] as const) {
     await page.getByRole("region", { name: section }).getByRole("link", { name: title, exact: true }).click();
     await expect(page).toHaveURL(destination);

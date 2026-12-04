@@ -1,6 +1,7 @@
 import { destinationOption } from "@/config/destinations";
 import { homepageMedia as media, homepagePhotoCredits } from "../homepage/content";
 import type { ExperienceCategory, ExperienceCategoryContent } from "@/features/catalogue/experiences/types";
+import { potteryPhotoCredit } from "../listings/tours";
 import bardiya from "./bardiya.webp";
 import koshiTappu from "./koshi-tappu.webp";
 import rapti from "./rapti.webp";
@@ -13,6 +14,7 @@ export const wildlifeMedia = {
 
 export const experiencePhotoCredits = [
   ...homepagePhotoCredits,
+  potteryPhotoCredit,
   {
     title: "Khaura River in Bardiya", author: "Shadow Ayush",
     url: "https://commons.wikimedia.org/wiki/File:Aerial_shot_of_the_Khaura_River_and_the_tree_canopy,_Bardiya_National_Park.jpg",
@@ -50,7 +52,7 @@ export const experienceFixtures: Record<ExperienceCategory["id"], ExperienceCate
       { ...destinationOption("pokhara"), media: media.phewa },
       { ...destinationOption("bandipur"), media: media.bandipur },
     ],
-    listingHeading: "Tour ideas",
+    listingHeading: "Popular tours and experiences",
     filters: [
       { id: "duration", label: "Duration", options: [{ id: "short", label: "Under 4 hours" }, { id: "long", label: "4 hours or more" }] },
       { id: "language", label: "Guide language", options: [{ id: "english", label: "English" }, { id: "nepali", label: "Nepali" }] },
@@ -91,7 +93,7 @@ export const experienceFixtures: Record<ExperienceCategory["id"], ExperienceCate
       title: "Plan around your guide and meeting point",
       description: "Check the guide language, walking time, where the tour starts and which entry fees or transfers are included.",
     },
-    photoCredits: ["Phewa Lake", "Bhaktapur Durbar Square", "Boudhanath", "Bandipur main street"],
+    photoCredits: ["Phewa Lake", "Mountains and Phewa", "Bhaktapur Durbar Square", potteryPhotoCredit.title, "Boudhanath", "Bandipur main street"],
   },
   adventure: {
     description: "Find treks, day hikes, paddles and rides in Nepal’s hills and mountains.",
@@ -112,7 +114,7 @@ export const experienceFixtures: Record<ExperienceCategory["id"], ExperienceCate
       { ...destinationOption("pokhara"), media: media.phewa },
       { ...destinationOption("bhaktapur"), media: media.bhaktapur },
     ],
-    listingHeading: "Adventure ideas",
+    listingHeading: "Explore adventure activities",
     filters: [
       { id: "difficulty", label: "Difficulty", options: [{ id: "easy", label: "Easy" }, { id: "moderate", label: "Moderate" }, { id: "challenging", label: "Challenging" }] },
     ],
@@ -166,7 +168,7 @@ export const experienceFixtures: Record<ExperienceCategory["id"], ExperienceCate
       { ...destinationOption("bardiya"), media: wildlifeMedia.bardiya },
       { ...destinationOption("koshi-tappu"), media: wildlifeMedia.koshiTappu },
     ],
-    listingHeading: "Wildlife outing ideas",
+    listingHeading: "Explore wildlife experiences",
     filters: [
       { id: "session", label: "Session", options: [{ id: "morning", label: "Morning" }, { id: "afternoon", label: "Afternoon" }, { id: "full-day", label: "Full day" }] },
     ],

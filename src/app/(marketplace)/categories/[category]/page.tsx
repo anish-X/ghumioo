@@ -7,9 +7,11 @@ import { StayLanding, stayDescription } from "@/features/catalogue/stays/pages";
 import { ticketFixtures } from "@/data/fixtures/tickets/catalogue";
 import { TicketLanding } from "@/features/catalogue/tickets/pages";
 import { mobilityFixtures } from "@/data/fixtures/mobility/catalogue";
-import { MobilityLanding } from "@/features/catalogue/mobility/pages";
+import { CharterLanding } from "@/features/catalogue/charters/pages";
 import { leisureFixtures } from "@/data/fixtures/leisure/catalogue";
 import { LeisureLanding } from "@/features/catalogue/leisure/pages";
+import { TransportLanding } from "@/features/catalogue/transport/pages";
+import { RentalLanding } from "@/features/catalogue/rentals/pages";
 
 type CategoryPageProps = PageProps<"/categories/[category]">;
 
@@ -45,13 +47,14 @@ export async function generateMetadata({ params }: CategoryPageProps): Promise<M
 export default async function CategoryPage({ params }: CategoryPageProps) {
   const category = await getCategory(params);
 
+  if (category.id === "transport") return <TransportLanding />;
+  if (category.template === "rental") return <RentalLanding category={category} />;
+
   if (isLeisureCategory(category)) {
     return <LeisureLanding category={category} content={leisureFixtures[category.id]} />;
   }
 
-  if (isMobilityCategory(category)) {
-    return <MobilityLanding category={category} content={mobilityFixtures[category.id]} />;
-  }
+  if (category.id === "bus-rentals") return <CharterLanding />;
 
   if (isTicketBatchCategory(category)) return <TicketLanding category={category} content={ticketFixtures[category.id]} />;
 

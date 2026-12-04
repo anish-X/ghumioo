@@ -11,7 +11,7 @@ import { marketplaceLinks } from "@/config/marketplace-navigation";
 import { mobilityPhotoCredits } from "@/data/fixtures/mobility/catalogue";
 import { MobilityResultsControls } from "./results-controls";
 import { MobilitySearchForm } from "./search-form";
-import { findMobilityListings, mobilityHref, parseMobilitySearch, rentalDays, type MobilityCriteria, type MobilitySearchParams } from "./search";
+import { findMobilityListings, mobilityHref, parseMobilitySearch, type MobilityCriteria, type MobilitySearchParams } from "./search";
 import type { MobilityContent, MobilityListing } from "./types";
 
 interface MobilityPageProps {
@@ -19,7 +19,6 @@ interface MobilityPageProps {
   content: MobilityContent;
 }
 
-const currency = new Intl.NumberFormat("en-IN", { style: "currency", currency: "NPR", currencyDisplay: "code", maximumFractionDigits: 0 });
 const dateLabel = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "Asia/Kathmandu" });
 
 function placeLabel(content: MobilityContent, id: string) {
@@ -32,7 +31,6 @@ function vehicleRoute(listing: MobilityListing, content: MobilityContent, criter
   if (to && listing.reversible && (criteria?.origin === to || criteria?.destination === from)) {
     [from, to] = [to, from];
   }
-  if (!to && criteria?.destination === listing.alternateReturn) to = listing.alternateReturn;
   return to ? `${placeLabel(content, from)} to ${placeLabel(content, to)}` : placeLabel(content, from);
 }
 
@@ -51,8 +49,8 @@ function PhotoCredits({ content }: { content: MobilityContent }) {
   );
 }
 
-function SampleVehicle({ listing, content, href, rental, criteria }: {
-  listing: MobilityListing; content: MobilityContent; href: string; rental: boolean; criteria?: MobilityCriteria;
+function SampleVehicle({ listing, content, href, criteria }: {
+  listing: MobilityListing; content: MobilityContent; href: string; criteria?: MobilityCriteria;
 }) {
   const vehicleGroup = content.filters.find(({ id }) => id === "vehicle" || id === "class");
   const vehicleType = vehicleGroup?.options.find(({ id }) => listing.filters.includes(id))?.label ?? "Vehicle";
@@ -61,13 +59,12 @@ function SampleVehicle({ listing, content, href, rental, criteria }: {
     <VehicleCard title={listing.title} href={href} location={vehicleRoute(listing, content, criteria)}
       vehicleType={vehicleType} media={listing.media} seats={listing.seats} luggage={listing.bags}
       transmission={listing.transmission} price={{ amountMinor: listing.amountMinor }}
-      pricing={rental ? "vehicle per day" : "trip"} />
+      pricing="trip" />
   );
 }
 
 export function MobilityLanding({ category, content }: MobilityPageProps) {
   const path = category.searchRoute;
-  const rental = category.template === "rental";
   const group = category.template === "group-transport";
   const shortcuts = content.filters[0]?.options ?? [];
 
@@ -88,7 +85,7 @@ export function MobilityLanding({ category, content }: MobilityPageProps) {
           <div className="space-y-1">
             <SectionHeading id="mobility-examples" title={content.featuredHeading} />
             <p className="text-label text-muted-foreground">
-              Catalogue preview. Example prices in NPR {rental ? "per vehicle per day" : "per trip"}.
+              Catalogue preview. Example prices in NPR per trip.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -100,7 +97,7 @@ export function MobilityLanding({ category, content }: MobilityPageProps) {
           </div>
           <div className="grid gap-4 xl:grid-cols-2">
             {content.listings.slice(0, 2).map((listing) => (
-              <SampleVehicle key={listing.id} listing={listing} content={content} rental={rental} href={mobilityHref(path, {}, listing.id)} />
+              <SampleVehicle key={listing.id} listing={listing} content={content} href={mobilityHref(path, {}, listing.id)} />
             ))}
           </div>
           <Button asChild variant="outline"><Link href={path}>Browse all examples</Link></Button>
@@ -128,13 +125,11 @@ export function MobilityLanding({ category, content }: MobilityPageProps) {
 
 export function MobilityResults({ category, content, searchParams }: MobilityPageProps & { searchParams: MobilitySearchParams }) {
   const { criteria, error, example } = parseMobilitySearch(searchParams, category, content);
-  const rental = category.template === "rental";
   const group = category.template === "group-transport";
   const path = category.searchRoute;
-  const results = error ? [] : findMobilityListings(content, criteria, rental);
+  const results = error ? [] : findMobilityListings(content, criteria);
   const preview = results.find(({ id }) => id === example);
   const { filters, sort, ...formCriteria } = criteria;
-  const days = rental && criteria.fromDate && criteria.toDate && !error ? rentalDays(criteria) : 0;
 
   return (
     <Container className="space-y-6 py-4 sm:space-y-8 sm:py-6">
@@ -142,12 +137,11 @@ export function MobilityResults({ category, content, searchParams }: MobilityPag
       <section aria-labelledby="mobility-results-title" className="space-y-4">
         <div className="space-y-2">
           <h1 id="mobility-results-title" className="text-title font-bold tracking-tight">{category.name} search</h1>
-          <p className="text-label text-muted-foreground">Catalogue preview. Prices are examples in NPR {rental ? "per vehicle per day" : "per trip"}. Times are planning preferences.</p>
+          <p className="text-label text-muted-foreground">Catalogue preview. Prices are examples in NPR per trip. Times are planning preferences.</p>
         </div>
         <MobilitySearchForm key={JSON.stringify(formCriteria)} category={category} places={content.places} initial={{ ...formCriteria, filters, sort }} />
         {criteria.fromDate && !error && <p className="text-label text-muted-foreground">
           Pickup preference {dateLabel.format(new Date(`${criteria.fromDate}T00:00:00Z`))} at {criteria.fromTime} Nepal time
-          {days > 0 && ` · ${days} estimated rental ${days === 1 ? "day" : "days"}`}
         </p>}
       </section>
 
@@ -158,14 +152,7 @@ export function MobilityResults({ category, content, searchParams }: MobilityPag
           <div className="space-y-3">
             <p className="text-body">{vehicleRoute(preview, content, criteria)} · {preview.seats} seats</p>
             <p className="text-label text-muted-foreground">{preview.terms}</p>
-            {rental && criteria.licence === "other" && (
-              <p className="text-label text-muted-foreground">Ask the operator which foreign licence documents and translations they accept.</p>
-            )}
-            <PriceDisplay amountMinor={preview.amountMinor} unit={rental ? "vehicle per day" : "trip"} />
-            {days > 0 && <p className="text-label">
-              <strong className="tabular-nums">{currency.format(preview.amountMinor * days / 100)}</strong>
-              {` estimated for ${days} ${days === 1 ? "day" : "days"} at the example daily rate, before fees and deposit.`}
-            </p>}
+            <PriceDisplay amountMinor={preview.amountMinor} unit="trip" />
             {group && <Button asChild variant="outline"><Link href={marketplaceLinks.quotations.href}>Explore custom trip quotes</Link></Button>}
           </div>
         </Section>
@@ -177,7 +164,7 @@ export function MobilityResults({ category, content, searchParams }: MobilityPag
           {results.length ? (
             <div className="grid gap-4">
               {results.map((listing) => (
-                <SampleVehicle key={listing.id} listing={listing} content={content} rental={rental} criteria={criteria}
+                <SampleVehicle key={listing.id} listing={listing} content={content} criteria={criteria}
                   href={mobilityHref(path, criteria, listing.id)} />
               ))}
             </div>

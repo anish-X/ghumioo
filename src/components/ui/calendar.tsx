@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { cn } from "cn"
+import { format } from "date-fns"
 import {
   DayPicker,
   getDefaultClassNames,
@@ -19,6 +20,7 @@ function Calendar({
   captionLayout = "label",
   buttonVariant = "ghost",
   locale,
+  labels,
   formatters,
   components,
   ...props
@@ -38,6 +40,11 @@ function Calendar({
       )}
       captionLayout={captionLayout}
       locale={locale}
+      labels={{
+        labelDayButton: locale ? undefined : (date, { today, selected }) =>
+          `${today ? "Today, " : ""}${format(date, "EEEE d MMMM yyyy")}${selected ? ", selected" : ""}`,
+        ...labels,
+      }}
       formatters={{
         formatMonthDropdown: (date) =>
           date.toLocaleString(locale?.code, { month: "short" }),

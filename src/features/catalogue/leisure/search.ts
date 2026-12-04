@@ -32,13 +32,13 @@ const localDate = new Intl.DateTimeFormat("en-CA", {
   year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Asia/Kathmandu",
 });
 
-export function leisureToday() {
-  return localDate.format(new Date());
+export function leisureToday(now = new Date()) {
+  return localDate.format(now);
 }
 
-export function validLeisureDate(date: string) {
+export function validLeisureDate(date: string, now = new Date()) {
   if (!date) return true;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < leisureToday()) return false;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < leisureToday(now)) return false;
   const parsed = new Date(`${date}T00:00:00Z`);
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().startsWith(date);
 }
@@ -93,7 +93,7 @@ export function leisureHref(path: string, criteria: Partial<LeisureCriteria> = {
   return `${path}${search ? `?${search}` : ""}${example ? "#service-example" : ""}`;
 }
 
-export function exampleTotal(example: LeisureExample, criteria: LeisureCriteria) {
+export function exampleTotal(example: LeisureExample, criteria: Pick<LeisureCriteria, "adults" | "children">) {
   const adultTotal = criteria.adults * example.amountMinor;
   return example.kind === "pool" ? adultTotal + criteria.children * (example.childAmountMinor ?? 0) : adultTotal;
 }

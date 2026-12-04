@@ -29,11 +29,11 @@ export function ExperienceResultsControls({
   }
 
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-[var(--container-filter-rail)_minmax(0,1fr)] lg:gap-6">
-      <FilterSidebar groups={groups} selected={current.filters} onChange={(filters) => update({ ...current, filters })} />
-      <div className="min-w-0 space-y-4" aria-busy={pending}>
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <p role="status" className="pb-2 text-label text-muted-foreground">
+    <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-4 lg:grid-cols-[var(--container-filter-rail)_minmax(0,1fr)] lg:gap-6">
+      <FilterSidebar stickyMobileActions groups={groups} selected={current.filters} onChange={(filters) => update({ ...current, filters })} />
+      <div className="min-w-0 max-lg:contents lg:space-y-4" aria-busy={pending}>
+        <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 lg:justify-between">
+          <p role="status" className="text-label text-muted-foreground">
             {pending ? "Updating results…" : `${count} ${count === 1 ? "example" : "examples"}`}
           </p>
           <SortDropdown options={experienceSortOptions} value={current.sort} onChange={(value) => {
@@ -42,7 +42,7 @@ export function ExperienceResultsControls({
           }} />
         </div>
         {current.filters.length > 0 && (
-          <div aria-label="Applied filters" role="group" className="flex flex-wrap gap-2">
+          <div aria-label="Applied filters" role="group" className="col-span-full flex flex-wrap gap-2">
             {groups.flatMap(({ options }) => options.filter(({ id }) => current.filters.includes(id))).map(({ id, label }) => (
               <FilterChip key={id} label={label} removable onClick={() => update({
                 ...current, filters: current.filters.filter((selected) => selected !== id),
@@ -50,7 +50,7 @@ export function ExperienceResultsControls({
             ))}
           </div>
         )}
-        {children}
+        <div className="col-span-full min-w-0">{children}</div>
       </div>
     </div>
   );
