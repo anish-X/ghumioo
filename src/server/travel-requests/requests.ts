@@ -4,15 +4,14 @@ import { quotationScopeIssue } from "@/features/travel-requests/draft";
 import type { PoolClient } from "pg";
 import { z } from "zod";
 import type { TransportSearchParams } from "@/features/catalogue/transport/search";
-import { draftSchema, submissionIssue, type RequestDraft } from "@/features/travel-requests/draft";
+import { draftSchema, type RequestDraft } from "@/features/travel-requests/draft";
 import { requestStatusLabels } from "@/features/travel-requests/planning";
 import { limitAccountOperation } from "@/server/accounts/operation-limit";
-import { geographicMode } from "@/server/geographic-matching/policy";
 import { audit } from "@/server/database/audit";
 import { FoundationError, withActor } from "@/server/auth/authorization";
 import { customerQuotationComparisonEnabled, requireOpportunityOrigin } from "@/server/opportunities/policy";
 import { planningSeed } from "./seed";
-import { submissionEnabled } from "./submission";
+import { requestSubmissionIssue, submissionEnabled } from "./submission";
 
 type Status = keyof typeof requestStatusLabels;
 const stateChange = z.enum(["submit", "cancel"]);
@@ -198,7 +197,7 @@ export function transitionTravelRequest(headers: Headers, id: string, operation:
     }
     if (action === "submit") {
       if (!submissionEnabled()) throw new FoundationError("forbidden", "Request submission is currently closed.");
-      const issue = submissionIssue(await readDraft(client, request), Boolean(geographicMode()));
+      const issue = requestSubmissionIssue(await readDraft(client, request));
       if (issue) throw new FoundationError("invalid", issue);
       await limitAccountOperation(client, actor.id, "travel_request_submit", 4, "Too many changes. Try again in a minute.");
     }
@@ -273,7 +272,7 @@ export async function changeReplacementDraft(headers: Headers, id: unknown, valu
 
     if (command.intent === "submit") {
       if (!submissionEnabled()) throw new FoundationError("forbidden", "Request submission is currently closed.");
-      const issue = submissionIssue(parse(draftSchema, await readDraft(client, current)), Boolean(geographicMode()));
+      const issue = requestSubmissionIssue(parse(draftSchema, await readDraft(client, current)));
       if (issue) throw new FoundationError("invalid", issue);
       await limitAccountOperation(client, actor.id, "travel_request_submit", 4, "Too many changes. Try again in a minute.");
       // Consent, grants, offers and preferences are tied to the former active revision.

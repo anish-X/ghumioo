@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { Pool } from "pg";
 import { SMTPServer } from "smtp-server";
+import { isolatedTestDatabase } from "./test-database";
 
 const ipHeader = "x-ghumioo-test-client-ip";
 export const fixturePassword = "Foundation fixture login 123!";
@@ -14,9 +15,11 @@ export async function startFoundation(port: number, useTrustedIp = false, enable
   const runtime = process.env.TEST_DATABASE_URL;
   const maintenance = process.env.TEST_MIGRATION_DATABASE_URL;
   if (!runtime || !maintenance) throw new Error("Set TEST_DATABASE_URL and TEST_MIGRATION_DATABASE_URL for the dedicated PostgreSQL test database.");
-  const database = new URL(runtime).pathname;
-  if (!database.endsWith("_test") || new URL(maintenance).pathname !== database || maintenance === runtime) {
-    throw new Error("Use the same isolated _test database with separate runtime and migration connections.");
+  const appDatabase = isolatedTestDatabase(runtime);
+  const ownerDatabase = isolatedTestDatabase(maintenance);
+  if (ownerDatabase.host !== appDatabase.host || ownerDatabase.pathname !== appDatabase.pathname ||
+      decodeURIComponent(appDatabase.username) === decodeURIComponent(ownerDatabase.username)) {
+    throw new Error("Use the same loopback _test database with separate runtime and migration roles.");
   }
   const baseURL = `http://127.0.0.1:${port}`;
   const mail = new Map<string, string[]>();

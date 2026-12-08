@@ -1,5 +1,6 @@
 import { categories } from "@/config/categories";
 import { consumerQuotationCategories } from "@/config/category-capabilities";
+import type { DestinationId } from "@/config/destinations";
 import { blankDraft, blankService } from "@/features/travel-requests/draft";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
@@ -15,7 +16,7 @@ import { readMarketplaceInbox, readMatchProgress, readOperatingLocations, readGe
 import { changeOpportunityConsent } from "@/server/opportunities/consent";
 import { createOpportunityGrant } from "@/server/opportunities/operations";
 import { readSupplierOpportunity } from "@/server/opportunities/supplier";
-import { changeReplacementDraft, createTravelRequest, readReplacementDraft, saveTravelRequest } from "@/server/travel-requests/requests";
+import { changeReplacementDraft, createTravelRequest, readReplacementDraft, saveTravelRequest, transitionTravelRequest } from "@/server/travel-requests/requests";
 import { startFoundation } from "../support/foundation";
 import { distanceFixtures, originPoint } from "../support/geographic-fixtures";
 import { approveFixtureSupplier, fixtureUserId, submittedFixture } from "../support/opportunities";
@@ -38,10 +39,10 @@ async function identity(name: string) {
   return { ...actor, id: await fixtureUserId(app.admin, actor.email) };
 }
 
-async function supplier(name: string, destinations: ("pokhara" | "kathmandu")[] = ["pokhara","kathmandu"],
-  category: OpportunityCategory = "transport") {
-  const actor = await identity(name);
-  const organization = await approveFixtureSupplier(app.admin, actor.id, name, [{ category, destinations }]);
+async function supplier(name: string, destinations: DestinationId[] = ["pokhara","kathmandu"],
+  category: OpportunityCategory = "transport", options?: { organizationId?: string; eligible?: boolean; actor?: Actor }) {
+  const actor = options?.actor ?? await identity(name);
+  const organization = await approveFixtureSupplier(app.admin, actor.id, name, [{ category, destinations }], options);
   testOrganizations.push(organization);
   return { ...actor, organization };
 }
@@ -547,4 +548,177 @@ test("consumer scope agrees with PostgreSQL and rejects forged categories before
     (SELECT count(*)::int FROM marketplace_notice n JOIN supplier_opportunity g ON g.id=n.opportunity_id WHERE g.request_id=$1) AS notices,
     (SELECT count(*)::int FROM supplier_quotation WHERE request_id=$1) AS quotations`,[id]);
   expect(counts).toEqual({jobs:0,grants:0,notices:0,quotations:0});
+});
+
+test("matches Hotels, Transport and Bus independently and preserves the two schedules in Hotels plus Bus", async () => {
+  const traveller = await identity("Independent service traveller");
+  const [hotel, bus, carrier] = await Promise.all([
+    supplier("Pokhara stay fixture", ["pokhara"], "hotels-stays"),
+    supplier("Kathmandu boarding fixture", ["kathmandu"], "bus-rentals"),
+    supplier("Kathmandu pickup fixture", ["kathmandu"], "transport"),
+  ]);
+  await branch(hotel, "pokhara", ["pokhara"], true, "hotels-stays");
+  await branch(bus, "exact-origin", ["kathmandu"], true, "bus-rentals");
+  await branch(carrier, "exact-origin", ["kathmandu"]);
+
+  const stay = {
+    ...blankService("hotels-stays"), matchingLocation: { known: "pokhara", custom: "" },
+    schedule: { dates: { mode: "exact" as const, start: "2090-08-11", end: "2090-08-13" } },
+  };
+  const boarding = {
+    ...blankService("bus-rentals"), matchingLocation: { known: "kathmandu", custom: "" },
+    schedule: { dates: { mode: "exact" as const, start: "2090-08-10", end: "", time: "08:15" } },
+  };
+  const pickup = { ...boarding, category: "transport" as const };
+  const submit = async (services: (typeof stay | typeof boarding | typeof pickup)[]) => {
+    const id = await createTravelRequest(traveller.session, randomUUID(), {});
+    const { revision } = await saveTravelRequest(traveller.session, id, {
+      ...blankDraft(), destination: { known: "pokhara", custom: "" }, startingLocation: { known: "kathmandu", custom: "" },
+      duration: 4, services, notes: "Private independent trip note",
+    }, 1);
+    await transitionTravelRequest(traveller.session, id, "submit", revision);
+    await changeOpportunityConsent(mut(traveller), { id, revision, policy: serviceOpportunityPolicy, decision: "agree" });
+    await drain(id);
+    const { rows } = await app.admin.query<{ id: string; organization_id: string; category_id: string; anchor_key: string; service_line_id: string }>(
+      `SELECT g.id,g.organization_id,g.category_id,j.anchor_key,g.service_line_id
+       FROM supplier_opportunity g JOIN geographic_match_job j ON j.id=g.match_job_id WHERE j.request_id=$1`, [id],
+    );
+    return rows;
+  };
+
+  const stays = await submit([stay]);
+  expect(stays).toContainEqual(expect.objectContaining({ organization_id: hotel.organization, category_id: "hotels-stays", anchor_key: "pokhara" }));
+  const transport = await submit([pickup]);
+  expect(transport).toContainEqual(expect.objectContaining({ organization_id: carrier.organization, category_id: "transport", anchor_key: "kathmandu" }));
+  const buses = await submit([boarding]);
+  expect(buses).toContainEqual(expect.objectContaining({ organization_id: bus.organization, category_id: "bus-rentals", anchor_key: "kathmandu" }));
+  const combined = await submit([stay, boarding]);
+  const hotelGrant = combined.find(grant => grant.organization_id === hotel.organization)!;
+  const busGrant = combined.find(grant => grant.organization_id === bus.organization)!;
+  expect(hotelGrant).toMatchObject({ category_id: "hotels-stays", anchor_key: "pokhara" });
+  expect(busGrant).toMatchObject({ category_id: "bus-rentals", anchor_key: "kathmandu" });
+  expect(hotelGrant.service_line_id).not.toBe(busGrant.service_line_id);
+
+  const hotelView = await readSupplierOpportunity(hotel.session, hotel.organization, hotelGrant.id);
+  const busView = await readSupplierOpportunity(bus.session, bus.organization, busGrant.id);
+  expect(hotelView.projection).toMatchObject({ category: "hotels-stays", destinations: ["pokhara"], dates: { start: "2090-08-11", end: "2090-08-13" } });
+  expect(busView.projection).toMatchObject({ category: "bus-rentals", destinations: ["kathmandu"], dates: { start: "2090-08-10" }, schedule: { time: "08:15" } });
+  for (const view of [hotelView, busView]) expect(JSON.stringify(view)).not.toContain("Private independent trip note");
+  await expect(readSupplierOpportunity(hotel.session, hotel.organization, busGrant.id)).rejects.toMatchObject({ code: "missing" });
+});
+
+test("issues persisted opportunities nearest-first across batches, equal distances and expired lease recovery", async () => {
+  const route = "bhaktapur";
+  const coverage = [route];
+  await app.admin.query(
+    `INSERT INTO geographic_place(place_key,revision,locality,province,district,latitude,longitude,precision_metres,provenance,verified_at)
+     VALUES ($1,1,'Synthetic ordering anchor','Bagmati','Bhaktapur',$2,$3,1,'reviewed-synthetic-fixture',statement_timestamp())`,
+    [route, originPoint.latitude, originPoint.longitude],
+  );
+  const ranked = await Promise.all([
+    { rank: 1, place: "ten-metres-inside" }, { rank: 2, place: "exact-origin" }, { rank: 3, place: "cross-district" },
+    { rank: 4, place: "nearby" }, { rank: 5, place: "ten-metres-outside" }, { rank: 6, place: "cross-district" },
+    { rank: 7, place: "on-limit" }, { rank: 8, place: "outside" }, { rank: 9, place: "nearby" },
+  ].map(async ({ rank, place }) => {
+    const organizationId = `${String(rank).padStart(8, "0")}${randomUUID().slice(8)}`;
+    const actor = rank % 2 ? serving : boundary;
+    const candidate = await supplier(`Synthetic order ${rank}`, [route], "transport", { organizationId, actor });
+    return { ...candidate, location: await branch(candidate, place, coverage) };
+  }));
+  const [edge, nearest, firstTie, next, beyond, secondTie, boundaryCandidate, far, revoked] = ranked;
+  const wrongBranch = await branch(edge!, "exact-origin", ["pokhara"]);
+  const equalBranch = await branch(nearest!, "exact-origin", coverage);
+  const alternate = await branch(revoked!, "cross-district", coverage);
+  const [unapproved, wrongCategory, traveller] = await Promise.all([
+    supplier("Unapproved order profile", [route], "transport", { eligible: false, actor: destinationOnly }),
+    supplier("Wrong order category", [route], "hotels-stays", { actor: destinationOnly }),
+    identity("Geographic ordering traveller"),
+  ]);
+  await branch(unapproved, "exact-origin", coverage);
+  await branch(wrongCategory, "exact-origin", coverage);
+
+  const id = await submittedFixture(app.admin, traveller.id, [{ category: "transport", quantity: 1 }]);
+  await app.admin.query("UPDATE travel_request_service SET matching_location = $2 WHERE request_id = $1", [id, { known: route, custom: "" }]);
+  await consent(id, "agree", traveller);
+  const grants = async () => (await app.admin.query<{ id: string; organization_id: string; operating_location_id: string }>(
+    "SELECT id,organization_id,operating_location_id FROM supplier_opportunity WHERE request_id=$1 ORDER BY created_at,id", [id],
+  )).rows;
+  const order = async () => (await grants()).map(grant => grant.organization_id);
+
+  // This suite uses a batch size of one. A worker that sorted by UUID would pick edge first.
+  await runGeographicMatch();
+  expect(await order()).toEqual([nearest!.organization]);
+  expect((await grants())[0]?.operating_location_id).toBe([nearest!.location, equalBranch].sort()[0]);
+  await revokeFixtureLocation(mut(operator), revoked!.location);
+
+  const interruptedLease = randomUUID();
+  await app.admin.query(`UPDATE geographic_match_job SET lease_token=$2, lease_until=clock_timestamp()-interval '1 second'
+    WHERE request_id=$1 AND status='matching'`, [id, interruptedLease]);
+  const locker = await app.admin.connect();
+  try {
+    await locker.query("BEGIN");
+    await locker.query("SELECT id FROM organization WHERE id=$1 FOR UPDATE", [next!.organization]);
+    const recovering = runGeographicMatch();
+    try {
+      await expect.poll(async () => (await app.admin.query(
+        `SELECT 1 FROM geographic_match_job WHERE request_id=$1 AND lease_token<>$2 AND lease_until>clock_timestamp()`, [id, interruptedLease],
+      )).rowCount, { timeout: 3000 }).toBe(1);
+      expect(await runGeographicMatch()).toBe(false);
+      expect(await order()).toEqual([nearest!.organization]);
+    } finally {
+      await locker.query("ROLLBACK");
+      await recovering;
+    }
+  } finally {
+    locker.release();
+  }
+  expect(await order()).toEqual([nearest!.organization, next!.organization]);
+  await drain(id);
+  const expected = [nearest, next, firstTie, secondTie, edge, boundaryCandidate].map(candidate => candidate!.organization);
+  const issued = await grants();
+  expect(issued.map(grant => grant.organization_id)).toEqual(expected);
+  expect(issued.find(grant => grant.organization_id === edge!.organization)?.operating_location_id).toBe(edge!.location);
+  expect(issued.map(grant => grant.operating_location_id)).not.toContain(wrongBranch);
+  expect(issued.map(grant => grant.operating_location_id)).not.toContain(alternate);
+  expect((await app.admin.query(`SELECT c.status FROM geographic_match_candidate c JOIN geographic_match_job j ON j.id=c.job_id
+    WHERE j.request_id=$1 AND c.organization_id=$2 AND c.location_id=$3`, [id, revoked!.organization, revoked!.location])).rows)
+    .toEqual([{ status: "skipped" }]);
+  for (const candidate of [beyond, far, unapproved, wrongCategory]) {
+    expect(issued.some(grant => grant.organization_id === candidate!.organization)).toBe(false);
+  }
+
+  // Replaying a persisted candidate after an existing grant must not duplicate the grant or its notice.
+  await app.admin.query(`UPDATE geographic_match_candidate SET status='pending' WHERE organization_id=$2 AND job_id=(
+    SELECT id FROM geographic_match_job WHERE request_id=$1)`, [id, nearest!.organization]);
+  await app.admin.query("UPDATE geographic_match_job SET status='queued' WHERE request_id=$1", [id]);
+  await drain(id);
+  expect(await grants()).toEqual(issued);
+  expect((await app.admin.query("SELECT 1 FROM marketplace_notice WHERE opportunity_id=$1", [issued[0]!.id])).rowCount).toBe(1);
+
+  await app.admin.query("INSERT INTO organization_membership (organization_id,user_id,role) VALUES ($1,$2,'admin')", [nearest!.organization, outsider.id]);
+  await expect(readSupplierOpportunity(outsider.session, nearest!.organization, issued[0]!.id)).resolves.toMatchObject({ id: issued[0]!.id });
+  await app.admin.query("UPDATE organization_membership SET status='revoked' WHERE (organization_id,user_id)=($1,$2)", [nearest!.organization, outsider.id]);
+  await expect(readSupplierOpportunity(outsider.session, nearest!.organization, issued[0]!.id)).rejects.toMatchObject({ code: "missing" });
+});
+
+test("unverified locations need review and cancelling a queued request suppresses issuance", async () => {
+  const traveller = await identity("Unverified locality traveller");
+  const insertPlace = (key: string, latitude: number) => app.admin.query(
+    `INSERT INTO geographic_place(place_key,revision,locality,province,district,latitude,longitude,precision_metres,provenance)
+     VALUES ($1,1,'Unverified synthetic fixture','Gandaki','Tanahun',$2,85,1,'reviewed-synthetic-fixture')`, [key, latitude],
+  );
+  await expect(insertPlace("invalid-fixture", 32)).rejects.toMatchObject({ code: "23514" });
+  await insertPlace("bandipur", 28);
+  const unresolved = await request(traveller);
+  await app.admin.query("UPDATE travel_request_service SET matching_location=$2 WHERE request_id=$1", [unresolved, { known: "bandipur", custom: "" }]);
+  await consent(unresolved, "agree", traveller);
+  await drain(unresolved);
+  expect(await readMatchProgress(traveller.session, unresolved)).toEqual([expect.objectContaining({ status: "location_required" })]);
+
+  const cancelled = await request(traveller);
+  await consent(cancelled, "agree", traveller);
+  await transitionTravelRequest(traveller.session, cancelled, "cancel", 1);
+  await drain(cancelled);
+  expect((await app.admin.query("SELECT status FROM geographic_match_job WHERE request_id=$1", [cancelled])).rows).toEqual([{ status: "suppressed" }]);
+  expect((await app.admin.query("SELECT 1 FROM supplier_opportunity WHERE request_id=ANY($1::uuid[])", [[unresolved, cancelled]])).rowCount).toBe(0);
 });

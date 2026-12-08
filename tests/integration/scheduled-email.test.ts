@@ -4,6 +4,7 @@ import { GET } from "@/app/api/internal/email/route";
 import { POST } from "@/app/api/auth/[...all]/route";
 import { database, transaction } from "@/server/database/connection";
 import { queueMail } from "@/server/email/outbox";
+import { isolatedTestDatabase } from "../support/test-database";
 
 const origin = new URL("https://email-schedule.example.test");
 const secret = "d".repeat(64);
@@ -14,7 +15,7 @@ vi.mock("@/server/email/transport", () => ({
 vi.mock("@/server/database/environment", () => ({
   foundationConfig: () => ({
     vercel: true, registrationEnabled: false, AUTH_MAIL_KEY: "e".repeat(64),
-    database: new URL(process.env.TEST_DATABASE_URL!),
+    database: isolatedTestDatabase(process.env.TEST_DATABASE_URL),
     origin, smtp: new URL("smtps://smtp.resend.com:465"), AUTH_FROM_EMAIL: "accounts@mail.example.com",
   }),
 }));
@@ -29,10 +30,7 @@ const source = randomUUID();
 const terminalSource = randomUUID();
 
 beforeAll(() => {
-  const url = process.env.TEST_DATABASE_URL && new URL(process.env.TEST_DATABASE_URL);
-  if (!url || !url.pathname.endsWith("_test") || !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
-    throw new Error("Scheduled mail tests require a dedicated loopback test database.");
-  }
+  isolatedTestDatabase(process.env.TEST_DATABASE_URL);
   vi.stubEnv("VERCEL", "1");
   vi.stubEnv("CRON_SECRET", secret);
 });

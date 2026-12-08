@@ -202,7 +202,8 @@ export async function runGeographicMatch() {
     if (!job) return true;
     const batch = await transaction(client => client.query<Candidate>(
       `SELECT organization_id AS "organizationId",location_id AS "locationId" FROM geographic_match_candidate
-       WHERE job_id = $1 AND anchor = 'service' AND status = 'pending' ORDER BY organization_id LIMIT $2`,
+       WHERE job_id = $1 AND anchor = 'service' AND status = 'pending'
+       ORDER BY distance_metres, organization_id LIMIT $2`,
       [job.id, fixtureBatchSize()],
     ));
     for (const candidate of batch.rows) {

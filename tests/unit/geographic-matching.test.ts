@@ -5,7 +5,7 @@ import { distanceWithinRadius, geodesicMetres, geographicBox } from "@/features/
 import { serviceGeography, serviceLocationLabels } from "@/features/geographic-matching/service-location";
 import { distanceFixtures, originPoint } from "../support/geographic-fixtures";
 
-test.each(distanceFixtures)("WGS84 distance and inclusive membership match GeographicLib: $key", point => {
+test.each(distanceFixtures)("WGS84 distance and inclusive membership match reference values: $key", point => {
   const estimate = geodesicMetres(originPoint, point);
   expect(estimate).toBeCloseTo(point.metres, 4);
   expect(distanceWithinRadius(estimate) !== undefined).toBe(point.metres <= 50_000);

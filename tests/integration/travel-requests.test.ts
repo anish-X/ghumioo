@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { beforeAll, afterAll, expect, test, vi } from "vitest";
 import { blankDraft, blankService } from "@/features/travel-requests/draft";
+import * as environment from "@/server/database/environment";
 import { safeReturnPath } from "@/server/auth/return-path";
 import { createTravelRequest, listTravelRequests, readTravelRequest, saveTravelRequest, transitionTravelRequest } from "@/server/travel-requests/requests";
 import { startFoundation } from "../support/foundation";
@@ -135,6 +136,39 @@ test("bounds repeated draft creation and submission per customer", async () => {
   for (const id of ids.slice(0, 5)) await saveTravelRequest(session, id, readyDraft(), 1);
   for (const id of ids.slice(0, 4)) await transitionTravelRequest(session, id, "submit", 2);
   await expect(transitionTravelRequest(session, ids[4]!, "submit", 2)).rejects.toMatchObject({ code: "limited" });
+});
+
+test("non-fixture intake keeps package and unresolved selections as drafts", async () => {
+  const { session } = await app.provision();
+  const independentlyRoutable = await createTravelRequest(session, randomUUID(), {});
+  await saveTravelRequest(session, independentlyRoutable, readyDraft(), 1);
+  const selections = [
+    ["hotels-stays", "bus-rentals", "tours-experiences"],
+    ["hotels-stays", "transport"],
+    ["tours-experiences"],
+  ] as const;
+  const drafts = await Promise.all(selections.map(async categories => {
+    const id = await createTravelRequest(session, randomUUID(), {});
+    await saveTravelRequest(session, id, { ...readyDraft(), services: categories.map(blankService) }, 1);
+    return id;
+  }));
+
+  // Exercise the hosted policy branch while keeping all infrastructure local.
+  const settings = environment.foundationConfig()!;
+  const configured = vi.spyOn(environment, "foundationConfig").mockReturnValue({ ...settings, local: false });
+  try {
+    await expect(transitionTravelRequest(session, independentlyRoutable, "submit", 2)).resolves.toBe(independentlyRoutable);
+    for (const id of drafts) {
+      await expect(transitionTravelRequest(session, id, "submit", 2)).rejects.toMatchObject({
+        code: "invalid", message: expect.stringContaining("private draft"),
+      });
+      expect((await readTravelRequest(session, id)).status).toBe("draft");
+    }
+    expect((await app.admin.query("SELECT 1 FROM geographic_match_job WHERE request_id = ANY($1::uuid[])", [[independentlyRoutable, ...drafts]])).rowCount).toBe(0);
+  } finally {
+    configured.mockRestore();
+  }
+  await expect(transitionTravelRequest(session, drafts[0]!, "submit", 2)).resolves.toBe(drafts[0]);
 });
 
 test("persists incomplete plans and keeps invalid allocations and unknown attributes out of submission", async () => {

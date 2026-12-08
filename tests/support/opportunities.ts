@@ -13,10 +13,10 @@ export async function fixtureUserId(db: Pool, email: string) {
 }
 
 export async function approveFixtureSupplier(db: Pool, owner: string, name: string, profiles: Profile[], options?: {
-  legacy?: boolean; eligible?: boolean;
+  legacy?: boolean; eligible?: boolean; organizationId?: string;
 }) {
   const client = await db.connect();
-  const organization = randomUUID();
+  const organization = options?.organizationId ?? randomUUID();
   const application = randomUUID();
   try {
     await client.query("BEGIN");
