@@ -70,15 +70,21 @@ export async function lockGrantGeography(client: PoolClient, id: string) {
   if (!record) return false;
   if (!record.matchId) return true;
   if (!record.allowed) return false;
-  const { rowCount } = await client.query(
-    `SELECT 1 FROM supplier_opportunity g
+  return (await lockGrantedLocations(client,[id])).has(id);
+}
+
+export async function lockGrantedLocations(client: PoolClient, grants: string[]) {
+  if (!grants.length) return new Set<string>();
+  const { rows } = await client.query<{id:string}>(
+    `SELECT g.id FROM supplier_opportunity g
      JOIN geographic_match_job j ON j.id = g.match_job_id
      JOIN geographic_place a ON (a.place_key,a.revision) = (j.anchor_key,j.anchor_revision)
      JOIN supplier_operating_location b ON b.id = g.operating_location_id
      JOIN geographic_place p ON (p.place_key,p.revision) = (b.place_key,b.place_revision)
      JOIN supplier_operating_scope s ON (s.location_id,s.category_id) = (b.id,g.category_id)
-     WHERE g.id = $1 AND a.retired_at IS NULL AND a.verified_at IS NOT NULL AND ${branchActive}
-     FOR SHARE OF a,b,p,s`, [id],
+     WHERE g.id = ANY($1::uuid[]) AND a.retired_at IS NULL AND a.verified_at IS NOT NULL AND ${branchActive}
+     ORDER BY a.place_key,a.revision,b.id,p.place_key,p.revision,s.category_id
+     FOR SHARE OF a,b,p,s`, [grants],
   );
-  return rowCount === 1;
+  return new Set(rows.map(row => row.id));
 }

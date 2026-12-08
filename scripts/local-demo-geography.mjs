@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { Client } from "pg";
+import { provisionDemoCheckout } from "./local-demo-checkout.mjs";
 
 const places = [
   ["kathmandu","Kathmandu","Bagmati","Kathmandu",27.7172,85.3240],
@@ -75,6 +76,7 @@ export async function provisionDemoGeography(connectionString, fixtureAccounts, 
        SELECT id,decision_auth_generation FROM "user" WHERE email=$1 AND status='active' AND "emailVerified"
        ON CONFLICT (user_id) DO NOTHING`, [operator.email],
     );
+    await provisionDemoCheckout(client,operator.email);
     await client.query("COMMIT");
     console.log("Reviewed synthetic geographic locations and the fixture operator capability are ready.");
   } catch (error) {

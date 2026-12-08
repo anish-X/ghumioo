@@ -11,6 +11,7 @@ import { quotationMoney } from "@/features/quotations/contract";
 import { changeOfferChoice, respondAvailability } from "@/server/quotations/acceptance-actions";
 import { CustomerQuotationDetails } from "./customer-comparison";
 import { serviceContracts } from "@/features/service-scope/contract";
+import { checkoutPath } from "@/features/checkout/contract";
 
 export function TripSelectionStatus({ status }: { status: ChoiceStatus }) {
   const appearance = status === "accepted" || status === "ready" ? "bg-success-surface text-success"
@@ -64,7 +65,7 @@ function ChoiceCard({ choice, request }: { choice: ChosenOffer; request: string 
     {status === "ready" && <ConfirmRequestChange label="Accept these terms" confirm="Accept exact terms"
       description="Save this version and its price for future payment. The demo creates no payment obligation, reservation or booking."
       action={changeOfferChoice.bind(null,request,choice.id,"accept")} />}
-    {status === "accepted" && <p className="text-label">These exact terms are saved. Payment is unavailable in the demo.</p>}
+    {status === "accepted" && <p className="text-label">These exact terms are saved.</p>}
     {["expired","unavailable","superseded","declined","revision_required"].includes(status) &&
       <Link href={customerComparisonPath(request)} className="focus-ring inline-flex min-h-11 items-center text-label font-semibold text-link">Review current offers</Link>}
     {!historical && status !== "cancelled" && <ConfirmRequestChange label={acceptedAt ? "Cancel accepted selection" : "Remove chosen offer"} confirm="Confirm removal" destructive
@@ -73,7 +74,9 @@ function ChoiceCard({ choice, request }: { choice: ChosenOffer; request: string 
   </article>;
 }
 
-export function TripReview({ request, choices, services, destination }: { request: string; choices: ChosenOffer[]; services: number; destination: string }) {
+export function TripReview({ request, choices, services, destination, checkout }: {
+  request: string; choices: ChosenOffer[]; services: number; destination: string; checkout?: {ready:boolean; history:boolean} | null;
+}) {
   const current = choices.filter(choice => !choice.historical);
   const history = choices.filter(choice => choice.historical && choice.acceptedAt);
   const priced = current.filter(({status}) => ["chosen","awaiting","ready","accepted"].includes(status));
@@ -90,6 +93,11 @@ export function TripReview({ request, choices, services, destination }: { reques
         <p className="text-label">{priced.length} of {services} requested services have a current choice.</p>
         <p className="border-t pt-2 font-semibold tabular-nums">{priced.length === services && services ? "Selected trip total" : "Partial trip total"} · {quotationMoney(total)}</p>
         <p className="text-label text-muted-foreground">Review or accept one service at a time. Acceptance saves the quoted terms without starting a payment, inventory hold or booking.</p>
+        {checkout && (checkout.ready || checkout.history) && <Button asChild className="mt-1 min-h-touch">
+          <Link href={checkoutPath(request)} prefetch={false}>{checkout.ready ? "Proceed to checkout" : "View payment orders"}</Link>
+        </Button>}
+        {checkout && !checkout.ready && !checkout.history && current.some(choice => choice.status === "accepted") &&
+          <p className="text-label text-muted-foreground">No demo payment policy applies to the accepted services.</p>}
       </section>
       <section className="min-w-0 space-y-3" aria-labelledby="chosen-offers">
       <h2 id="chosen-offers" className="text-section-title font-title">Chosen offers</h2>

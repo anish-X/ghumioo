@@ -9,6 +9,7 @@ import { serviceDate } from "@/features/travel-requests/service-schedule";
 import { limitAccountOperation } from "@/server/accounts/operation-limit";
 import { FoundationError, withActor } from "@/server/auth/authorization";
 import { foundationConfig } from "@/server/database/environment";
+import { lockGrantedLocations } from "@/server/geographic-matching/geography";
 import { audit } from "@/server/database/audit";
 import { requireOpportunityOrigin } from "@/server/opportunities/policy";
 import { opportunityRevision, requestLines, requestScope } from "@/server/opportunities/requests";
@@ -119,15 +120,62 @@ export async function readTripReview(headers: Headers, input: unknown) {
   if (!fixtureAcceptanceEnabled()) throw missing();
   return withActor(headers, async (client, actor, assertCurrent) => {
     const id = parse(z.uuid(),input);
-    const request = await requestScope(client,id,"share",actor.id);
-    if (request.status === "draft") throw missing();
-    const comparison = await comparisonScope(client,id,actor.id,request);
-    const { rows } = await client.query<ChoiceRow>(choiceRows + " WHERE (c.request_id,c.customer_id)=($1,$2) ORDER BY c.chosen_at DESC,c.id", [id,actor.id]);
-    const choices = rows.map(row => viewChoice(row,{ revision: request.revision, cancelled: request.status === "cancelled",
-      live: hasExactOffer(comparison,row.offerId,row.version) }));
+    const review = await tripReviewForOwner(client,id,actor.id);
     await assertCurrent();
-    return { choices, services: comparison.lines.length, destination: request.destination, revision: request.revision };
+    return review;
   });
+}
+
+export async function tripReviewForOwner(client: PoolClient, id: string, owner: string) {
+  const request = await requestScope(client,id,"share",owner);
+  if (request.status === "draft") throw missing();
+  const comparison = await comparisonScope(client,id,owner,request);
+  const { rows } = await client.query<ChoiceRow>(choiceRows + " WHERE (c.request_id,c.customer_id)=($1,$2) ORDER BY c.chosen_at DESC,c.id", [id,owner]);
+  const choices = rows.map(row => viewChoice(row,{revision:request.revision,cancelled:request.status === "cancelled",
+    live:hasExactOffer(comparison,row.offerId,row.version)}));
+  return {choices,services:comparison.lines.length,destination:request.destination,revision:request.revision};
+}
+
+export async function lockCheckoutChoices(client: PoolClient, requestId: string, owner: string, selected: string[]) {
+  if (!fixtureAcceptanceEnabled()) throw missing();
+  const { rows: targets } = await client.query<{ id: string; organization: string; opportunity: string }>(
+    `SELECT c.id,c.organization_id AS organization,b.opportunity_id AS opportunity
+     FROM consumer_offer_choice c JOIN supplier_quotation b ON b.id=c.source_quotation_id
+     WHERE (c.request_id,c.customer_id)=($1,$2) AND c.id=ANY($3::uuid[])
+     ORDER BY c.organization_id,b.opportunity_id,c.id`,[requestId,owner,selected],
+  );
+  if (targets.length !== selected.length) throw missing();
+  const organizations = [...new Set(targets.map(target => target.organization))];
+  await client.query("SELECT id FROM organization WHERE id=ANY($1::uuid[]) ORDER BY id FOR SHARE",[organizations]);
+  const request = await requestScope(client,requestId,true,owner);
+  // Batch the authority locks used by acceptance before evaluating the same
+  // exact offer projection for all selected lines. Its joins recheck category,
+  // consent, grant, supplier eligibility and geographic evidence after locking.
+  const {rows:grants} = await client.query<{id:string; geographic:boolean}>(`
+    SELECT g.id,g.match_job_id IS NOT NULL AS geographic
+    FROM supplier_opportunity g JOIN supplier_profile s ON s.organization_id=g.organization_id
+    JOIN supplier_application a ON a.id=g.application_id AND a.organization_id=g.organization_id
+    JOIN travel_opportunity_consent c ON (c.request_id,c.revision,c.policy_version)=(g.request_id,g.revision,g.policy_version)
+    WHERE g.request_id=$1 AND g.id=ANY($2::uuid[]) ORDER BY g.organization_id,g.id FOR SHARE OF g,s,a,c`,
+  [requestId,targets.map(target => target.opportunity)]);
+  const geography = await lockGrantedLocations(client,grants.filter(grant => grant.geographic).map(grant => grant.id));
+  const lockedGrants = new Set(grants.filter(grant => !grant.geographic || geography.has(grant.id)).map(grant => grant.id));
+  const available = new Set(targets.filter(target => lockedGrants.has(target.opportunity)).map(target => target.id));
+  await client.query(`SELECT 1 FROM consumer_offer_choice c JOIN supplier_quotation_revision v
+    ON (v.quotation_id,v.version)=(c.source_quotation_id,c.offer_version)
+    JOIN "user" u ON u.id=v.submitted_by JOIN organization_membership m ON (m.organization_id,m.user_id)=(c.organization_id,u.id)
+    WHERE c.id=ANY($1::uuid[]) ORDER BY u.id,m.organization_id FOR SHARE OF u,m`,[selected]);
+  await client.query(`SELECT 1 FROM consumer_offer_choice c JOIN consumer_availability_response d ON d.choice_id=c.id
+    JOIN "user" u ON u.id=d.actor_id JOIN organization_membership m ON (m.organization_id,m.user_id)=(c.organization_id,u.id)
+    WHERE c.id=ANY($1::uuid[]) ORDER BY u.id,m.organization_id FOR SHARE OF u,m`,[selected]);
+  // Re-read authority after waiting for grant, organization and actor locks.
+  const current = await requestScope(client,requestId,false,owner);
+  const comparison = await comparisonScope(client,requestId,owner,current);
+  const {rows} = await client.query<ChoiceRow>(choiceRows + " WHERE c.id=ANY($1::uuid[])",[selected]);
+  return {revision:request.revision,choices:rows.map(row => viewChoice(row,{
+    revision:current.revision,cancelled:current.status === "cancelled",
+    live:available.has(row.id) && hasExactOffer(comparison,row.offerId,row.version),
+  }))};
 }
 
 export function chooseConsumerOffer(headers: Headers, input: unknown) {

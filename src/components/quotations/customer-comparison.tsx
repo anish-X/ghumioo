@@ -90,7 +90,9 @@ export function QuotationComparisonLine({ requestId, revision, line, highestFirs
   );
 }
 
-export function CustomerQuotationDetails({ category, quotation, priceFirst = false }: { category: OpportunityCategory; quotation: CustomerQuotation; priceFirst?: boolean }) {
+export function CustomerQuotationDetails({ category, quotation, priceFirst = false, compact = false }: {
+  category: OpportunityCategory; quotation: CustomerQuotation; priceFirst?: boolean; compact?: boolean;
+}) {
   const { offer, price, validUntil, destinations } = quotation;
   const heading = useId();
   const pricePanel = <section aria-labelledby={`${heading}-quoted-price`}
@@ -101,7 +103,7 @@ export function CustomerQuotationDetails({ category, quotation, priceFirst = fal
     <p className="text-label text-muted-foreground">Valid until <OpportunityTime date={validUntil} /></p>
   </section>;
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,300px)]">
+    <div className={`grid items-start gap-4 ${compact ? "grid-cols-[minmax(0,1fr)]" : "lg:grid-cols-[minmax(0,1fr)_minmax(0,300px)]"}`}>
       {priceFirst && pricePanel}
       <div className={`space-y-4 ${priceFirst ? "lg:col-start-1 lg:row-start-1" : ""}`}>
         <section aria-labelledby={`${heading}-quoted-service`} className="space-y-3 rounded-xl border p-4 sm:p-5">

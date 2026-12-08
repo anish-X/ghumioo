@@ -11,6 +11,8 @@ import { hasGeographicOperator } from "@/server/geographic-matching/workspaces";
 import { FoundationError, hasPlatformAccess, withActor } from "@/server/auth/authorization";
 import { quotationStaff } from "@/server/quotations/oversight";
 import { automaticQuotationPublicationEnabled } from "@/server/quotations/publication-policy";
+import { checkoutStaff } from "@/server/checkout/orders";
+import { checkoutOperationsPath } from "@/features/checkout/contract";
 
 export const metadata: Metadata = { title: "Platform operations · Ghumioo", robots: accountRobots };
 
@@ -19,8 +21,9 @@ export default async function OperationsLayout({ children }: { children: ReactNo
   const operator = await withActor(await headers(), async (client, actor) => {
     const platform = await hasPlatformAccess(client, actor);
     const quotations = Boolean(await quotationStaff(client, actor.id));
-    if (!platform && !quotations) return null;
-    return { name: actor.name, platform, quotations, geographic: platform && Boolean(geographicMode()) && await hasGeographicOperator(client, actor.id) };
+    const checkout = await checkoutStaff(client, actor.id);
+    if (!platform && !quotations && !checkout) return null;
+    return { name: actor.name, platform, quotations, checkout, geographic: platform && Boolean(geographicMode()) && await hasGeographicOperator(client, actor.id) };
   }).catch((error: unknown) => {
     if (error instanceof FoundationError && (error.code === "unauthenticated" || error.code === "forbidden")) return null;
     throw error;
@@ -29,7 +32,7 @@ export default async function OperationsLayout({ children }: { children: ReactNo
   if (!operator) return children;
 
   return <div data-workspace-shell="operations" className="flex flex-1 flex-col bg-(--workspace-canvas)">
-    <WorkspaceHeader name="Operations" home={operator.platform ? base : `${base}/quotations`} main="operations-main">
+    <WorkspaceHeader name="Operations" home={operator.platform ? base : operator.quotations ? `${base}/quotations` : checkoutOperationsPath} main="operations-main">
       <PrivateLink fullPage className={workspaceLink} href="/account" aria-label="Personal account">
         <span className="sm:hidden">Account</span><span className="hidden sm:inline">Personal account</span>
       </PrivateLink>
@@ -38,9 +41,9 @@ export default async function OperationsLayout({ children }: { children: ReactNo
     <WorkspaceColumns main="operations-main" context={<>
         <div className="bg-brand-navy px-3 py-2.5 text-white lg:p-4">
           <p className="wrap-anywhere text-label font-semibold">{operator.name}</p>
-          <p className="mt-0.5 text-xs text-white/85">{operator.platform ? "Platform administrator" : "Quotation staff"}</p>
+          <p className="mt-0.5 text-xs text-white/85">{operator.platform ? "Platform administrator" : operator.quotations ? "Quotation staff" : "Payment order reviewer"}</p>
         </div>
-        <OperationsNavigation geographic={operator.geographic} quotationMode={operator.quotations ? "management"
+        <OperationsNavigation checkout={operator.checkout} geographic={operator.geographic} quotationMode={operator.quotations ? "management"
           : automaticQuotationPublicationEnabled() ? "hidden" : "legacy"} platform={operator.platform} />
     </>}>
       {children}

@@ -1798,3 +1798,154 @@ test("acceptance survives app and PostgreSQL restart with exact accepted values"
   await expect(old.getByText(/Selection closed/)).toBeVisible();
   await capture(operator,"acceptance-staff");
 });
+
+const checkoutState = ".local-demo/browser-verification-5c4-1.json";
+
+test("checkout saves individual and combined orders with exact independent allocations", async ({browser}) => {
+  test.skip(process.env.GHUMIOO_CHECKOUT_DEMO !== "true","Run against the persistent synthetic checkout demo.");
+  test.setTimeout(540_000);
+  const traveller = await login(browser,"traveller");
+  const lodge = await login(browser,"hotel-foothills");
+  const carrier = await login(browser,"transport",true);
+  const guide = await login(browser,"experiences");
+  const services = ["hotel","transport","bus","tour"] as const;
+  const anchors = {hotel:"Pokhara",transport:"Kathmandu",bus:"Kathmandu",tour:"Pokhara"};
+  const request = await createRequest(traveller,false,[...services],{
+    origin:"Kathmandu",anchors,schedules:{
+      hotel:{start:futureDay(12),end:futureDay(15),adults:2,children:1},
+      transport:{start:futureDay(11),time:"09:15",adults:5,children:1},
+      bus:{start:futureDay(14),time:"08:00",adults:8,children:0},
+      tour:{adults:3,children:1,hours:4},
+    },
+  });
+  for (const service of services) await expectMatching(traveller,service,"Suppliers notified",anchors[service]);
+  await hotelOpportunity(lodge,"hotel-foothills",request);
+  await setHotelQuote(lodge,"2600",1,{children:"1"});
+  await openTourFromNotice(guide,request);
+  await submitTour(guide,"4700",1,"Per group");
+  await openQuote(carrier,"transport","transport");
+  await quote(carrier,"transport","9000",false,1,"Advance scheduling required.");
+  await carrier.goto(origin+"/account");
+  await openQuote(carrier,"transport","bus");
+  await quote(carrier,"bus","8600",false,1,"Advance scheduling required.");
+  for (const service of services) {
+    await compareHotel(traveller,request,4);
+    await reviewChoice(traveller,request,service);
+    if (service === "tour") {
+      await requestReconfirmation(traveller,service);
+      await supplierAvailability(guide,"experiences",service);
+      await guide.getByRole("button",{name:"Confirm dates and terms",exact:true}).first().click();
+      await expect(guide.getByText("Ready for acceptance",{exact:true}).first()).toBeVisible();
+      await traveller.reload();
+    }
+    await acceptTerms(traveller,service);
+  }
+
+  const checkout = request+"/checkout";
+  await openLink(traveller,traveller.getByRole("link",{name:"Proceed to checkout",exact:true}));
+  await expect(traveller).toHaveURL(checkout);
+  await expect(traveller.getByRole("checkbox")).toHaveCount(4);
+  if (process.env.GHUMIOO_DEMO_EVIDENCE) await capture(traveller,"four-service-checkout");
+  if (process.env.GHUMIOO_TEST_DEMO_PREVIEW === "true") {
+    const session = await traveller.context().storageState();
+    const samples = [];
+    for (let sample=0; sample<3; sample++) {
+      const context = await browser.newContext({storageState:session,viewport:{width:1440,height:900}});
+      const preview = await context.newPage();
+      try {
+        for (const condition of ["cold","warm"]) {
+          const response = await preview.goto(checkout);
+          expect(response?.headers()["cache-control"]).toContain("no-store");
+          await expect(preview.getByRole("button",{name:"Save payment order"})).toBeEnabled();
+          samples.push({condition,...await preview.evaluate(() => {
+            const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming;
+            return {ttfbMs:Math.round(navigation.responseStart),domContentLoadedMs:Math.round(navigation.domContentLoadedEventEnd)};
+          })});
+        }
+      } finally {
+        await context.close();
+      }
+    }
+    console.log("Four-service checkout preview timings",JSON.stringify(samples));
+  }
+  const singleOrders:Record<string,string> = {};
+  for (const service of services) {
+    for (const other of services.filter(other => other!==service)) {
+      await traveller.getByRole("checkbox",{name:categoryNames[other],exact:true}).uncheck();
+    }
+    if (service==="bus") await traveller.getByRole("radio",{name:/Fixed advance/}).check();
+    await traveller.getByRole("button",{name:"Save payment order",exact:true}).click();
+    await expect(traveller.getByRole("heading",{name:"Payment order saved",exact:true})).toBeVisible();
+    const lines = traveller.getByRole("region",{name:"Included services"});
+    await expect(lines.getByRole("article")).toHaveCount(1);
+    await expect(lines.getByRole("heading",{name:categoryNames[service]})).toBeVisible();
+    singleOrders[service]=traveller.url();
+    await traveller.getByRole("button",{name:"Close payment order",exact:true}).click();
+    const dialog = traveller.getByRole("dialog",{name:"Close payment order"});
+    await dialog.getByRole("button",{name:"Close order",exact:true}).click();
+    await expect(traveller.getByRole("heading",{name:"Payment order closed",exact:true})).toBeVisible();
+    await openLink(traveller,traveller.getByRole("link",{name:"Back to checkout",exact:true}));
+  }
+
+  const operator = await login(browser,"operator");
+  await openInternalQuote(operator,request,"bus",1,"published");
+  const hold = operator.getByRole("button",{name:"Hold for review",exact:true});
+  await operator.locator("#reason-hold").selectOption("policy_concern");
+  await hold.click();
+  const release = operator.getByRole("button",{name:"Release anonymous offer",exact:true});
+  await expect(release).toBeVisible();
+  await traveller.getByRole("button",{name:"Save payment order",exact:true}).click();
+  const changed = traveller.getByRole("alert").filter({hasText:"Bus Rentals changed or became unavailable"});
+  await expect(changed).toBeFocused();
+  await expect(traveller).toHaveURL(checkout);
+  await release.click();
+  await expect(hold).toBeVisible();
+  await traveller.reload();
+
+  const nextTab = await login(browser,"traveller",true);
+  await nextTab.goto(checkout);
+  const payable = (page:Page) => page.getByRole("region",{name:"Order summary"});
+  for (const page of [traveller,nextTab]) {
+    for (const option of [/25% advance/,/30% advance/,/Fixed advance/]) await page.getByRole("radio",{name:option}).check();
+    await expect(payable(page).getByText("NPR 12,700.00",{exact:true})).toBeVisible();
+    await expect(payable(page).getByText("NPR 25,600.00",{exact:true})).toBeVisible();
+  }
+  const saveStarted = performance.now();
+  await Promise.all([traveller,nextTab].map(page => page.getByRole("button",{name:"Save payment order",exact:true}).click()));
+  for (const page of [traveller,nextTab]) await expect(page.getByRole("heading",{name:"Payment order saved",exact:true})).toBeVisible();
+  console.log("Two-tab checkout save to visible order",Math.round(performance.now()-saveStarted),"ms");
+  expect(traveller.url()).toBe(nextTab.url());
+  const order = traveller.url();
+  await expect(traveller.getByRole("region",{name:"Included services"}).getByRole("article")).toHaveCount(4);
+  await expect(payable(traveller).getByText("NPR 38,300.00",{exact:true})).toBeVisible();
+  await expect(payable(traveller).getByText("NPR 12,700.00",{exact:true})).toBeVisible();
+  await expect(payable(traveller).getByText("NPR 25,600.00",{exact:true})).toBeVisible();
+  await expectPrivate(traveller,order,[profiles.transport!.name,profiles.transport!.email,profiles.experiences!.email,profiles["hotel-foothills"]!.name]);
+  if (process.env.GHUMIOO_DEMO_EVIDENCE) await capture(traveller,"four-service-order");
+  const outsider = await login(browser,"other-traveller");
+  expect((await outsider.goto(order))?.status()).toBe(404);
+  expect((await carrier.goto(order))?.status()).toBe(404);
+  expect((await outsider.goto(origin+"/operations/foundation/payment-orders"))?.status()).toBe(404);
+  expect((await carrier.goto(origin+"/operations/foundation/payment-orders"))?.status()).toBe(404);
+  await operator.goto(origin+"/operations/foundation");
+  await openLink(operator,operator.getByRole("navigation",{name:"Operations navigation"}).getByRole("link",{name:"Payment orders",exact:true}));
+  await expect(operator.getByRole("heading",{name:"Payment order oversight",exact:true})).toBeVisible();
+  await expect(operator.getByRole("heading",{name:`Order ${new URL(order).pathname.split("/").at(-1)}`,exact:true})).toBeVisible();
+  if (process.env.GHUMIOO_DEMO_EVIDENCE) await capture(operator,"operations-orders");
+  await writeFile(checkoutState,JSON.stringify({request,order,singleOrders}),{mode:0o600});
+});
+
+test("checkout order and allocation history survives the demo application and database restart", async ({browser}) => {
+  test.skip(process.env.GHUMIOO_CHECKOUT_DEMO_RESTART !== "true","Run after restarting the persistent demo and PostgreSQL.");
+  const saved = JSON.parse(await readFile(checkoutState,"utf8")) as {request:string;order:string;singleOrders:Record<string,string>};
+  const traveller = await login(browser,"traveller",true);
+  const onCurrentOrigin = (url:string) => origin+new URL(url).pathname;
+  await traveller.goto(onCurrentOrigin(saved.order));
+  await expect(traveller.getByRole("heading",{name:/Payment order (saved|expired)/})).toBeVisible();
+  await expect(traveller.getByRole("region",{name:"Included services"}).getByRole("article")).toHaveCount(4);
+  await expect(traveller.getByRole("region",{name:"Order summary"}).getByText("NPR 12,700.00",{exact:true})).toBeVisible();
+  for (const order of Object.values(saved.singleOrders)) {
+    await traveller.goto(onCurrentOrigin(order));
+    await expect(traveller.getByRole("heading",{name:"Payment order closed",exact:true})).toBeVisible();
+  }
+});

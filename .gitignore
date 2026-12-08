@@ -123,3 +123,8 @@ references/
 /docs/recovery/phase-5ux8-evidence/*
 !/docs/recovery/phase-5ux8-evidence/*.png
 !/docs/recovery/phase-5ux8-evidence/README.md
+
+!/docs/recovery/phase-5c4-1-evidence/
+/docs/recovery/phase-5c4-1-evidence/*
+!/docs/recovery/phase-5c4-1-evidence/*.png
+!/docs/recovery/phase-5c4-1-evidence/README.md

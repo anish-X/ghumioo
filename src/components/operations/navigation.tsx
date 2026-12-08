@@ -1,9 +1,10 @@
 "use client";
 
-import { Building2, ClipboardCheck, Clock3, FileSearch, LayoutDashboard, ListChecks, Network, Send, UsersRound } from "lucide-react";
+import { Building2, ClipboardCheck, Clock3, FileSearch, LayoutDashboard, ListChecks, Network, ReceiptText, Send, UsersRound } from "lucide-react";
 import { AuthenticatedNavigation } from "@/components/authenticated/navigation";
 import { matchingPath } from "@/features/opportunities/contract";
 import { reviewPath } from "@/features/supplier-onboarding/application";
+import { checkoutOperationsPath } from "@/features/checkout/contract";
 
 const base = "/operations/foundation";
 const menu = [
@@ -12,17 +13,23 @@ const menu = [
   { href: matchingPath, label: "Matching", icon: Network, group: "Requests and offers" },
   { href: `${base}/grants`, label: "Opportunities", icon: Send, group: "Requests and offers" },
   { href: `${base}/quotations`, label: "Fixture offer review", icon: FileSearch, group: "Requests and offers" },
+  { href: checkoutOperationsPath, label: "Payment orders", icon: ReceiptText, group: "Requests and offers" },
   { href: reviewPath, label: "Supplier applications", icon: ClipboardCheck, group: "Suppliers" },
   { href: `${base}/supplier-organizations`, label: "Supplier organizations", icon: Building2, group: "Suppliers" },
   { href: `${base}/users`, label: "User administration", icon: UsersRound, group: "Platform" },
   { href: `${base}/activity`, label: "Audit and activity", icon: Clock3, group: "Platform" },
 ];
 
-export function OperationsNavigation({ geographic, quotationMode, platform }: {
+export function OperationsNavigation({ checkout, geographic, quotationMode, platform }: {
+  checkout: boolean;
   geographic: boolean; quotationMode: "management" | "legacy" | "hidden"; platform: boolean;
 }) {
   const quotationPath = `${base}/quotations`;
-  const items = menu.filter(item => item.href === quotationPath ? quotationMode !== "hidden" : platform).map(item => {
+  const items = menu.filter(item => {
+    if (item.href === checkoutOperationsPath) return checkout;
+    if (item.href === quotationPath) return quotationMode !== "hidden";
+    return platform;
+  }).map(item => {
     if (geographic && item.href === matchingPath) return { ...item, href: `${base}/geographic-matching`, label: "Geographic matching" };
     if (quotationMode === "management" && item.href === quotationPath) return { ...item, label: "Quotation management" };
     return item;

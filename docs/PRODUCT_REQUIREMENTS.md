@@ -1,6 +1,6 @@
 # Ghumioo product requirements
 
-**Status** · Phase 5C.3R adds service-level schedules and exact-version acceptance in the local demo. Production acceptance, payments and contact disclosure require separate approval.
+**Status** · The local demo supports exact-version acceptance and synthetic checkout orders for eligible consumer quotes. Production acceptance, payments, bookings and contact disclosure require separate approval. [Commercial readiness](recovery/164_PHASE_5C4_COMMERCIAL_READINESS.md) · [Checkout foundation](recovery/170_PHASE_5C4_1_CHECKOUT_CONTRACT.md)
 
 Ghumioo is a Nepal-first marketplace where travellers can discover, compare and book local travel services, or request private offers for a trip that needs customization. Suppliers manage what they sell and which requests they answer. Agencies use a separate workspace for bulk and multi-service procurement.
 

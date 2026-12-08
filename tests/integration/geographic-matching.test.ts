@@ -19,6 +19,7 @@ import { changeReplacementDraft, createTravelRequest, readReplacementDraft, save
 import { startFoundation } from "../support/foundation";
 import { distanceFixtures, originPoint } from "../support/geographic-fixtures";
 import { approveFixtureSupplier, fixtureUserId, submittedFixture } from "../support/opportunities";
+import { closeCheckoutOrder, createCheckoutOrder, readCheckout, readCheckoutOrder, readCheckoutOversight } from "@/server/checkout/orders";
 
 vi.mock(import("@/server/opportunities/policy"), async (original) => ({
   ...await original(),
@@ -417,12 +418,77 @@ test("geographic hotel publication preserves room-night arithmetic, exact proven
     });
     expect((await app.admin.query("SELECT count(*)::int AS count FROM consumer_offer_acceptance WHERE choice_id=$1",[choice.choice])).rows)
       .toEqual([{count:1}]);
+    vi.stubEnv("GHUMIOO_CHECKOUT_FIXTURES","true");
+    expect((await readCheckout(owner.session,id)).choices[0]?.options).toEqual([]);
+    const policyRows = await app.admin.query<{id:string;mode:string}>(`
+      INSERT INTO consumer_demo_payment_policy(category_id,organization_id,mode,version,status,effective_from,window_minutes,basis_points)
+      VALUES ('hotels-stays',$1,'full',1,'active','2026-01-01T00:00:00Z',30,NULL),
+        ('hotels-stays',$1,'percentage',1,'active','2026-01-01T00:00:00Z',30,2500)
+      RETURNING id,mode`,[lodge.organization]);
+    const full = policyRows.rows.find(policy => policy.mode === "full")!.id;
+    const advance = policyRows.rows.find(policy => policy.mode === "percentage")!.id;
+    const checkoutCommand = {request:id,command:randomUUID(),items:[{choice:choice.choice,policy:advance}]};
+    await expect(readCheckout(outsider.session,id)).rejects.toMatchObject({code:"missing"});
+    await expect(createCheckoutOrder(owner.session,checkoutCommand)).rejects.toMatchObject({code:"forbidden"});
+    await expect(createCheckoutOrder(mut(owner),{...checkoutCommand,amount:"1"})).rejects.toMatchObject({code:"invalid"});
+    await expect(createCheckoutOrder(mut(owner),{...checkoutCommand,items:[{choice:choice.choice,policy:randomUUID()}]}))
+      .rejects.toMatchObject({code:"conflict"});
+    const saved = await Promise.all([
+      createCheckoutOrder(mut(owner),checkoutCommand),
+      createCheckoutOrder(mut(owner),{...checkoutCommand,command:randomUUID()}),
+      createCheckoutOrder(mut(owner),checkoutCommand),
+    ]);
+    expect(saved.every(result => result.id === saved[0]!.id && !result.overlap)).toBe(true);
+    const orderId = saved[0]!.id;
+    expect(await createCheckoutOrder(mut(owner),{...checkoutCommand,command:randomUUID(),items:[{choice:choice.choice,policy:full}]}))
+      .toEqual({id:orderId,overlap:true});
+    expect(await readCheckoutOrder(owner.session,id,orderId)).toMatchObject({
+      order:{total:"1575000",required:"393750",balance:"1181250",expired:false},
+      items:[{version:1,policyVersion:1,dates:{start:"2099-01-12",end:"2099-01-15"},live:true}],
+    });
+    await expect(readCheckoutOrder(outsider.session,id,orderId)).rejects.toMatchObject({code:"missing"});
+    await expect(readCheckoutOrder(lodge.session,id,orderId)).rejects.toMatchObject({code:"missing"});
+    await expect(readCheckoutOversight(operator.session)).rejects.toMatchObject({code:"missing"});
+    await app.admin.query(`INSERT INTO consumer_checkout_staff(user_id,auth_generation)
+      SELECT id,decision_auth_generation FROM "user" WHERE id=$1`,[operator.id]);
+    expect(await readCheckoutOversight(operator.session)).toEqual(expect.arrayContaining([expect.objectContaining({id:orderId})]));
+    await app.admin.query("UPDATE consumer_checkout_staff SET revoked_at=clock_timestamp() WHERE user_id=$1",[operator.id]);
+    await expect(readCheckoutOversight(operator.session)).rejects.toMatchObject({code:"missing"});
+    await expect(app.app.query("UPDATE consumer_checkout_order SET required_minor=1 WHERE false")).rejects.toMatchObject({code:"42501"});
+    await expect(app.app.query("DELETE FROM consumer_checkout_claim WHERE false")).rejects.toMatchObject({code:"42501"});
+    await expect(app.app.query("INSERT INTO consumer_demo_payment_policy DEFAULT VALUES")).rejects.toMatchObject({code:"42501"});
+    expect((await app.admin.query("SELECT count(*)::int AS count FROM consumer_checkout_order WHERE request_id=$1",[id])).rows)
+      .toEqual([{count:1}]);
+    await app.admin.query("UPDATE supplier_profile SET eligibility_status='ineligible' WHERE organization_id=$1",[lodge.organization]);
+    await expect(createCheckoutOrder(mut(owner),{...checkoutCommand,command:randomUUID()}))
+      .rejects.toMatchObject({code:"conflict",message:expect.stringContaining("Hotels & Stays")});
+    await app.admin.query("UPDATE supplier_profile SET eligibility_status='eligible' WHERE organization_id=$1",[lodge.organization]);
     await decision(1,1,"hold","policy_concern");
+    await expect(createCheckoutOrder(mut(owner),{...checkoutCommand,command:randomUUID()})).rejects.toMatchObject({code:"conflict"});
+    expect((await readCheckoutOrder(owner.session,id,orderId)).items[0]?.live).toBe(false);
     await expect(readFixturePayableInput(owner.session,choice)).rejects.toMatchObject({code:"conflict"});
     expect((await readTripReview(owner.session,id)).choices[0]).toMatchObject({status:"unavailable",acceptedAt:expect.any(Date)});
     expect((await compare()).count).toBe(0);
     await decision(1,2,"release",null);
     expect((await compare()).count).toBe(1);
+    await expect(closeCheckoutOrder(mut(outsider),id,orderId)).rejects.toMatchObject({code:"missing"});
+    await Promise.all([closeCheckoutOrder(mut(owner),id,orderId),closeCheckoutOrder(mut(owner),id,orderId)]);
+    expect((await readCheckoutOrder(owner.session,id,orderId)).order).toMatchObject({closed:true,required:"393750"});
+    const reopened = await createCheckoutOrder(mut(owner),{...checkoutCommand,command:randomUUID(),items:[{choice:choice.choice,policy:full}]});
+    expect(reopened.id).not.toBe(orderId);
+    expect((await readCheckoutOrder(owner.session,id,reopened.id)).order).toMatchObject({required:"1575000",balance:"0"});
+    await closeCheckoutOrder(mut(owner),id,reopened.id);
+    const {rows:[shortPolicy]} = await app.admin.query<{id:string}>(`
+      INSERT INTO consumer_demo_payment_policy(category_id,organization_id,mode,version,status,effective_from,effective_until,window_minutes,basis_points)
+      VALUES ('hotels-stays',$1,'percentage',2,'active',clock_timestamp(),clock_timestamp()+interval '4 seconds',30,2500)
+      RETURNING id`,[lodge.organization]);
+    const timed = await createCheckoutOrder(mut(owner),{...checkoutCommand,command:randomUUID(),items:[{choice:choice.choice,policy:shortPolicy!.id}]});
+    await vi.waitFor(async () => {
+      expect((await readCheckoutOrder(owner.session,id,timed.id)).order).toMatchObject({expired:true,required:"393750"});
+    },{timeout:6500,interval:250});
+    const afterExpiry = await createCheckoutOrder(mut(owner),{...checkoutCommand,command:randomUUID(),items:[{choice:choice.choice,policy:full}]});
+    expect(afterExpiry).toMatchObject({overlap:false});
+    expect(afterExpiry.id).not.toBe(timed.id);
     await expect(readCustomerOffer(outsider.session,id,first.id,"1")).rejects.toMatchObject({code:"missing"});
     await app.admin.query(`UPDATE "user" SET status='suspended' WHERE id=$1`,[lodge.id]);
     expect((await compare()).count).toBe(0);
@@ -441,7 +507,26 @@ test("geographic hotel publication preserves room-night arithmetic, exact proven
   } finally {
     vi.stubEnv("GHUMIOO_AUTO_QUOTATION_FIXTURES","false");
     vi.stubEnv("GHUMIOO_HOTEL_QUOTATION_FIXTURES","false");
+    vi.stubEnv("GHUMIOO_CHECKOUT_FIXTURES","false");
   }
+});
+
+test("rounds synthetic NPR advances in PostgreSQL and resolves effective policy versions", async () => {
+  const {rows:[policy]} = await app.admin.query<{id:string}>(`
+    INSERT INTO consumer_demo_payment_policy(category_id,organization_id,mode,version,status,effective_from,window_minutes,basis_points)
+    VALUES ('transport',$1,'percentage',1,'active','2026-01-01T00:00:00Z',30,2500) RETURNING id`,[serving.organization]);
+  const options = (total:number, at:string) => app.app.query(
+    "SELECT policy_id,required_minor,balance_minor FROM consumer_demo_payment_options('transport',$1,$2,$3)",
+    [serving.organization,total,at],
+  );
+  expect((await options(1,"2026-12-01")).rows).toEqual([]);
+  expect((await options(2,"2026-12-01")).rows).toEqual([{policy_id:policy!.id,required_minor:"1",balance_minor:"1"}]);
+  expect((await options(100000000000,"2026-12-01")).rows).toEqual([{policy_id:policy!.id,required_minor:"25000000000",balance_minor:"75000000000"}]);
+  await app.admin.query(`
+    INSERT INTO consumer_demo_payment_policy(category_id,organization_id,mode,version,status,effective_from,window_minutes,basis_points)
+    VALUES ('transport',$1,'percentage',2,'retired','2027-01-01T00:00:00Z',30,2500)`,[serving.organization]);
+  expect((await options(100,"2027-02-01")).rows).toEqual([]);
+  await expect(app.admin.query("DELETE FROM consumer_demo_payment_policy WHERE id=$1",[policy!.id])).rejects.toMatchObject({code:"42501"});
 });
 
 

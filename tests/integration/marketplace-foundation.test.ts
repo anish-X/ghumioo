@@ -299,7 +299,7 @@ describe("tenant authorization and database integrity", () => {
   });
 });
 
-test("revalidates allowable travel return context and keeps commercial tables outside the foundation", async () => {
+test("revalidates travel return context and limits the commercial schema to synthetic checkout", async () => {
   const tampered = "/custom-trips?source=bus-rentals&origin=unknown&listing=other-tenant&passengers=999&vehicle=truck&notes=private&email=hidden";
   expect(safeReturnPath(tampered)).toBe("/custom-trips?source=bus-rentals");
   expect(safeReturnPath("/custom-trips?source=bus-rentals&listing=demo-charter-001")).toContain("listing=demo-charter-001");
@@ -307,7 +307,10 @@ test("revalidates allowable travel return context and keeps commercial tables ou
     expect(safeReturnPath(next)).toBe("/account");
   }
   const { rows } = await app.admin.query(
-    "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name ~ 'quote|payment|booking'",
+    `SELECT table_name FROM information_schema.tables WHERE table_schema='public'
+      AND table_name ~ 'quote|payment|booking|checkout|settlement|refund' ORDER BY table_name`,
   );
-  expect(rows).toHaveLength(0);
+  expect(rows.map(row => row.table_name)).toEqual([
+    "consumer_checkout_claim","consumer_checkout_closure","consumer_checkout_item","consumer_checkout_order","consumer_checkout_staff","consumer_demo_payment_policy",
+  ]);
 });

@@ -106,3 +106,11 @@ GRANT INSERT (request_id,customer_id,request_revision,service_line_id,category_i
 GRANT INSERT (choice_id,start_date,end_date) ON consumer_availability_proposal TO :"runtime_role";
 GRANT INSERT (choice_id,outcome,actor_id,actor_generation,membership_generation) ON consumer_availability_response TO :"runtime_role";
 GRANT INSERT (choice_id) ON consumer_offer_acceptance TO :"runtime_role";
+
+-- Checkout rows are immutable. The only write path derives snapshots inside PostgreSQL.
+GRANT SELECT ON consumer_demo_payment_policy,consumer_checkout_order,consumer_checkout_item,
+  consumer_checkout_claim,consumer_checkout_staff TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION consumer_demo_payment_options(text,uuid,bigint,timestamptz),
+  save_consumer_demo_checkout(text,uuid,integer,uuid,uuid[],uuid[]) TO :"runtime_role";
+GRANT SELECT ON consumer_checkout_closure TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION close_consumer_demo_checkout(text,uuid,uuid) TO :"runtime_role";
