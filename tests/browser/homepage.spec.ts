@@ -9,7 +9,7 @@ test("renders the homepage collections and identifies sample inventory", async (
   const main = page.getByRole("main");
   await expect(main.getByRole("heading", { level: 2 })).toHaveText([
     "Travel ideas", "Popular destinations", "Recommended experiences", "Hotels and stays",
-    "Adventure activities", "Seasonal travel ideas", "Travel inspiration", "Travel bidding",
+    "Adventure activities", "Seasonal travel ideas", "Travel inspiration", "Get custom travel quotes",
     "Why explore with Ghumioo?", "For Nepal’s travel businesses",
   ]);
   await expect(main.getByRole("region", { name: "Recommended experiences" }).getByText("per guest").first()).toBeVisible();
@@ -22,11 +22,12 @@ test("renders the homepage collections and identifies sample inventory", async (
   await expect(previous).toBeEnabled();
   await previous.click();
   await expect(previous).toBeDisabled();
-  const bidding = main.getByRole("region", { name: "Travel bidding" });
+  const bidding = main.getByRole("region", { name: "Get custom travel quotes" });
   await expect(bidding.getByRole("listitem")).toHaveCount(4);
-  await bidding.getByRole("link", { name: "Explore Travel Bidding" }).click();
+  await bidding.getByRole("link", { name: "Get custom travel quotes" }).click();
   await expect(page).toHaveURL(/\/custom-trips$/);
-  await expect(page.getByText(/Travel quotation requests will open/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Your trip. Your requirements." })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue planning" })).toBeVisible();
 });
 
 test("opens every category from the phone homepage and supports hero search", async ({ browser, baseURL }) => {
@@ -89,7 +90,7 @@ test("keeps the desktop category navigation within the viewport at its breakpoin
   await page.goto("/");
   await page.evaluate(() => document.fonts.ready);
   const nav = page.getByRole("navigation", { name: "Marketplace categories" });
-  await expect(nav.getByRole("link", { name: "Travel Bidding" })).toBeInViewport({ ratio: 1 });
+  await expect(nav.getByRole("link", { name: "Custom Travel Quotes" })).toBeInViewport({ ratio: 1 });
   await expect(nav.getByRole("link", { name: "Become a Supplier" })).toBeInViewport({ ratio: 1 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(1024);
   const categoryRow = await nav.boundingBox();

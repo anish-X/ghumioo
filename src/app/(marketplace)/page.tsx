@@ -1,3 +1,4 @@
+import { HomeQuoteEntry } from "@/components/travel-requests/quote-entry";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, ChevronRight, MapPin, Route, Wallet } from "lucide-react";
@@ -10,7 +11,6 @@ import type { CardMedia } from "@/components/marketplace/card-image";
 import { CategoryIllustration } from "@/components/marketplace/shell/category-illustration";
 import { CategoryDirectory } from "@/components/marketplace/shell/category-navigation";
 import { GlobalSearch } from "@/components/marketplace/shell/global-search";
-import { Button } from "@/components/ui/button";
 import { categories, type CategoryId } from "@/config/categories";
 import { destinationHref } from "@/config/destinations";
 import { marketplaceDestinationsHref, marketplaceLinks } from "@/config/marketplace-navigation";
@@ -127,27 +127,6 @@ function TripIdea({ title, subtitle, href, media }: {
   );
 }
 
-const biddingStages = [
-  "Post your trip", "Receive private quotations", "Compare and negotiate", "Book your preferred offer",
-];
-
-function BiddingSection() {
-  return (
-    <section aria-labelledby="quotation-title" className="rounded-xl border bg-secondary p-4 sm:p-6">
-      <SectionHeading id="quotation-title" title="Travel bidding" compact
-        description="See how custom trips will work when private quotations open."
-        action={<Button asChild variant="outline" size="sm"><Link href={marketplaceLinks.quotations.href}>Explore Travel Bidding</Link></Button>} />
-      <ol className="mt-4 grid grid-cols-2 gap-3 text-label font-medium sm:grid-cols-4">
-        {biddingStages.map((stage, index) => (
-          <li key={stage} className="flex items-start gap-2 border-t border-primary/20 pt-3">
-            <span className="font-bold text-primary" aria-hidden>{index + 1}.</span>{stage}
-          </li>
-        ))}
-      </ol>
-    </section>
-  );
-}
-
 export default function Home() {
   return (
     <div data-page="homepage">
@@ -222,7 +201,7 @@ export default function Home() {
             </div>
           </Section>
 
-          <BiddingSection />
+          <HomeQuoteEntry />
 
           <Section aria-labelledby="benefits-title">
             <SectionHeading id="benefits-title" title="Why explore with Ghumioo?" />

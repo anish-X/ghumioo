@@ -1,0 +1,95 @@
+import "server-only";
+import { randomUUID } from "node:crypto";
+import type { PoolClient } from "pg";
+import { z } from "zod";
+import { database } from "@/server/database/connection";
+import { foundationConfig } from "@/server/database/environment";
+import { seal, unseal } from "@/server/auth/protected-data";
+import { smtpTransport } from "./transport";
+
+const copy = {
+  verify: ["Verify your Ghumioo email", "Open this link to confirm your email address and choose your password.", "Continue registration"],
+  reset: ["Reset your Ghumioo password", "Open this link to choose a new password for your account.", "Reset password"],
+  email_change: ["Confirm your new Ghumioo email", "Confirm this address to use it for your Ghumioo account.", "Confirm email change"],
+  email_change_requested: ["Ghumioo email change requested", "Someone with your current password requested an email change. If this was you, confirm the link sent to your new address. Otherwise, reset your password and contact support.", "Account security"],
+  email_changed: ["Your Ghumioo email changed", "The sign-in email for your Ghumioo account changed. If you did not request this, contact support.", "Account security"],
+  password_changed: ["Your Ghumioo password changed", "Your password was updated and your existing sessions were signed out. If you did not request this, secure your account.", "Account security"],
+  invitation: ["You’re invited to a Ghumioo organization", "Sign in with this email address and enter the invitation code from this message.", "Open organizations"],
+} as const;
+
+type Kind = keyof typeof copy;
+const mailData = z.object({ to: z.email(), link: z.url(), code: z.string().optional() });
+type Mail = z.infer<typeof mailData>;
+
+const escape = (text: string) => text.replace(/[&<>"']/g, (character) => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+})[character] ?? character);
+
+export async function queueMail(client: PoolClient, kind: Kind, message: Mail, expiresAt: Date, source?: string) {
+  const id = randomUUID();
+  await client.query(
+    `INSERT INTO transactional_email (id, kind, source_id, payload, expires_at, application_origin)
+     VALUES ($1, $2, $3, $4, $5, $6)`,
+    [id, kind, source ?? null, seal("mail", id, message), expiresAt, foundationConfig()!.origin.origin],
+  );
+}
+
+export async function cancelMail(client: PoolClient, source: string) {
+  await client.query(
+    `UPDATE transactional_email SET state = 'cancelled', payload = NULL, updated_at = now()
+      WHERE source_id = $1 AND state = 'queued'`, [source],
+  );
+}
+
+export async function drainMail() {
+  const settings = foundationConfig();
+  if (!settings) return;
+  const pool = database();
+  await pool.query(`UPDATE transactional_email SET state = 'failed', payload = NULL, updated_at = now()
+    WHERE state = 'queued' AND expires_at <= now()`);
+  const { rows } = await pool.query<{ id: string; kind: Kind; payload: string; attempts: number }>(
+    `WITH ready AS (
+       SELECT id FROM transactional_email
+        WHERE application_origin = $1 AND state = 'queued' AND available_at <= now() AND expires_at > now()
+         ORDER BY available_at LIMIT 4 FOR UPDATE SKIP LOCKED
+     )
+     UPDATE transactional_email m SET attempts = m.attempts + 1, available_at = now() + interval '45 seconds'
+       FROM ready WHERE ready.id = m.id RETURNING m.id, m.kind, m.payload, m.attempts`,
+    [settings.origin.origin],
+  );
+  if (!rows.length) return;
+  const transport = smtpTransport(settings.smtp);
+  await Promise.all(rows.map(async ({ id, kind, payload, attempts }) => {
+    try {
+      const { to, link, code } = mailData.parse(unseal("mail", id, payload));
+      if (new URL(link).origin !== settings.origin.origin) throw new Error("Invalid mail origin");
+      const [subject, body, action] = copy[kind];
+      const details = code ? `\n\nInvitation code: ${code}` : "";
+      const result = await transport.sendMail({
+        from: { name: "Ghumioo", address: settings.AUTH_FROM_EMAIL },
+        to, subject, textEncoding: "quoted-printable",
+        headers: settings.smtp.hostname === "smtp.resend.com" ? { "Resend-Idempotency-Key": id } : undefined,
+        messageId: `<${id}@${settings.AUTH_FROM_EMAIL.split("@")[1]}>`,
+        text: `Ghumioo\n\n${body}${details}\n\n${link}\n\nIf you didn’t request this email, you can ignore it unless the message asks you to secure your account.`,
+        html: `<!doctype html><html lang="en"><body style="font:16px/1.5 system-ui,sans-serif;color:#172744"><main style="max-width:560px;margin:24px auto;padding:24px"><p style="font-weight:bold">Ghumioo</p><h1 style="font-size:24px">${subject}</h1><p>${body}</p>${code ? `<p>Invitation code: <strong>${escape(code)}</strong></p>` : ""}<p><a href="${escape(link)}" style="color:#1b4a93;font-weight:bold">${action}</a></p></main></body></html>`,
+      });
+      if (result.accepted.length !== 1) throw new Error("SMTP recipient was not accepted");
+    } catch (error) {
+      const smtpCode = (error as { responseCode?: number }).responseCode;
+      const terminal = attempts >= 6 || (typeof smtpCode === "number" && smtpCode >= 500 && smtpCode < 600);
+      await pool.query(
+        `UPDATE transactional_email SET state = CASE WHEN $3 THEN 'failed' ELSE 'queued' END,
+           payload = CASE WHEN $3 THEN NULL ELSE payload END, updated_at = now(),
+           available_at = now() + ($4 * interval '1 second')
+         WHERE id = $1 AND attempts = $2 AND state = 'queued'`,
+        [id, attempts, terminal, Math.min(15 * 2 ** (attempts - 1), 240)],
+      );
+      console.warn("Transactional email dispatch failed.", { id, kind, attempts, terminal });
+      return;
+    }
+    await pool.query(
+      `UPDATE transactional_email SET state = 'accepted', payload = NULL, updated_at = now()
+       WHERE id = $1 AND attempts = $2 AND state = 'queued'`, [id, attempts],
+    );
+  }));
+}

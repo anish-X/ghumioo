@@ -57,7 +57,7 @@ test("selects a keyboard suggestion or submits a free-text query", async ({ page
   await expect(page.getByRole("heading", { name: "No matches found" })).toBeVisible();
 });
 
-test("shows available preferences and future customer entry points", async ({ page }) => {
+test("shows available preferences and customer entry points", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
   const header = page.getByRole("banner");
@@ -73,15 +73,16 @@ test("shows available preferences and future customer entry points", async ({ pa
 
   await header.getByRole("link", { name: "Wishlist" }).click();
   await expect(page).toHaveURL(/\/account\/saved$/);
-  await expect(page.getByText(/once customer accounts are available/)).toBeVisible();
+  await expect(page.getByText("Saving listings is not available yet.")).toBeVisible();
   const account = header.getByRole("button", { name: "Account", exact: true });
   await expect(account).toHaveCSS("color", "rgb(255, 255, 255)");
   await expect(account).toHaveCSS("font-size", "14px");
   await account.click();
   await page.getByRole("menu", { name: "Account", exact: true }).getByRole("menuitem", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign in");
+  await page.getByRole("link", { name: "Ghumioo home" }).click();
   await page.getByRole("contentinfo").getByRole("link", { name: "Become a Supplier" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Become a Supplier");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Grow your travel business with Ghumioo");
   await header.getByRole("link", { name: "Help", exact: true }).click();
   await expect(page).toHaveURL("/help");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Help");
@@ -139,9 +140,9 @@ test.describe("phone navigation", () => {
     await expect(page.getByRole("menu", { name: "Language" })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("menu", { name: "Language" })).toBeHidden();
-    await sheet.getByRole("link", { name: "Travel Bidding" }).tap();
+    await sheet.getByRole("link", { name: "Custom Travel Quotes" }).tap();
     await expect(sheet).toBeHidden();
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Travel Bidding");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your trip. Your requirements.");
     await page.getByRole("banner").getByRole("link", { name: "My Trips" }).tap();
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("My Trips");
 

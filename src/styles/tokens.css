@@ -102,6 +102,10 @@
   --input: #7b879d;
   --link: var(--brand-blue);
   --ring: var(--brand-blue);
+  --workspace-max: 92rem;
+  --workspace-rail: 14rem;
+  --workspace-gutter: clamp(0.75rem, 2.5vw, 2rem);
+  --workspace-canvas: var(--muted);
   --disabled: var(--muted);
   --disabled-foreground: #606d84;
   --scrim: rgb(11 27 77 / 0.46);

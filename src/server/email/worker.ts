@@ -1,0 +1,37 @@
+import "server-only";
+import { database } from "@/server/database/connection";
+import { foundationConfig } from "@/server/database/environment";
+import { drainMail } from "./outbox";
+
+const processState = globalThis as typeof globalThis & { ghumiooMailWorker?: NodeJS.Timeout };
+
+export function startMailWorker() {
+  if (processState.ghumiooMailWorker || !process.env.DATABASE_URL) return;
+  try {
+    if (!foundationConfig()) return;
+  } catch {
+    console.error("Transactional email worker configuration is unavailable.");
+    return;
+  }
+
+  let running = false;
+  let nextCleanup = 0;
+  processState.ghumiooMailWorker = setInterval(async () => {
+    if (running) return;
+    running = true;
+    try {
+      await drainMail();
+      if (Date.now() >= nextCleanup) {
+        const pool = database();
+        await pool.query("DELETE FROM auth_challenge WHERE expires_at < now() - interval '1 day'");
+        await pool.query("DELETE FROM transactional_email WHERE state <> 'queued' AND updated_at < now() - interval '30 days'");
+        await pool.query(`DELETE FROM "rateLimit" WHERE key LIKE 'auth-v1:%' AND "lastRequest" < $1`, [Date.now() - 86_400_000]);
+        nextCleanup = Date.now() + 3_600_000;
+      }
+    } catch {
+      console.error("Transactional email worker could not complete its database sweep.");
+    } finally {
+      running = false;
+    }
+  }, 5_000).unref();
+}

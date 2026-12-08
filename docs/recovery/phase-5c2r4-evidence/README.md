@@ -1,0 +1,20 @@
+# Phase 5C.2R.4 browser evidence
+
+The screenshots use the persistent local demo and synthetic records. The capture helper checks horizontal overflow and runs axe WCAG A and AA rules before saving each image. The homepage and category captures show the quotation entry sections cropped by Chromium. Private workspace and wizard captures show the full page.
+
+| Screen | 1440 × 900 | 1280 × 800 | 768 × 1024 | 390 × 844 | 320 × 568 |
+| --- | --- | --- | --- | --- | --- |
+| Homepage quotation section | [View](consumer-home-1440x900.png) | [View](consumer-home-1280x800.png) | [View](consumer-home-768x1024.png) | [View](consumer-home-390x844.png) | [View](consumer-home-320x568.png) |
+| Hotels & Stays banner | [View](consumer-banner-hotel-1440x900.png) | [View](consumer-banner-hotel-1280x800.png) | [View](consumer-banner-hotel-768x1024.png) | [View](consumer-banner-hotel-390x844.png) | [View](consumer-banner-hotel-320x568.png) |
+| Transport banner | [View](consumer-banner-transport-1440x900.png) | [View](consumer-banner-transport-1280x800.png) | [View](consumer-banner-transport-768x1024.png) | [View](consumer-banner-transport-390x844.png) | [View](consumer-banner-transport-320x568.png) |
+| Bus Rentals banner | [View](consumer-banner-bus-1440x900.png) | [View](consumer-banner-bus-1280x800.png) | [View](consumer-banner-bus-768x1024.png) | [View](consumer-banner-bus-390x844.png) | [View](consumer-banner-bus-320x568.png) |
+| Tours & Experiences banner | [View](consumer-banner-tour-1440x900.png) | [View](consumer-banner-tour-1280x800.png) | [View](consumer-banner-tour-768x1024.png) | [View](consumer-banner-tour-390x844.png) | [View](consumer-banner-tour-320x568.png) |
+| Wizard services | [View](consumer-wizard-services-1440x900.png) | [View](consumer-wizard-services-1280x800.png) | [View](consumer-wizard-services-768x1024.png) | [View](consumer-wizard-services-390x844.png) | [View](consumer-wizard-services-320x568.png) |
+| Wizard requirements | [View](consumer-wizard-requirements-1440x900.png) | [View](consumer-wizard-requirements-1280x800.png) | [View](consumer-wizard-requirements-768x1024.png) | [View](consumer-wizard-requirements-390x844.png) | [View](consumer-wizard-requirements-320x568.png) |
+| Wizard trip details | [View](consumer-wizard-trip-1440x900.png) | [View](consumer-wizard-trip-1280x800.png) | [View](consumer-wizard-trip-768x1024.png) | [View](consumer-wizard-trip-390x844.png) | [View](consumer-wizard-trip-320x568.png) |
+| Wizard review and submission | [View](consumer-wizard-review-1440x900.png) | [View](consumer-wizard-review-1280x800.png) | [View](consumer-wizard-review-768x1024.png) | [View](consumer-wizard-review-390x844.png) | [View](consumer-wizard-review-320x568.png) |
+| Customer progress dashboard | [View](consumer-progress-1440x900.png) | [View](consumer-progress-1280x800.png) | [View](consumer-progress-768x1024.png) | [View](consumer-progress-390x844.png) | [View](consumer-progress-320x568.png) |
+| Four-service anonymous comparison | [View](consumer-four-service-comparison-1440x900.png) | [View](consumer-four-service-comparison-1280x800.png) | [View](consumer-four-service-comparison-768x1024.png) | [View](consumer-four-service-comparison-390x844.png) | [View](consumer-four-service-comparison-320x568.png) |
+| Anonymous tour offer detail | [View](consumer-tour-offer-1440x900.png) | [View](consumer-tour-offer-1280x800.png) | [View](consumer-tour-offer-768x1024.png) | [View](consumer-tour-offer-390x844.png) | [View](consumer-tour-offer-320x568.png) |
+| Supplier tour quotation composer | [View](consumer-tour-composer-1440x900.png) | [View](consumer-tour-composer-1280x800.png) | [View](consumer-tour-composer-768x1024.png) | [View](consumer-tour-composer-390x844.png) | [View](consumer-tour-composer-320x568.png) |
+| Staff quotation oversight | [View](consumer-tour-staff-1440x900.png) | [View](consumer-tour-staff-1280x800.png) | [View](consumer-tour-staff-768x1024.png) | [View](consumer-tour-staff-390x844.png) | [View](consumer-tour-staff-320x568.png) |

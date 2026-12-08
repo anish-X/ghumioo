@@ -1,0 +1,30 @@
+import "server-only";
+import type { PoolClient } from "pg";
+import type { Actor } from "@/server/auth/authorization";
+
+type AuditResource =
+  | { type: "organization"; action: "created" | "status_changed" | "supplier_reviewed"; organizationId: string }
+  | { type: "invitation"; action: "issued" | "accepted" | "revoked"; organizationId: string }
+  | { type: "membership"; action: "role_changed" | "revoked"; organizationId: string }
+  | { type: "user"; action: "status_changed"; organizationId?: never }
+  | { type: "travel_request"; action: "submitted" | "cancelled" | "revision_started" | "revision_discarded" | "revision_replaced"; organizationId?: never }
+  | { type: "supplier_application"; action: "submit" | "begin_review" | "request_corrections" | "approve" | "reject" | "withdraw"; organizationId?: string }
+  | { type: "opportunity_consent"; action: "granted" | "withdrawn"; organizationId?: never }
+  | { type: "supplier_opportunity"; action: "created" | "revoked"; organizationId: string }
+  | { type: "supplier_quotation"; action: "created" | "draft_saved" | "reviewed" | "submitted" | "revised" | "withdrawn"; organizationId: string }
+  | { type: "anonymous_offer"; action: "publish" | "hold" | "reject" | "unpublish"; organizationId?: never }
+  | { type: "quotation_oversight"; action: "read" | "hold" | "reject" | "release" | "suspend"; organizationId?: never }
+  | { type: "offer_acceptance"; action: "chosen" | "availability_requested" | "confirmed" | "declined" | "revision_required" | "accepted" | "cancelled" | "read"; organizationId?: never }
+  | { type: "customer_selection"; action: "selected" | "changed" | "removed"; organizationId?: never }
+  | { type: "negotiation"; action: "opened" | "message_sent" | "ended" | "permission_withdrawn"; organizationId: string }
+  | { type: "platform"; action: "directory_read"; organizationId?: never };
+
+export async function audit(
+  client: PoolClient, actor: Actor, event: AuditResource & { id: string; metadata?: Record<string, string | number> },
+) {
+  await client.query(
+    `INSERT INTO audit_event (actor_id, action, resource_type, resource_id, organization_id, metadata)
+     VALUES ($1, $2, $3, $4, $5, $6)`,
+    [actor.id, `${event.type}.${event.action}`, event.type, event.id, event.organizationId ?? null, event.metadata ?? {}],
+  );
+}

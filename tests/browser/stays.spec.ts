@@ -9,7 +9,7 @@ test("opens the stays landing and validates the canonical metadata", async ({ pa
   await expect(page).toHaveURL(landing);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Hotels & Stays");
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", landing);
-  await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /nightly prices/);
+  await expect(page.locator('meta[name="description"][content*="nightly prices"]')).toHaveCount(1);
   await expect(page.getByRole("region", { name: "Popular destinations" })).toBeVisible();
   await expect(page.getByText(/Example nightly rates are per room/)).toBeVisible();
 });
@@ -60,6 +60,7 @@ test("validates dates and room allocation and orders nightly rates", async ({ pa
   await page.goto(`${search}?adults=1&rooms=2`);
   await expect(page.getByText("Choose at least one adult for each room.")).toBeVisible();
   await page.getByRole("link", { name: "Clear search" }).click();
+  await expect(page).toHaveURL(search);
   await page.getByRole("button", { name: /^Sort by/ }).click();
   await page.getByRole("menuitemradio", { name: "Lowest nightly price" }).click();
   await expect(page).toHaveURL(`${search}?sort=nightly-asc`);

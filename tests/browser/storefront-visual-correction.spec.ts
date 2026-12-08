@@ -21,7 +21,7 @@ test("uses browse and compact headers while keeping the marketplace pathways in 
     await trigger.press("Enter");
     const menu = page.getByRole("dialog", { name: "Marketplace navigation" });
     await expect(menu.getByRole("link", { name: "Destinations", exact: true })).toHaveAttribute("href", "/search?type=destination");
-    await expect(menu.getByRole("link", { name: "Travel Bidding", exact: true })).toHaveAttribute("href", "/custom-trips");
+    await expect(menu.getByRole("link", { name: "Custom Travel Quotes", exact: true })).toHaveAttribute("href", "/custom-trips");
     await expect(menu.getByRole("link", { name: "Become a Supplier", exact: true })).toHaveAttribute("href", "/partners");
     await expect(menu.locator('a[href^="/categories/"]')).toHaveCount(14);
     await page.keyboard.press("Escape");

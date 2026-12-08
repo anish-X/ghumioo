@@ -1,0 +1,49 @@
+import type { ReactNode } from "react";
+import type { Metadata } from "next";
+import { headers } from "next/headers";
+import { accountRobots } from "@/components/accounts/account-layout";
+import { SignOutButton } from "@/components/accounts/session-controls";
+import { PrivateLink } from "@/components/authenticated/private-link";
+import { WorkspaceColumns, WorkspaceHeader, workspaceLink } from "@/components/authenticated/workspace-shell";
+import { OperationsNavigation } from "@/components/operations/navigation";
+import { geographicMode } from "@/server/geographic-matching/policy";
+import { hasGeographicOperator } from "@/server/geographic-matching/workspaces";
+import { FoundationError, hasPlatformAccess, withActor } from "@/server/auth/authorization";
+import { quotationStaff } from "@/server/quotations/oversight";
+import { automaticQuotationPublicationEnabled } from "@/server/quotations/publication-policy";
+
+export const metadata: Metadata = { title: "Platform operations · Ghumioo", robots: accountRobots };
+
+const base = "/operations/foundation";
+export default async function OperationsLayout({ children }: { children: ReactNode }) {
+  const operator = await withActor(await headers(), async (client, actor) => {
+    const platform = await hasPlatformAccess(client, actor);
+    const quotations = Boolean(await quotationStaff(client, actor.id));
+    if (!platform && !quotations) return null;
+    return { name: actor.name, platform, quotations, geographic: platform && Boolean(geographicMode()) && await hasGeographicOperator(client, actor.id) };
+  }).catch((error: unknown) => {
+    if (error instanceof FoundationError && (error.code === "unauthenticated" || error.code === "forbidden")) return null;
+    throw error;
+  });
+  // Individual pages enforce authorization and preserve their own sign-in return URL.
+  if (!operator) return children;
+
+  return <div data-workspace-shell="operations" className="flex flex-1 flex-col bg-(--workspace-canvas)">
+    <WorkspaceHeader name="Operations" home={operator.platform ? base : `${base}/quotations`} main="operations-main">
+      <PrivateLink fullPage className={workspaceLink} href="/account" aria-label="Personal account">
+        <span className="sm:hidden">Account</span><span className="hidden sm:inline">Personal account</span>
+      </PrivateLink>
+      <SignOutButton />
+    </WorkspaceHeader>
+    <WorkspaceColumns main="operations-main" context={<>
+        <div className="bg-brand-navy px-3 py-2.5 text-white lg:p-4">
+          <p className="wrap-anywhere text-label font-semibold">{operator.name}</p>
+          <p className="mt-0.5 text-xs text-white/85">{operator.platform ? "Platform administrator" : "Quotation staff"}</p>
+        </div>
+        <OperationsNavigation geographic={operator.geographic} quotationMode={operator.quotations ? "management"
+          : automaticQuotationPublicationEnabled() ? "hidden" : "legacy"} platform={operator.platform} />
+    </>}>
+      {children}
+    </WorkspaceColumns>
+  </div>;
+}

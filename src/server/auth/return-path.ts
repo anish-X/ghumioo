@@ -1,0 +1,56 @@
+import "server-only";
+import { charterQuotationHref, readCharterQuotation } from "@/features/catalogue/charters/quotation";
+import { charterPlaces, charterServices } from "@/server/listings/charters";
+
+import { matchingPath } from "@/features/opportunities/contract";
+import { applicationsPath, reviewPath } from "@/features/supplier-onboarding/application";
+import { newRequestPath, publicPlanHref, readPublicPlan, requestsPath } from "@/features/travel-requests/planning";
+
+const privatePaths = new Set(["/account", "/account/organizations", "/account/security", "/operations/foundation", requestsPath, applicationsPath, reviewPath, matchingPath, "/supplier"]);
+const internalOrigin = "https://ghumioo.invalid";
+const supplierPath = /^\/(?:partners\/application|operations\/foundation\/supplier-applications|supplier)\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?:\/team)?$/i;
+const organizationPath = /^\/account\/organizations\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+
+const uuidSegment = "[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}";
+const operationsPaths = new RegExp(`^/operations/foundation/(?:travel-requests|grants|geographic-matching|supplier-organizations(?:/${uuidSegment})?|users|activity|acceptance|quotations(?:/${uuidSegment})?)$`, "i");
+const supplierWorkspaceSection = new RegExp(`^/supplier/${uuidSegment}/(?:business|quotations|notifications|operating-locations)$`, "i");
+const requestPath = new RegExp(`^/account/travel-requests/${uuidSegment}(?:/edit|/revision|/review|/quotations(?:/${uuidSegment}/(?:[1-9]|1[0-9]|20))?)?$`, "i");
+const opportunityPath = new RegExp(`^/(?:supplier/${uuidSegment}/requests/customer(?:/${uuidSegment}(?:/quotation)?)?|operations/foundation/opportunities/${uuidSegment})$`, "i");
+
+function internalUrl(value: unknown) {
+  if (typeof value !== "string" || value.length > 2048 || !value.startsWith("/") || value.startsWith("//") ||
+      /[\\\u0000-\u0020\u007f]/u.test(value)) return null;
+  const url = new URL(value, internalOrigin);
+  return url.origin === internalOrigin ? url : null;
+}
+
+export function safeReturnPath(value: unknown) {
+  const url = internalUrl(value);
+  if (!url) return "/account";
+  if (privatePaths.has(url.pathname) || organizationPath.test(url.pathname) || requestPath.test(url.pathname) || supplierPath.test(url.pathname)
+    || supplierWorkspaceSection.test(url.pathname) || opportunityPath.test(url.pathname) || operationsPaths.test(url.pathname)) return url.pathname;
+  if (url.pathname !== "/custom-trips" && url.pathname !== newRequestPath) return "/account";
+
+  const fields = ["source", "origin", "destination", "fromDate", "fromTime", "passengers", "bags", "vehicle", "itinerary", "listing", "plan", "duration", "service", "budget"];
+  const raw = Object.fromEntries(fields.map((key) => {
+    const values = url.searchParams.getAll(key);
+    return [key, values.length > 1 ? values : values[0]];
+  }));
+  const context = readCharterQuotation(raw, charterPlaces, charterServices);
+  if (context) return charterQuotationHref(context).replace("/custom-trips", url.pathname);
+  return raw.plan === "1" ? publicPlanHref(url.pathname, readPublicPlan(raw)) : url.pathname;
+}
+
+export function authLink(path: "/login" | "/register" | "/verify-email", next: unknown) {
+  const destination = safeReturnPath(next);
+  return destination === "/account" ? path : `${path}?${new URLSearchParams({ next: destination })}`;
+}
+
+export function verificationCallback(next: unknown) {
+  const params = new URLSearchParams({ verified: "1", next: safeReturnPath(next) });
+  return `/login?${params}`;
+}
+
+export function recoveryLink(path: "/forgot-password" | "/reset-password", next: unknown) {
+  return `${path}?${new URLSearchParams({ next: safeReturnPath(next) })}`;
+}

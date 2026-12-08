@@ -3,11 +3,12 @@ import { destinationHref, destinations, type DestinationId } from "./destination
 import type { Category } from "./categories";
 
 export const marketplaceLinks = {
-  signIn: { href: "/login", label: "Sign in", description: "Customer sign-in will be available when accounts launch." },
-  register: { href: "/register", label: "Create an account", description: "Registration will be available when customer accounts launch." },
-  wishlist: { href: "/account/saved", label: "Wishlist", description: "You’ll be able to save and revisit listings once customer accounts are available." },
+  signIn: { href: "/login", label: "Sign in" },
+  register: { href: "/register", label: "Create an account" },
+  profile: { href: "/account", label: "My profile" },
+  wishlist: { href: "/account/saved", label: "Wishlist", description: "Saving listings is not available yet." },
   bookings: { href: "/trips", label: "My Trips", description: "Your bookings will appear here once reservations are available." },
-  quotations: { href: "/custom-trips", label: "Travel Bidding", description: "Travel quotation requests will open once traveller and supplier workflows are ready." },
+  quotations: { href: "/custom-trips", label: "Custom Travel Quotes", description: "Request personalized quotes for a stay, ride, bus or tour." },
   partners: { href: "/partners", label: "Become a Supplier", description: "Supplier applications will open once partner onboarding is available." },
 } as const;
 
@@ -15,10 +16,11 @@ export const marketplaceHelp = { href: "/help", label: "Help" } as const;
 export const marketplaceDestinationsHref = "/search?type=destination";
 export const marketplaceDestinations = { href: marketplaceDestinationsHref, label: "Destinations" } as const;
 
-export const plannedMarketplacePaths = Object.values(marketplaceLinks).map(({ href }) => href);
+const plannedPages = [marketplaceLinks.wishlist, marketplaceLinks.bookings];
+export const plannedMarketplacePaths = plannedPages.map(({ href }) => href);
 
 export function getPlannedMarketplacePage(path: string) {
-  const entry = Object.values(marketplaceLinks).find(({ href }) => href === path);
+  const entry = plannedPages.find(({ href }) => href === path);
   if (entry) return { title: entry.label, description: entry.description };
 
 }

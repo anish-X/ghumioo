@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ghumioo Phase 5C wireframes</title>
+<style>
+  @font-face {
+    font-family: Geist;
+    src: url("../../src/styles/fonts/Geist-Variable.woff2") format("woff2");
+    font-weight: 100 900;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: Noto Sans Devanagari;
+    src: url("../../src/styles/fonts/NotoSansDevanagari-Variable.woff2") format("woff2");
+    font-weight: 100 900;
+    font-display: swap;
+  }
+  :root {
+    color: #0b1b4d;
+    background: #fff;
+    font: 15px/1.5 Geist, "Noto Sans Devanagari", system-ui, sans-serif;
+    --muted: #48556f;
+    --line: #dce2ec;
+    --surface: #f5f7fb;
+    --orange: #b93812;
+    --selected: #fff0e5;
+    --link: #164dc7;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; overflow-wrap: anywhere; }
+  main { margin-inline: auto; max-width: 1180px; padding: 32px clamp(16px, 3vw, 36px) 64px; }
+  h1, h2, h3, h4, p { margin: 0; }
+  h1 { font-size: clamp(1.65rem, 3vw, 2.45rem); line-height: 1.13; letter-spacing: -.035em; }
+  h2 { font-size: 1.55rem; line-height: 1.2; letter-spacing: -.025em; }
+  h3 { font-size: 1.15rem; line-height: 1.25; }
+  h4 { font-size: 1rem; }
+  a { color: var(--link); text-underline-offset: 3px; }
+  a:focus-visible { outline: 2px solid var(--link); outline-offset: 4px; }
+  small, .muted { color: var(--muted); }
+  strong { font-weight: 650; }
+  .board { display: grid; gap: 16px; margin-bottom: 36px; }
+  .board nav { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+  .board nav a { display: inline-flex; align-items: center; min-height: 44px; }
+  .wireframe { margin-top: 28px; border: 1px solid var(--line); border-radius: 16px; background: white; }
+  .shell { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); padding: 12px clamp(12px, 3vw, 28px); }
+  .shell img { display: block; width: 112px; height: auto; max-width: 40%; }
+  .shell p { text-align: right; font-size: .875rem; font-weight: 550; }
+  .screen { padding: clamp(14px, 4vw, 44px); display: grid; gap: 22px; min-width: 0; }
+  .page-title { display: grid; gap: 6px; }
+  .layout { display: grid; gap: 30px; grid-template-columns: minmax(0, 1.85fr) minmax(225px, 1fr); align-items: start; }
+  .thread-layout { grid-template-areas: "timeline context"; }
+  .thread-layout > section { grid-area: timeline; }
+  .thread-layout > aside { grid-area: context; }
+  .stack { display: grid; gap: 12px; min-width: 0; }
+  .row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .action { display: inline-flex; justify-content: center; align-items: center; min-height: 44px; text-align: center; border-radius: 10px; padding: 7px 13px; font-weight: 650; border: 1px solid #7b879d; max-width: 100%; }
+  .action.primary { background: var(--orange); color: white; border-color: var(--orange); }
+  .action.link { color: var(--link); border-color: transparent; }
+  .summary { background: var(--surface); border-radius: 12px; padding: 16px; display: grid; gap: 12px; min-width: 0; }
+  .compare-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .compare-summary p { grid-column: 1 / -1; }
+  .money { font-size: 1.3rem; font-weight: 700; letter-spacing: -.025em; font-variant-numeric: tabular-nums; }
+  .offer { display: grid; gap: 10px 18px; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; align-items: center; border: 1px solid var(--line); border-radius: 12px; padding: 13px; }
+  .offer.selected { background: var(--selected); border-color: var(--orange); }
+  .selected-label { color: #8e2f0e; font-weight: 650; font-size: .875rem; }
+  .divider { border-top: 1px solid var(--line); padding-top: 12px; }
+  .transcript { list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; }
+  .transcript li { max-width: 94%; padding: 10px 12px; border-radius: 10px; background: var(--surface); }
+  .transcript li.own { background: var(--selected); justify-self: end; }
+  .field { border: 1px solid #7b879d; padding: 10px; border-radius: 8px; min-height: 44px; color: #35425c; background: #fff; }
+  .note { background: #fff5db; color: #714400; border-radius: 10px; padding: 11px 13px; }
+  .positive { color: #116348; font-weight: 650; }
+  .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+  [role="list"], dl { margin: 0; padding: 0; }
+  dt { color: var(--muted); }
+  dd { margin: 0; font-weight: 650; }
+  @media (max-width: 780px) {
+    .layout { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+    .thread-layout { grid-template-areas: "context" "timeline"; }
+    .offer { grid-template-columns: minmax(0, 1fr); }
+    .compare-summary { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 380px) {
+    .action { padding-inline: 10px; }
+    .pair { grid-template-columns: minmax(0, 1fr); }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header class="board">
+    <h1>Ghumioo negotiation wireframes</h1>
+    <p class="muted">Phase 5C.0 design proposal. All offers, messages and cases shown here are illustrative.</p>
+    <nav aria-label="Wireframe index">
+      <a href="#traveller-comparison">Compare</a><a href="#traveller-start">Start a conversation</a><a href="#traveller-thread">Traveller conversation</a><a href="#traveller-counteroffer">Counteroffer</a><a href="#supplier-inbox">Supplier inbox</a><a href="#supplier-conversation">Supplier response</a><a href="#supplier-reconfirm">Reconfirm availability</a><a href="#traveller-acceptance">Final review</a><a href="#operations-report">Moderation</a>
+    </nav>
+  </header>
+
+  <article id="traveller-comparison" class="wireframe" aria-labelledby="compare-title">
+    <header class="shell"><img src="../../public/brand/home-lockup.png" alt="Ghumioo"><p>My travel requests</p></header>
+    <div class="screen">
+      <header class="page-title"><h2 id="compare-title">Compare quotations</h2><p class="muted">Pokhara trip · 12–15 January · 3 travellers</p></header>
+      <div class="summary compare-summary">
+        <div><small>Estimated selected total</small><div class="money">NPR 6,750.00</div></div>
+        <div><small>Trip budget</small><div class="money">NPR 55,000.00</div></div>
+        <div><small>Remaining before unselected services</small><div class="money">NPR 48,250.00</div></div>
+        <p><strong>Partial estimate.</strong> Transport still needs a selection.</p>
+      </div>
+      <section class="stack" aria-labelledby="hotels-title">
+        <div class="row"><h3 id="hotels-title">Hotels &amp; Stays</h3><small>2 rooms requested</small></div>
+        <div class="offer selected">
+          <div><p class="selected-label">✓ Selected privately</p><h4>Demo Lakeside Hotel</h4><p class="muted">Two twin rooms with breakfast</p></div>
+          <div><p class="money">NPR 6,750.00</p><small>Supplier-stated dates · 12–14 January</small></div>
+          <div class="controls"><span class="action primary">Start conversation</span><span class="action link">View quotation</span></div>
+        </div>
+        <div class="offer">
+          <div><h4>Demo Foothills Hotel</h4><p class="muted">Two double rooms</p></div>
+          <div><p class="money">NPR 8,000.00</p><small>Dates need reconfirmation</small></div>
+          <div class="controls"><span class="action">Select privately</span><span class="action link">View quotation</span></div>
+        </div>
+      </section>
+    </div>
+  </article>
+
+  <article id="traveller-start" class="wireframe" aria-labelledby="start-title">
+    <header class="shell"><img src="../../public/brand/home-lockup.png" alt="Ghumioo"><p>My travel requests</p></header>
+    <div class="screen">
+      <header class="page-title"><h2 id="start-title">Start a conversation</h2><p class="muted">Demo Lakeside Hotel · Two twin rooms · Version 1</p></header>
+      <p>The hotel’s authorized team can read the messages you send about this service.</p>
+      <p class="muted">The conversation is available while this supplier opportunity is open. Keep contact and payment details out of messages.</p>
+      <div class="stack"><h3>First message</h3><div class="field">Can both twin rooms include breakfast?</div></div>
+      <div class="controls"><span class="action">Go back</span><span class="action primary">Agree and send</span></div>
+    </div>
+  </article>
+
+  <article id="traveller-thread" class="wireframe" aria-labelledby="traveller-thread-title">
+    <header class="shell"><img src="../../public/brand/home-lockup.png" alt="Ghumioo"><p>My travel requests</p></header>
+    <div class="screen">
+      <header class="page-title"><h2 id="traveller-thread-title">Demo Lakeside Hotel</h2><p class="muted">Hotels &amp; Stays · Pokhara · This service only</p></header>
+      <div class="layout thread-layout">
+        <aside class="summary" aria-label="Current quotation">
+          <h3>Current quotation</h3><p class="money">NPR 6,750.00</p><p>Version 1 · Valid until 6 pm NPT</p><p class="muted">Two twin rooms · Breakfast included</p>
+          <div class="controls"><span class="action">Propose a change</span><span class="action link">Review quotation</span></div>
+        </aside>
+        <section class="stack" aria-labelledby="conversation-title">
+          <div class="row"><h3 id="conversation-title">Conversation</h3><small>11 January, Nepal time</small></div>
+          <ol class="transcript">
+            <li class="own"><small>You · 10:15</small><p>Can both twin rooms include breakfast?</p></li>
+            <li><small>Demo Lakeside Hotel · 10:26</small><p>Yes, breakfast is included for both rooms.</p></li>
+          </ol>
+          <div class="divider stack"><h4>Message the supplier</h4><div class="field muted">Ask about the offered service</div><p class="muted">Keep contact and payment details out of the conversation.</p><div class="controls"><span class="action primary">Send message</span><span class="action link">Report a message</span></div></div>
+        </section>
+      </div>
+    </div>
+  </article>
+
+  <article id="traveller-counteroffer" class="wireframe" aria-labelledby="counter-title">
+    <header class="shell"><img src="../../public/brand/home-lockup.png" alt="Ghumioo"><p>My travel requests</p></header>
+    <div class="screen">
+      <header class="page-title"><h2 id="counter-title">Propose a change</h2><p class="muted">Demo Lakeside Hotel · Hotels &amp; Stays · Based on version 1</p></header>
+      <div class="layout">
+        <section class="stack" aria-labelledby="compare-terms-title">
+          <h3 id="compare-terms-title">Review your proposed price</h3>
+          <div class="pair">
+            <div class="stack"><h4>Current</h4><p>NPR 3,250.00 per room for the stay</p><p>NPR 250.00 service charge</p></div>
+            <div class="stack"><h4>Proposed</h4><div class="field">NPR 3,000.00 per room for the stay</div><div class="field">NPR 250.00 service charge</div></div>
+          </div>
+          <p class="divider">Unchanged · Two twin rooms, breakfast, 12–14 January.</p>
+        </section>
+        <aside class="summary" aria-label="Proposal total">
+          <h3>Proposed total</h3><p class="money">NPR 6,250.00</p><p>Supplier response due by 6 pm NPT.</p>
+          <p class="muted">If the supplier agrees, you’ll receive a new quotation to review.</p><div class="controls"><span class="action primary">Send counteroffer</span><span class="action link">Back to conversation</span></div>
+        </aside>
+      </div>
+    </div>
+  </article>
+
+  <article id="supplier-inbox" class="wireframe" aria-labelledby="inbox-title">
+    <header class="shell"><img src="../../public/brand/home-lockup.png" alt="Ghumioo"><p>Demo Lakeside Hotel workspace</p></header>
+    <div class="screen">
+      <header class="page-title"><h2 id="inbox-title">Negotiations</h2><p class="muted">Conversations for your eligible opportunities.</p></header>
+      <div class="offer">
+        <div><h3>Pokhara · Two twin rooms</h3><small>Hotels &amp; Stays · 12–14 January</small></div>
+        <div><strong>Counteroffer awaiting response</strong><br><small>Respond by 6 pm NPT · 1 unread</small></div>
+        <div class="controls"><span class="action primary">Open conversation</span></div>
+      </div>
+      <div class="offer">
+        <div><h3>Pokhara · One family room</h3><small>Hotels &amp; Stays · Flexible dates</small></div>
+        <div><strong>Waiting for traveller</strong><br><small>Last activity 9:35 am NPT</small></div>
+        <div class="controls"><span class="action">Open conversation</span></div>
+      </div>
+    </div>
+  </article>
+
+  <article id="supplier-conversation" class="wireframe" aria-labelledby="supplier-thread-title">
+    <header class="shell"><img src="../../public/brand/home-lockup.png" alt="Ghumioo"><p>Demo Lakeside Hotel workspace</p></header>
+    <div class="screen">
+      <header class="page-title"><h2 id="supplier-thread-title">Pokhara · Two twin rooms</h2><p class="muted">Hotels &amp; Stays · Exact opportunity · 12–14 January</p></header>
+      <div class="layout thread-layout">
+        <aside class="summary" aria-label="Counteroffer response">
+          <h3>Traveller counteroffer</h3>
+          <p class="money">NPR 6,250.00</p><p>NPR 500.00 below your current quotation.</p>
+          <p class="muted">Two rooms, dates and breakfast unchanged. Respond by 6 pm NPT.</p>
+          <div class="controls"><span class="action primary">Review and publish</span><span class="action">Send different offer</span><span class="action link">Decline</span></div>
+        </aside>
+        <section class="stack" aria-labelledby="supplier-conversation-title">
+          <h3 id="supplier-conversation-title">Conversation</h3>
+          <ol class="transcript">
+            <li><small>Traveller · 10:15</small><p>Can both twin rooms include breakfast?</p></li>
+            <li class="own"><small>Demo Lakeside Hotel · 10:26</small><p>Yes, breakfast is included for both rooms.</p></li>
+            <li><small>Traveller · 10:40</small><p>Sent a counteroffer for version 1.</p></li>
+          </ol>
+          <div class="divider stack"><h4>Message the traveller</h4><div class="field muted">Clarify service details</div><div class="controls"><span class="action">Send message</span></div></div>
+        </section>
+      </div>
+    </div>
+  </article>
+
+  <article id="supplier-reconfirm" class="wireframe" aria-labelledby="reconfirm-title">
+    <header class="shell"><img src="../../public/brand/home-lockup.png" alt="Ghumioo"><p>Demo Lakeside Hotel workspace</p></header>
+    <div class="screen">
+      <header class="page-title"><h2 id="reconfirm-title">Reconfirm availability</h2><p class="muted">Hotels &amp; Stays · Two twin rooms · Version 2</p></header>
+      <div class="layout">
+        <section class="stack" aria-labelledby="reconfirm-dates-title">
+          <h3 id="reconfirm-dates-title">Check the service window</h3>
+          <dl class="pair"><div><dt>Check-in</dt><dd>12 January</dd></div><div><dt>Checkout</dt><dd>14 January</dd></div></dl>
+          <p>Review that both rooms and breakfast are available on these dates.</p>
+        </section>
+        <aside class="summary" aria-label="Current quotation">
+          <h3>Version 2 total</h3><p class="money">NPR 6,250.00</p>
+          <p class="muted">Reconfirming records the dates and offered capacity. It creates no inventory hold.</p>
+          <div class="controls"><span class="action primary">Reconfirm availability</span><span class="action">Report unavailable</span></div>
+        </aside>
+      </div>
+    </div>
+  </article>
+
+  <article id="traveller-acceptance" class="wireframe" aria-labelledby="accept-title">
+    <header class="shell"><img src="../../public/brand/home-lockup.png" alt="Ghumioo"><p>My travel requests</p></header>
+    <div class="screen">
+      <header class="page-title"><h2 id="accept-title">Review the final quotation</h2><p class="muted">Demo Lakeside Hotel · Hotels &amp; Stays · Version 2</p></header>
+      <div class="layout">
+        <section class="stack" aria-labelledby="final-service-title">
+          <h3 id="final-service-title">Service and availability</h3>
+          <p class="positive">Supplier reconfirmed availability</p>
+          <dl class="pair"><div><dt>Check-in</dt><dd>12 January</dd></div><div><dt>Checkout</dt><dd>14 January</dd></div></dl>
+          <p>Two twin rooms · Breakfast included · Check-in after 2 pm.</p>
+          <p class="note">Availability may change until a booking is confirmed.</p>
+        </section>
+        <aside class="summary" aria-label="Acceptance review">
+          <h3>Final offer total</h3><p class="money">NPR 6,250.00</p>
+          <p>2 × NPR 3,000.00 plus NPR 250.00 service charge.</p>
+          <p>Complete review by 6 pm NPT.</p>
+          <p class="muted">Confirming records this offer for a future booking step without a reservation or payment obligation.</p>
+          <div class="controls"><span class="action primary">Review acceptance</span></div>
+        </aside>
+      </div>
+    </div>
+  </article>
+
+  <article id="operations-report" class="wireframe" aria-labelledby="report-title">
+    <header class="shell"><img src="../../public/brand/home-lockup.png" alt="Ghumioo"><p>Platform operations</p></header>
+    <div class="screen">
+      <header class="page-title"><h2 id="report-title">Negotiation reports</h2><p class="muted">Assigned cases only</p></header>
+      <div class="layout">
+        <section class="stack" aria-labelledby="report-queue-title">
+          <h3 id="report-queue-title">Assigned to you</h3>
+          <div class="row divider"><div><h4>Report 0054</h4><small>Off-platform contact request</small></div><span class="action">Open case</span></div>
+          <div class="row divider"><div><h4>Report 0048</h4><small>Inappropriate message · Reviewed</small></div><span class="action">Open case</span></div>
+        </section>
+        <aside class="summary" aria-label="Report evidence">
+          <h3>Report 0054</h3><p>One reported message. Evidence access is recorded for this case.</p>
+          <div class="controls"><span class="action">Review reported item</span><span class="action link">Open scoped grant controls</span></div>
+        </aside>
+      </div>
+    </div>
+  </article>
+</main>
+</body>
+</html>

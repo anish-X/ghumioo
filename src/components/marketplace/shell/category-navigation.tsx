@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useId, useRef, type PointerEvent, type ReactElement } from "react";
 import { usePathname } from "next/navigation";
 import { ChevronDown, LayoutGrid, Menu } from "lucide-react";
+import { useSignedIn, useSignOut } from "@/components/accounts/session-controls";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -185,13 +186,17 @@ export function CategoryNavigation() {
 }
 
 const mobileEntries = [
-  marketplaceDestinations,
-  marketplaceLinks.signIn, marketplaceLinks.register, marketplaceLinks.wishlist, marketplaceLinks.bookings,
+  marketplaceLinks.wishlist, marketplaceLinks.bookings,
   marketplaceLinks.quotations, marketplaceLinks.partners, marketplaceHelp,
 ];
 
 export function MobileNavigation() {
   const [open, setOpen] = useResponsiveMenu();
+  const pathname = usePathname();
+  const signedIn = useSignedIn();
+  const { pending, error, signOut } = useSignOut();
+  const accountEntries = signedIn ? [marketplaceLinks.profile] : [marketplaceLinks.signIn, marketplaceLinks.register];
+  const entries = [marketplaceDestinations, ...accountEntries, ...mobileEntries];
   const close = () => setOpen(false);
 
   return (
@@ -207,18 +212,24 @@ export function MobileNavigation() {
             <SheetTitle>Marketplace navigation</SheetTitle>
             <SheetDescription>Browse categories or open your traveller tools.</SheetDescription>
           </SheetHeader>
-          <nav aria-label="Marketplace destinations and tools" className="min-h-0 space-y-5 overflow-y-auto overscroll-contain px-5 pb-5 sm:px-6">
+          <nav aria-label="Marketplace destinations and tools" className="min-h-0 space-y-5 overflow-y-auto overscroll-contain px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-6">
             <ul className="grid grid-cols-2 gap-2">
-              {mobileEntries.map(({ href, label }) => (
+              {entries.map(({ href, label }) => (
                 <li key={href}>
-                  <Link href={href} onNavigate={close}
-                    className="control-transition focus-ring flex min-h-touch items-center rounded-lg border px-3 py-2 text-label font-semibold hover:bg-accent">
+                  <Link href={href} onNavigate={close} aria-current={pathname === href ? "page" : undefined}
+                    className="control-transition focus-ring flex min-h-touch min-w-0 items-center rounded-lg border px-3 py-2 text-label font-semibold hover:bg-accent aria-[current=page]:border-link aria-[current=page]:bg-accent">
+                    <span className="wrap-anywhere">
                     {label}
+                    </span>
                   </Link>
                 </li>
               ))}
+              {signedIn && <li><Button type="button" variant="outline" className="min-h-touch w-full" disabled={pending} onClick={signOut}>
+                {pending ? "Signing out…" : "Sign out"}
+              </Button></li>}
             </ul>
-            <div className="flex items-center gap-3 border-y py-2">
+            {error && <p role="alert" className="text-label text-destructive">{error}</p>}
+            <div className="flex flex-wrap items-center gap-3 border-y py-2 [&>button]:min-h-touch">
               <PreferenceMenu kind="currency" />
               <PreferenceMenu kind="language" />
             </div>

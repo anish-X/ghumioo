@@ -27,7 +27,7 @@ test("keeps the shared directory and traveller links reachable on category and d
   await expect(summary.getByRole("link", { name: "Choose tickets" })).toBeInViewport();
   await expect(nav).toBeHidden();
   await page.getByRole("button", { name: "Open marketplace navigation" }).click();
-  await expect(page.getByRole("dialog", { name: "Marketplace navigation" }).getByRole("link", { name: "Travel Bidding", exact: true }))
+  await expect(page.getByRole("dialog", { name: "Marketplace navigation" }).getByRole("link", { name: "Custom Travel Quotes", exact: true }))
     .toHaveAttribute("href", "/custom-trips");
 });
 

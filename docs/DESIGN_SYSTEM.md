@@ -133,3 +133,21 @@ The detail section track stays on one row with an orange current marker. Offer s
 Adventure, Wildlife, Pools and Wellness use a 3.65:1 single-photo gallery at desktop widths from 1024 px. Phone leads remain 16:9. The two pilot openings retain their separate gallery roles. Vehicle discovery cards and comparison thumbnails contain full silhouettes. Use a neutral fallback where the class lacks appropriately identified media. Destination collections with one or two products use compact image-and-text rows.
 
 Use a white offer surface with the orange border and checked control where a selection is possible. A sole predefined offer can show its terms and rate without a chooser. The reviewed estimate uses a neutral scrim, a heading that receives initial focus, grouped preferences and a distinct total with a 44 px return action. Keep service-specific preference actions until a valid review is available. Date ranges name both days and months and share the year when appropriate. [Phase 3E implementation and native input exceptions](recovery/62_FINAL_STOREFRONT_IMPLEMENTATION.md)
+
+## Phase 5A partner and business surfaces
+
+Partner acquisition uses a bright editorial hero and photographs for the canonical category groups. Travel Bidding pairs an independently readable landscape panel with a compact white planner and a visible NPR total. Photos use the approved local asset library and visible credit disclosure.
+
+The private application uses a restrained step indicator, a single form surface and draft, review or decision status visible in text. Platform decisions use the shared dialog and focus return. Supplier workspaces use a compact organization switcher and scoped navigation, with neutral status and profile panels. Use a scoped variant when changing these layouts.
+
+## Phase 5A.2 authenticated workflows
+
+Account and supplier navigation reuse a compact disclosure on phones and an icon-led menu on desktop. Both wizards share progress and save controls, category cards, structured fields and error focus. Review uses readable section summaries from the saved revision or active draft. Product data and security states retain their existing server boundaries. [Authenticated design contract](recovery/93_PHASE_5A2_AUTHENTICATED_DESIGN_CONTRACT.md)
+
+## Phase 5UX workspace roles
+
+Supplier and operations use a white header, a muted workspace canvas and a 92 rem frame. The rail is 14 rem for supplier work and 15 rem for operations. Gutters range from 12 to 32 px. A native menu replaces the rail below 1024 px. The shell keeps its current organization or platform role visible, gives content one main landmark, and reserves the storefront's photography hierarchy for discovery.
+
+Use existing design tokens for headings, neutral surfaces, link blue, primary orange and semantic foreground/surface pairs. Split operational counts with a single neutral boundary and keep their link area focusable. Put warnings or instructions beside the action they affect. Keep human-readable status text with color. Controls use the existing touch height and a 16 px input type floor with coarse pointers in workspaces. Pending links use a polite live region and a reduced-motion-safe indicator. [Workspace specification](recovery/160_PHASE_5UX_NAVIGATION_AND_DESIGN.md)
+
+The supplier activity and staff quotation queues show their existing filter forms from 640 px upward. On phones, a disclosure leaves more room for results and labels applied filters while closed. Customer request pages lead with the action still required from the traveller. Anonymous comparisons use a compact empty shortlist, and the exact offer page places the price breakdown first on narrow screens. [Phase 5UX.8 visual review](recovery/phase-5ux8-evidence/README.md)

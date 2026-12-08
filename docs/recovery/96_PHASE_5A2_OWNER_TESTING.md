@@ -1,0 +1,9 @@
+# Phase 5A.2 owner testing
+
+1. Start the normal development services described in [Phase 5A.1 owner testing](90_PHASE_5A1_OWNER_TESTING.md). Run `pnpm dev:setup` or follow the documented manual migration process to apply migration 007. Leave the normal development submission gates closed.
+2. Register a disposable customer at `/register`. Open the loopback inbox at `http://127.0.0.1:8025/`, complete email verification and sign in.
+3. On My profile choose **Start a new travel request**. Create the draft, choose a catalogue location with the arrow keys or use the custom-location entry, try flexible and fixed dates, then set the traveller counts.
+4. Add two service categories and fill their profile fields. Toggle a selected category off and on to check the retained entries. Add two stops, reorder by keyboard and enter a private note. Open the same saved draft in a second tab and verify that the second save reports a conflict after the first tab saves.
+5. Set a total and service allocations with two decimal places. Try allocating more than the total, save the draft and reopen it. Check the review summary and its privacy information. The normal development UI explains that submission is closed.
+6. From My profile open **Supplier applications**. Create a private application and add a property profile and a transport profile with separate destinations and capacity. Check verification guidance and the review summary. Try the withdrawal dialog and dismiss it with Escape.
+7. Use a separately verified local operator to open the review queue and the organization directory. To submit, review or approve, use the isolated authenticated browser suite, which sets the test-only gates and uses the separate test database. The normal setup supports creating local QA organizations, switching between memberships, inviting verified users and checking cross-tenant denial. [Existing local operations workflow](90_PHASE_5A1_OWNER_TESTING.md)

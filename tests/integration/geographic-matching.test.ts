@@ -1,0 +1,465 @@
+import { categories } from "@/config/categories";
+import { consumerQuotationCategories } from "@/config/category-capabilities";
+import { blankDraft, blankService } from "@/features/travel-requests/draft";
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { serviceOpportunityPolicy, testOpportunityPolicy, type OpportunityCategory } from "@/features/opportunities/contract";
+import { hotelOfferPolicy } from "@/features/quotations/customer-comparison";
+import { changeConsumerOffer, chooseConsumerOffer, readAcceptanceOversight, readFixturePayableInput, readTripReview, respondToAvailability } from "@/server/quotations/acceptance";
+import { readCustomerComparison, readCustomerOffer } from "@/server/quotations/customer-comparison";
+import { changeQuotationOversight, readInternalQuotation } from "@/server/quotations/oversight";
+import { readQuotation, writeQuotation } from "@/server/quotations/quotations";
+import { runGeographicMatch } from "@/server/geographic-matching/matcher";
+import { applyFixtureSmsReceipt, dispatchMarketplaceDelivery, leaseMarketplaceDelivery, opportunityNotice } from "@/server/geographic-matching/notices";
+import { readMarketplaceInbox, readMatchProgress, readOperatingLocations, readGeographicOperations, revokeFixtureLocation } from "@/server/geographic-matching/workspaces";
+import { changeOpportunityConsent } from "@/server/opportunities/consent";
+import { createOpportunityGrant } from "@/server/opportunities/operations";
+import { readSupplierOpportunity } from "@/server/opportunities/supplier";
+import { changeReplacementDraft, createTravelRequest, readReplacementDraft, saveTravelRequest } from "@/server/travel-requests/requests";
+import { startFoundation } from "../support/foundation";
+import { distanceFixtures, originPoint } from "../support/geographic-fixtures";
+import { approveFixtureSupplier, fixtureUserId, submittedFixture } from "../support/opportunities";
+
+vi.mock(import("@/server/opportunities/policy"), async (original) => ({
+  ...await original(),
+  customerQuotationComparisonEnabled: vi.fn(() => true),
+}));
+
+type Actor = Awaited<ReturnType<typeof identity>>;
+type Supplier = Awaited<ReturnType<typeof supplier>>;
+let app: Awaited<ReturnType<typeof startFoundation>>;
+let owner: Actor, operator: Actor, outsider: Actor, serving: Supplier, boundary: Supplier, outside: Supplier, destinationOnly: Supplier;
+let anchors: Record<string,string>;
+const testOrganizations: string[] = [];
+
+async function identity(name: string) {
+  const actor = await app.provision(undefined, name);
+  return { ...actor, id: await fixtureUserId(app.admin, actor.email) };
+}
+
+async function supplier(name: string, destinations: ("pokhara" | "kathmandu")[] = ["pokhara","kathmandu"],
+  category: OpportunityCategory = "transport") {
+  const actor = await identity(name);
+  const organization = await approveFixtureSupplier(app.admin, actor.id, name, [{ category, destinations }]);
+  testOrganizations.push(organization);
+  return { ...actor, organization };
+}
+
+beforeAll(async () => {
+  app = await startFoundation(3199, true, true, false, true, true);
+  for (const [key, value] of Object.entries(app.env)) if (value) vi.stubEnv(key, value);
+  vi.stubEnv("GHUMIOO_GEO_FIXTURES","automatic");
+  vi.stubEnv("GHUMIOO_GEO_BATCH_SIZE","1");
+  const values = await Promise.all([
+    identity("Private match traveller"), identity("Private fixture operator"), identity("Unassigned traveller"),
+    supplier("Private carrier in radius"), supplier("Private exact boundary carrier"), supplier("Private outside carrier"),
+    supplier("Private destination-only carrier"),
+  ]);
+  [owner, operator, outsider, serving, boundary, outside, destinationOnly] = values;
+  await app.admin.query("INSERT INTO platform_administrator(user_id) VALUES ($1)",[operator.id]);
+  await app.admin.query(`INSERT INTO geographic_fixture_operator(user_id,auth_generation)
+    SELECT id,decision_auth_generation FROM "user" WHERE id=$1`,[operator.id]);
+  const suffix = randomUUID().slice(0, 8);
+  anchors = {};
+  for (const [key, latitude, longitude] of [
+    ["kathmandu",originPoint.latitude,originPoint.longitude], ["pokhara",28.2096,83.9856],
+    ...distanceFixtures.map(point => [point.key,point.latitude,point.longitude] as const),
+  ] as const) {
+    const canonical = key === "kathmandu" || key === "pokhara";
+    const place = canonical ? key : `${key}-${suffix}`;
+    anchors[key] = place;
+    await app.admin.query(
+      `INSERT INTO geographic_place(place_key,revision,locality,province,district,latitude,longitude,precision_metres,provenance,verified_at)
+       VALUES ($1,1,'Synthetic test locality','Bagmati',$2,$3,$4,1,'reviewed-synthetic-fixture',statement_timestamp())
+       ON CONFLICT DO NOTHING`,[place, key === "cross-district" ? "Other district" : "Kathmandu",latitude,longitude],
+    );
+  }
+  await branch(serving, "nearby");
+  await branch(serving, "exact-origin");
+  await branch(boundary, "on-limit");
+  await branch(outside, "outside-limit");
+  await branch(destinationOnly, "pokhara");
+});
+
+afterAll(async () => {
+  if (app) await app.admin.query("UPDATE supplier_operating_location SET revoked_at = coalesce(revoked_at,now()) WHERE organization_id=ANY($1::uuid[])", [testOrganizations]);
+  await app?.close();
+  vi.unstubAllEnvs();
+});
+
+function mut(actor: Actor) {
+  const headers = new Headers(actor.session);
+  headers.set("Origin",app.baseURL);
+  return headers;
+}
+function consent(id: string, decision: "agree" | "withdraw", actor = owner) {
+  return changeOpportunityConsent(mut(actor), { id,revision:1,policy:serviceOpportunityPolicy,decision });
+}
+async function request(actor = owner, lines: { category: OpportunityCategory; quantity: number; destination: string }[] =
+  [{ category: "transport",quantity: 1,destination: "pokhara" }]) {
+  const id = await submittedFixture(app.admin,actor.id,lines);
+  await app.admin.query(
+    `UPDATE travel_request_service SET matching_location = '{"known":"kathmandu","custom":""}' WHERE request_id = $1`, [id],
+  );
+  return id;
+}
+async function branch(supplier: Supplier, place: string, scope = ["pokhara","kathmandu"], approved = true, category: OpportunityCategory = "transport") {
+  const { rows: [row] } = await app.admin.query<{ id: string }>(
+    `INSERT INTO supplier_operating_location(revision,organization_id,place_key,place_revision,approved_at)
+     VALUES (1,$1,$2,1,CASE WHEN $3 THEN statement_timestamp() ELSE NULL END) RETURNING id`,[supplier.organization,anchors[place],approved],
+  );
+  await app.admin.query(
+    `INSERT INTO supplier_operating_scope(location_id,category_id,locality_keys,unit_capacity,party_capacity)
+     VALUES ($1,$2,$3,10,40)`,[row!.id,category,scope],
+  );
+  return row!.id;
+}
+
+async function drain(id: string) {
+  for (let attempt = 0; attempt < 90; attempt++) {
+    await Promise.all([runGeographicMatch(),runGeographicMatch()]);
+    const { rows: [result] } = await app.admin.query<{ remaining: number; count: number }>(
+      `SELECT count(*) FILTER (WHERE status IN ('queued','matching'))::int AS remaining,
+       count(*)::int AS count FROM geographic_match_job WHERE request_id = $1`,[id],
+    );
+    if (result?.count && result.remaining === 0) return;
+  }
+  throw new Error("Fixture matches did not reach a terminal state.");
+}
+
+async function delivery(noticeId: string, channel: string) {
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const item = await leaseMarketplaceDelivery();
+    if (!item) throw new Error("Target delivery did not lease.");
+    if (item.notice_id === noticeId && item.channel === channel) return item;
+    await dispatchMarketplaceDelivery(item);
+  }
+  throw new Error("Target delivery was never reached.");
+}
+
+test("issues every eligible organization in batches, records shadow cases and prevents stale or duplicate fan-out", async () => {
+  const id = await request(owner, [
+    { category:"transport",quantity:1,destination:"pokhara" },
+    { category:"bus-rentals",quantity:1,destination:"pokhara" },
+  ]);
+  await app.admin.query(
+    `UPDATE travel_request_service SET locations = '[{"known":"pokhara","custom":""},{"known":"kathmandu","custom":""}]'
+     WHERE request_id=$1 AND category_id='transport'`,[id],
+  );
+  const ineligible = await supplier("Private ineligible carrier");
+  await branch(ineligible,"cross-district",["kathmandu"]);
+  await branch(ineligible,"exact-origin",["kathmandu","pokhara"],false);
+  const suspended = await supplier("Private inactive carrier");
+  await branch(suspended,"inside-limit");
+  await app.admin.query("UPDATE organization SET status='suspended' WHERE id=$1",[suspended.organization]);
+  const before = await app.admin.query("SELECT 1 FROM geographic_match_job WHERE request_id=$1",[id]);
+  expect(before.rowCount).toBe(0);
+  await Promise.all([consent(id,"agree"),consent(id,"agree")]);
+  await expect(createOpportunityGrant(mut(operator),{requestId:id,revision:1,category:"transport",organizationId:outside.organization}))
+    .rejects.toMatchObject({code:"forbidden"});
+  for (let pass = 0; pass < 10; pass++) {
+    await runGeographicMatch();
+    const result = await app.admin.query(
+      "SELECT 1 FROM geographic_match_job WHERE request_id=$1 AND category_id='transport' AND cohort_at IS NOT NULL", [id],
+    );
+    if (result.rowCount) break;
+  }
+  const late = await supplier("Private late carrier");
+  await branch(late,"inside-limit");
+  await drain(id);
+  const { rows: grants } = await app.admin.query<{ id:string; organization_id:string; operating_location_id:string; created_by:null }>(
+    "SELECT id,organization_id,operating_location_id,created_by FROM supplier_opportunity WHERE request_id=$1",[id],
+  );
+  expect(new Set(grants.map(grant => grant.organization_id))).toEqual(new Set([serving.organization,boundary.organization]));
+  expect(grants).toHaveLength(2);
+  expect(grants.every(grant => grant.created_by === null)).toBe(true);
+  const served = grants.find(grant => grant.organization_id === serving.organization)!;
+  const { rows: [selected] } = await app.admin.query(
+    "SELECT p.latitude,p.longitude FROM supplier_operating_location b JOIN geographic_place p ON (p.place_key,p.revision)=(b.place_key,b.place_revision) WHERE b.id=$1",
+    [served.operating_location_id],
+  );
+  expect(selected).toEqual(originPoint);
+  expect(await readMatchProgress(owner.session,id)).toEqual(expect.arrayContaining([
+    expect.objectContaining({category:"transport",status:"matched",hasNotices:true}),
+    expect.objectContaining({category:"bus-rentals",status:"no_match"}),
+  ]));
+  const meta = await readGeographicOperations(operator.session);
+  expect(meta.jobs).toEqual(expect.arrayContaining([expect.objectContaining({category:"transport",issued:2,service:2,alternate:0})]));
+  await expect(readGeographicOperations(outsider.session)).rejects.toMatchObject({code:"missing"});
+  await expect(readSupplierOpportunity(outside.session,outside.organization,served.id)).rejects.toMatchObject({code:"missing"});
+  const projection = JSON.stringify(await readSupplierOpportunity(serving.session,serving.organization,served.id));
+  const notices = await readMarketplaceInbox(serving.session,serving.organization);
+  expect(notices.notices.some(notice => notice.opportunityId === served.id)).toBe(true);
+  const locationResponse = JSON.stringify(await readOperatingLocations(serving.session,serving.organization));
+  for (const field of [owner.email,owner.id,id,"450000","latitude","longitude","distance_metres"]) {
+    expect(projection).not.toContain(field);
+    expect(JSON.stringify(notices)).not.toContain(field);
+    expect(locationResponse).not.toContain(field);
+  }
+  await Promise.all([runGeographicMatch(),runGeographicMatch()]);
+  expect((await app.admin.query("SELECT 1 FROM marketplace_notice WHERE opportunity_id=$1",[served.id])).rowCount).toBe(1);
+  const notice = notices.notices.find(notice => notice.opportunityId === served.id)!;
+  vi.stubEnv("GHUMIOO_FAKE_SMS_RESULT","retry-once");
+  await dispatchMarketplaceDelivery(await delivery(notice.id,"sms"));
+  await app.admin.query("UPDATE marketplace_notice_delivery SET due_at=now() WHERE notice_id=$1 AND channel='sms'",[notice.id]);
+  await dispatchMarketplaceDelivery(await delivery(notice.id,"sms"));
+  const { rows: [accepted] } = await app.admin.query("SELECT state,attempts FROM marketplace_notice_delivery WHERE notice_id=$1 AND channel='sms'",[notice.id]);
+  expect(accepted).toEqual({state:"accepted",attempts:2});
+  await applyFixtureSmsReceipt(notice.id,`ok-${notice.id}`,"delivered");
+  await applyFixtureSmsReceipt(notice.id,`ok-${notice.id}`,"delivered");
+  await applyFixtureSmsReceipt(notice.id,`late-${notice.id}`,"failed");
+  expect((await app.admin.query("SELECT state FROM marketplace_notice_delivery WHERE notice_id=$1 AND channel='sms'",[notice.id])).rows)
+    .toEqual([{state:"delivered"}]);
+  expect((await app.admin.query("SELECT 1 FROM marketplace_notice_receipt WHERE notice_id=$1",[notice.id])).rowCount).toBe(2);
+  const raw = await app.mailLink(serving.email,"/supplier");
+  expect(new URL(raw).pathname).toBe("/supplier");
+  expect(opportunityNotice).not.toMatch(/kathmandu|private|budget/i);
+  await expect(revokeFixtureLocation(mut(outsider),served.operating_location_id)).rejects.toMatchObject({code:"missing"});
+  await revokeFixtureLocation(mut(operator),served.operating_location_id);
+  await expect(readSupplierOpportunity(serving.session,serving.organization,served.id)).rejects.toMatchObject({code:"missing"});
+  expect((await readMarketplaceInbox(serving.session,serving.organization)).notices.find(row=>row.id===notice.id)?.opportunityId).toBeNull();
+});
+
+test("keeps service matching in shadow and never substitutes a destination for an unverified service location", async () => {
+  vi.stubEnv("GHUMIOO_GEO_FIXTURES","shadow");
+  const id = await request();
+  await consent(id,"agree");
+  await drain(id);
+  expect((await app.admin.query("SELECT 1 FROM supplier_opportunity WHERE request_id=$1",[id])).rowCount).toBe(0);
+  expect((await readMatchProgress(owner.session,id))[0]?.status).toBe("shadow_complete");
+
+  vi.stubEnv("GHUMIOO_GEO_FIXTURES","automatic");
+  const unresolved = await request();
+  await app.admin.query("UPDATE travel_request_service SET matching_location=NULL WHERE request_id=$1",[unresolved]);
+  await consent(unresolved,"agree");
+  await drain(unresolved);
+  expect((await readMatchProgress(owner.session,unresolved))[0]?.status).toBe("location_required");
+  expect((await app.admin.query("SELECT 1 FROM supplier_opportunity WHERE request_id=$1",[unresolved])).rowCount).toBe(0);
+  await expect(app.app.query("UPDATE geographic_place SET latitude=28")).rejects.toMatchObject({code:"42501"});
+  await expect(app.app.query("UPDATE supplier_operating_scope SET locality_keys='{}'")).rejects.toMatchObject({code:"42501"});
+});
+
+test("revoked consent, suspended owners and ambiguous provider acceptance fail closed", async () => {
+  const blocked = await identity("Suspended trip owner");
+  const id = await request(blocked);
+  await consent(id,"agree",blocked);
+  await app.admin.query(`UPDATE "user" SET status='suspended' WHERE id=$1`,[blocked.id]);
+  await drain(id);
+  await app.admin.query(`UPDATE "user" SET status='active' WHERE id=$1`,[blocked.id]);
+  expect((await app.admin.query("SELECT status FROM geographic_match_job WHERE request_id=$1",[id])).rows).toEqual([{status:"suppressed"}]);
+  expect((await app.admin.query("SELECT 1 FROM supplier_opportunity WHERE request_id=$1",[id])).rowCount).toBe(0);
+
+  const active = await request();
+  await consent(active,"agree");
+  await drain(active);
+  const { rows: [note] } = await app.admin.query<{ id:string; opportunity_id:string }>(
+    `SELECT n.id,n.opportunity_id FROM marketplace_notice n JOIN supplier_opportunity g ON g.id=n.opportunity_id
+     WHERE g.request_id=$1 AND n.recipient_id=$2`,[active,boundary.id],
+  );
+  vi.stubEnv("GHUMIOO_FAKE_SMS_RESULT","ambiguous");
+  await dispatchMarketplaceDelivery(await delivery(note!.id,"sms"));
+  expect((await app.admin.query("SELECT state FROM marketplace_notice_delivery WHERE notice_id=$1 AND channel='sms'",[note!.id])).rows)
+    .toEqual([{state:"ambiguous"}]);
+  const stale = await request();
+  await consent(stale,"agree");
+  await drain(stale);
+  const { rows: [pending] } = await app.admin.query<{ id:string; opportunity_id:string }>(
+    `SELECT n.id,n.opportunity_id FROM marketplace_notice n JOIN supplier_opportunity g ON g.id=n.opportunity_id
+      WHERE g.request_id=$1 AND n.recipient_id=$2`,[stale,boundary.id],
+  );
+  await consent(stale,"withdraw");
+  const item = await delivery(pending!.id,"sms");
+  await dispatchMarketplaceDelivery(item);
+  expect((await app.admin.query("SELECT state FROM marketplace_notice_delivery WHERE notice_id=$1 AND channel='sms'",[pending!.id])).rows)
+    .toEqual([{state:"suppressed"}]);
+  await expect(readSupplierOpportunity(boundary.session,boundary.organization,pending!.opportunity_id)).rejects.toMatchObject({code:"missing"});
+});
+
+test("consent or recipient suspension between worker steps prevents remaining work", async () => {
+  vi.stubEnv("GHUMIOO_FAKE_SMS_RESULT","success");
+  const id = await request();
+  await consent(id,"agree");
+  for (let pass = 0; pass < 10; pass++) {
+    await runGeographicMatch();
+    const current = await app.admin.query("SELECT 1 FROM supplier_opportunity WHERE request_id=$1",[id]);
+    if (current.rowCount) break;
+  }
+  expect((await app.admin.query("SELECT 1 FROM supplier_opportunity WHERE request_id=$1",[id])).rowCount).toBe(1);
+  await consent(id,"withdraw");
+  await drain(id);
+  expect((await app.admin.query("SELECT 1 FROM supplier_opportunity WHERE request_id=$1",[id])).rowCount).toBe(1);
+  expect((await app.admin.query("SELECT status FROM geographic_match_job WHERE request_id=$1",[id])).rows).toEqual([{status:"suppressed"}]);
+
+  const other = await request();
+  await consent(other,"agree");
+  await drain(other);
+  const { rows: [notice] } = await app.admin.query<{ id:string }>(
+    `SELECT n.id FROM marketplace_notice n JOIN supplier_opportunity g ON g.id=n.opportunity_id
+     WHERE g.request_id=$1 AND n.recipient_id=$2`,[other,boundary.id],
+  );
+  await app.admin.query('UPDATE "user" SET status=$2 WHERE id=$1',[boundary.id,"suspended"]);
+  try {
+    await dispatchMarketplaceDelivery(await delivery(notice!.id,"sms"));
+    expect((await app.admin.query("SELECT state FROM marketplace_notice_delivery WHERE notice_id=$1 AND channel='sms'",[notice!.id])).rows)
+      .toEqual([{state:"suppressed"}]);
+  } finally {
+    await app.admin.query('UPDATE "user" SET status=$2 WHERE id=$1',[boundary.id,"active"]);
+  }
+  expect((await readMarketplaceInbox(boundary.session,boundary.organization)).notices.some(row=>row.id===notice!.id)).toBe(false);
+});
+
+test("request replacement during fan-out closes the old line and gives the new line independent consent", async () => {
+  const replacing = await identity("Replacing trip owner");
+  const id = await request(replacing);
+  await consent(id,"agree",replacing);
+  for (let pass = 0; pass < 10; pass++) {
+    await runGeographicMatch();
+    const current = await app.admin.query("SELECT 1 FROM supplier_opportunity WHERE request_id=$1",[id]);
+    if (current.rowCount) break;
+  }
+  const grants = () => app.admin.query<{ id: string; revision: number; service_line_id: string }>(
+    "SELECT id,revision,service_line_id FROM supplier_opportunity WHERE request_id=$1 ORDER BY revision", [id],
+  );
+  const original = (await grants()).rows;
+  expect(original).toHaveLength(1);
+  await changeReplacementDraft(mut(replacing),id,{intent:"start",base:1});
+  const replacement = await readReplacementDraft(replacing.session,id);
+  const saved = await saveTravelRequest(mut(replacing),id,{...replacement.draft,adults:4},replacement.revision,1);
+  await changeReplacementDraft(mut(replacing),id,{intent:"submit",base:1,draft:saved.revision});
+  await drain(id);
+  expect((await grants()).rows).toEqual(original);
+  expect((await app.admin.query("SELECT request_revision,status FROM geographic_match_job WHERE request_id=$1",[id])).rows)
+    .toEqual([{request_revision:1,status:"suppressed"}]);
+  expect(await readMatchProgress(replacing.session,id)).toEqual([]);
+
+  await changeOpportunityConsent(mut(replacing),{id,revision:saved.revision,policy:serviceOpportunityPolicy,decision:"agree"});
+  await drain(id);
+  const current = (await grants()).rows.filter(grant=>grant.revision===saved.revision);
+  expect(current.length).toBeGreaterThan(0);
+  expect(current.every(grant=>grant.service_line_id!==original[0]!.service_line_id)).toBe(true);
+});
+
+
+test("historical consent stays on its original policy and cannot enqueue service matching", async () => {
+  const actor = await identity("Historically consented traveller");
+  const id = await request(actor);
+  vi.stubEnv("GHUMIOO_GEO_FIXTURES", "legacy");
+  await changeOpportunityConsent(mut(actor), { id, revision: 1, decision: "agree", policy: testOpportunityPolicy });
+  vi.stubEnv("GHUMIOO_GEO_FIXTURES", "automatic");
+  await expect(changeOpportunityConsent(mut(actor), { id, revision: 1, decision: "agree", policy: serviceOpportunityPolicy }))
+    .rejects.toMatchObject({ code: "conflict" });
+  expect((await app.admin.query("SELECT policy_version FROM travel_opportunity_consent WHERE request_id=$1", [id])).rows)
+    .toEqual([{ policy_version: testOpportunityPolicy }]);
+  expect((await app.admin.query("SELECT 1 FROM geographic_match_job WHERE request_id=$1", [id])).rowCount).toBe(0);
+});
+
+test("geographic hotel publication preserves room-night arithmetic, exact provenance and tenant privacy", async () => {
+  vi.stubEnv("GHUMIOO_AUTO_QUOTATION_FIXTURES","true");
+  vi.stubEnv("GHUMIOO_HOTEL_QUOTATION_FIXTURES","true");
+  const lodge = await supplier("Private geographic hotel",["pokhara"],"hotels-stays");
+  await branch(lodge,"pokhara",["pokhara"],true,"hotels-stays");
+  const id = await submittedFixture(app.admin,owner.id,[{category:"hotels-stays",quantity:2}]);
+  await app.admin.query(`UPDATE travel_request_revision SET duration=4,adults=2,children=1,starting_location='',starting_location_id=NULL WHERE request_id=$1`,[id]);
+  await app.admin.query(`UPDATE travel_request_service SET matching_location='{"known":"pokhara","custom":""}' WHERE request_id=$1`,[id]);
+  await app.admin.query(`INSERT INTO quotation_fixture_staff (user_id,auth_generation,can_read,can_decide,can_suspend)
+    SELECT id,decision_auth_generation,true,true,true FROM "user" WHERE id=$1`,[operator.id]);
+  try {
+    await consent(id,"agree");
+    await drain(id);
+    const {rows:[grant]} = await app.admin.query("SELECT id FROM supplier_opportunity WHERE request_id=$1 AND organization_id=$2",[id,lodge.organization]);
+    expect(grant).toBeDefined();
+    const read = () => readQuotation(lodge.session,lodge.organization,grant.id);
+    const write = (command: Record<string,unknown>) => writeQuotation(mut(lodge),{...command,organizationId:lodge.organization,opportunityId:grant.id});
+    await write({intent:"start"});
+    const draft = (await read()).draft!;
+    expect(draft.hotel).toBeDefined();
+    const clean = {...draft,details:{room:"Twin",occupancy:"2",nights:"3",meals:"Breakfast"},confirmed:true,unitPrice:"2500",
+      charge:"100",hotel:{...draft.hotel!,adults:"2",children:"1",feeType:"Service charge",feeBasis:"Per room per night",
+        taxMode:"Charged separately",tax:"50",taxBasis:"Per night"}};
+    const compare = () => readCustomerComparison(owner.session,id);
+    const review = async (value: unknown) => write({intent:"review",editVersion:(await read()).editVersion,draft:value});
+    expect(await review({...clean,hotel:{...clean.hotel,children:"0"}})).toMatchObject({errors:{"detail-occupancy":expect.any(String)}});
+    expect(await review(clean)).toEqual({});
+    const command = {intent:"submit",editVersion:(await read()).editVersion};
+    await Promise.all([write(command),write(command)]);
+    const comparison = await compare();
+    expect(comparison).toMatchObject({count:1,lines:[{category:"hotels-stays",quotations:[{version:1,price:{subtotalMinor:1500000,chargeMinor:75000,totalMinor:1575000}}]}]});
+    expect(JSON.stringify(comparison)).not.toContain("Private geographic hotel");
+    const first = comparison.lines[0]!.quotations[0]!;
+    const {rows:[source]} = await app.admin.query("SELECT id FROM supplier_quotation WHERE opportunity_id=$1",[grant.id]);
+    await expect(readInternalQuotation(outsider.session,source.id,1)).rejects.toMatchObject({code:"missing"});
+    await expect(readQuotation(serving.session,serving.organization,grant.id)).rejects.toMatchObject({code:"missing"});
+    expect(await readInternalQuotation(operator.session,source.id,1)).toMatchObject({history:[{policy:hotelOfferPolicy,principal:"system",state:"published"}],preview:expect.any(Object)});
+    await expect(app.app.query("UPDATE anonymous_offer_version SET terms='{}' WHERE false")).rejects.toMatchObject({code:"42501"});
+    const decision = (version:number, sequence:number, action:string, reason:string|null) =>
+      changeQuotationOversight(mut(operator),{id:source.id,version,sequence,action,reason});
+    const selection = { request:id, revision:1, offer:first.id, version:1 };
+    await Promise.all([chooseConsumerOffer(mut(owner),selection),chooseConsumerOffer(mut(owner),selection)]);
+    const reviewState=await readTripReview(owner.session,id);
+    expect(reviewState.choices).toHaveLength(1);
+    expect(reviewState.choices[0]?.status).toBe("chosen");
+    const choice={request:id,choice:reviewState.choices[0]!.id};
+    await expect(changeConsumerOffer(mut(owner),{...choice,intent:"accept"})).rejects.toMatchObject({code:"conflict"});
+    await expect(readTripReview(outsider.session,id)).rejects.toMatchObject({code:"missing"});
+    await expect(readAcceptanceOversight(operator.session,"")).rejects.toMatchObject({code:"missing"});
+    await expect(app.app.query("UPDATE consumer_offer_choice SET terms='{}' WHERE false")).rejects.toMatchObject({code:"42501"});
+    await expect(app.app.query("DELETE FROM consumer_offer_acceptance WHERE false")).rejects.toMatchObject({code:"42501"});
+    await expect(app.app.query("UPDATE consumer_acceptance_staff SET revoked_at=now() WHERE false")).rejects.toMatchObject({code:"42501"});
+    await changeConsumerOffer(mut(owner),{...choice,intent:"request_availability",start:"2099-01-12",end:"2099-01-15"});
+    await expect(respondToAvailability(mut(serving),{org:serving.organization,opportunity:grant.id,choice:choice.choice,outcome:"confirmed"}))
+      .rejects.toMatchObject({code:"missing"});
+    await respondToAvailability(mut(lodge),{org:lodge.organization,opportunity:grant.id,choice:choice.choice,outcome:"confirmed"});
+    await Promise.all([
+      changeConsumerOffer(mut(owner),{...choice,intent:"accept"}),changeConsumerOffer(mut(owner),{...choice,intent:"accept"}),
+    ]);
+    expect(await readFixturePayableInput(owner.session,choice)).toMatchObject({
+      currency:"NPR",amountMinor:1575000,version:1,dates:{start:"2099-01-12",end:"2099-01-15"},
+    });
+    expect((await app.admin.query("SELECT count(*)::int AS count FROM consumer_offer_acceptance WHERE choice_id=$1",[choice.choice])).rows)
+      .toEqual([{count:1}]);
+    await decision(1,1,"hold","policy_concern");
+    await expect(readFixturePayableInput(owner.session,choice)).rejects.toMatchObject({code:"conflict"});
+    expect((await readTripReview(owner.session,id)).choices[0]).toMatchObject({status:"unavailable",acceptedAt:expect.any(Date)});
+    expect((await compare()).count).toBe(0);
+    await decision(1,2,"release",null);
+    expect((await compare()).count).toBe(1);
+    await expect(readCustomerOffer(outsider.session,id,first.id,"1")).rejects.toMatchObject({code:"missing"});
+    await app.admin.query(`UPDATE "user" SET status='suspended' WHERE id=$1`,[lodge.id]);
+    expect((await compare()).count).toBe(0);
+    await app.admin.query(`UPDATE "user" SET status='active' WHERE id=$1`,[lodge.id]);
+    expect((await compare()).count).toBe(0);
+    lodge.session=(await app.signIn(lodge.email,lodge.ip)).session;
+    await write({intent:"revise",version:1,editVersion:(await read()).editVersion});
+    await review({...clean,terms:"Contact Private geographic hotel before arrival."});
+    await write({intent:"submit",editVersion:(await read()).editVersion});
+    expect(await readInternalQuotation(operator.session,source.id,2)).toMatchObject({publication:"held",preview:null,history:[{policy:hotelOfferPolicy,reason:"unsupported_terms"}]});
+    await expect(decision(2,1,"release",null)).rejects.toMatchObject({code:"invalid"});
+    await expect(readCustomerOffer(owner.session,id,first.id,"1")).rejects.toMatchObject({code:"missing"});
+    expect((await compare()).count).toBe(0);
+    await consent(id,"withdraw");
+    await expect(read()).rejects.toMatchObject({code:"missing"});
+  } finally {
+    vi.stubEnv("GHUMIOO_AUTO_QUOTATION_FIXTURES","false");
+    vi.stubEnv("GHUMIOO_HOTEL_QUOTATION_FIXTURES","false");
+  }
+});
+
+
+test("consumer scope agrees with PostgreSQL and rejects forged categories before every distribution path", async () => {
+  const {rows} = await app.app.query<{ category:string; allowed:boolean }>(
+    "SELECT category,consumer_quote_category(category) AS allowed FROM unnest($1::text[]) category",
+    [categories.map(({id}) => id)]);
+  expect(rows.filter(row => row.allowed).map(row => row.category).sort()).toEqual([...consumerQuotationCategories].sort());
+  const id = await createTravelRequest(owner.session,randomUUID(),{plan:"1",service:"wildlife"});
+  await expect(saveTravelRequest(owner.session,id,{...blankDraft(),services:[blankService("wildlife")]},1)).rejects.toMatchObject({code:"invalid"});
+  await expect(app.admin.query(`INSERT INTO travel_request_service (request_id,revision,position,category_id,quantity,required,preference,details,attributes)
+    VALUES ($1,1,1,'wildlife',1,true,'','','{}')`,[id])).rejects.toMatchObject({code:"23514"});
+  await expect(createOpportunityGrant(mut(operator), {requestId:id,revision:1,category:"self-drive-cars",organizationId:serving.organization}))
+    .rejects.toMatchObject({code:"invalid"});
+  const {rows:[counts]} = await app.admin.query(`SELECT
+    (SELECT count(*)::int FROM geographic_match_job WHERE request_id=$1) AS jobs,
+    (SELECT count(*)::int FROM supplier_opportunity WHERE request_id=$1) AS grants,
+    (SELECT count(*)::int FROM marketplace_notice n JOIN supplier_opportunity g ON g.id=n.opportunity_id WHERE g.request_id=$1) AS notices,
+    (SELECT count(*)::int FROM supplier_quotation WHERE request_id=$1) AS quotations`,[id]);
+  expect(counts).toEqual({jobs:0,grants:0,notices:0,quotations:0});
+});

@@ -1,3 +1,5 @@
+import { CategoryQuoteBanner } from "@/components/travel-requests/quote-entry";
+import { Container } from "@/components/layout/layout";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { categories, isLeisureCategory, isMobilityCategory, isTicketBatchCategory } from "@/config/categories";
@@ -47,20 +49,23 @@ export async function generateMetadata({ params }: CategoryPageProps): Promise<M
 export default async function CategoryPage({ params }: CategoryPageProps) {
   const category = await getCategory(params);
 
-  if (category.id === "transport") return <TransportLanding />;
+  const withQuotes = (landing: React.ReactNode) => <>{landing}<Container className="pb-section"><CategoryQuoteBanner category={category.id} /></Container></>;
+
+  if (category.id === "transport") return withQuotes(<TransportLanding />);
   if (category.template === "rental") return <RentalLanding category={category} />;
 
   if (isLeisureCategory(category)) {
     return <LeisureLanding category={category} content={leisureFixtures[category.id]} />;
   }
 
-  if (category.id === "bus-rentals") return <CharterLanding />;
+  if (category.id === "bus-rentals") return withQuotes(<CharterLanding />);
 
   if (isTicketBatchCategory(category)) return <TicketLanding category={category} content={ticketFixtures[category.id]} />;
 
-  if (category.template === "stay") return <StayLanding category={category} />;
+  if (category.template === "stay") return withQuotes(<StayLanding category={category} />);
 
   const content = experienceFixtures[category.id];
   const credits = experiencePhotoCredits.filter(({ title }) => content.photoCredits.includes(title));
-  return <ExperienceLanding category={category} content={content} credits={credits} />;
+  const experience = <ExperienceLanding category={category} content={content} credits={credits} />;
+  return category.id === "tours-experiences" ? withQuotes(experience) : experience;
 }

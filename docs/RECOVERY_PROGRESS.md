@@ -152,3 +152,182 @@ The eight pool and wellness listings bring the catalogue to 59 stable product id
 ## Phase 3E final storefront polish
 
 **4 December 2026, Nepal time. Ready for final product-owner approval.** All 14 category journeys, 59 canonical listings and 11 destination routes were verified on the Webpack production build. The milestone improves discovery depth, photo accuracy, offer selection and the fixture review. The product pilot layouts and result opening positions match the accepted regression baselines. Lint, typecheck, 61 unit tests and 146 Chromium tests passed. Both wellness cases passed ten isolated repetitions. The 64 targeted axe scans reported zero violations, and 356 measured states had zero document overflow. Supplier media and commercial inventory, physical-device coverage and dedicated reference gaps remain open. The Phase 4 plan defines the authorization and database foundation for the future Travel Bidding workflow. [Audit](recovery/61_FINAL_STOREFRONT_AUDIT.md) · [Implementation](recovery/62_FINAL_STOREFRONT_IMPLEMENTATION.md) · [QA](recovery/63_FINAL_STOREFRONT_QA.md) · [Completion report](recovery/64_STOREFRONT_COMPLETION_REPORT.md) · [Phase 4 readiness](recovery/65_PHASE_4_TRAVEL_BIDDING_READINESS.md)
+
+## Phase 4A marketplace foundation
+
+**4 December 2026, Nepal time. Verified in the isolated foundation harness.** The owner’s normal development path required the Phase 4A.1 recovery below. PostgreSQL and Better Auth now support verified customer accounts, profile editing, supplier organizations, scoped membership, invitations, platform review and append-only audit events. The Travel Bidding handoff restores revalidated charter context after sign-in and still shows submission availability. Lint, typecheck, Webpack, 61 unit cases, 146 storefront Chromium cases, eight PostgreSQL integration cases and three account Chromium journeys passed. Fourteen responsive axe scans reported zero violations. The route sweep verified 14 landings and results, 59 canonical listings and 11 destinations. A disposable PostgreSQL backup restored successfully and supported a signed-in organization read. External SMTP delivery, public HTTPS behavior and physical-device testing remain open. [Architecture](recovery/66_MARKETPLACE_FOUNDATION_ARCHITECTURE.md) · [Database setup](recovery/67_DATABASE_SCHEMA_AND_MIGRATIONS.md) · [Authorization](recovery/68_AUTHORIZATION_AND_TENANCY_CONTRACT.md) · [Implementation](recovery/69_FOUNDATION_IMPLEMENTATION.md) · [QA and evidence](recovery/70_FOUNDATION_SECURITY_AND_QA.md) · [Phase 4B plan](recovery/71_PHASE_4B_CUSTOMER_BIDDING_PLAN.md)
+
+## Phase 4A.1 recovery and Phase 4B Travel Bidding
+
+| Checkpoint | Work recorded |
+| --- | --- |
+| A · Authentication recovery | Reproduced the normal-development login and registration failure. Added local database setup, restricted roles, loopback mail and readiness diagnostics. Verified registration, mail delivery, sign-in and sign-out on the running development application. [Recovery](recovery/72_AUTHENTICATION_RECOVERY.md) |
+| B · Account and operations | Focused account forms, shared workspace navigation, profile and security, organization access and authorized supplier provisioning. Normal-development browser verification covers invitations, role changes and revocation. [Interfaces](recovery/73_ACCOUNT_AND_ORGANIZATION_INTERFACES.md) |
+| C · Public landings | Owner-brief layouts on the Travel Bidding and supplier routes, licensed photography, editable example prefill, canonical partner category links and application status. [Design](recovery/74_BIDDING_AND_SUPPLIER_DESIGN_CONTRACT.md) · [Implementation](recovery/75_BIDDING_AND_SUPPLIER_LANDING_IMPLEMENTATION.md) |
+| D · Private planner | Five steps, revision storage, public and charter seed validation, private itinerary, service and budget fields. [Architecture](recovery/76_CUSTOMER_BIDDING_ARCHITECTURE.md) · [Schema](recovery/77_CUSTOMER_BIDDING_SCHEMA_AND_SECURITY.md) |
+| E · Lifecycle and dashboard | Owner-scoped lists and details, optimistic revisions, transactional submission and cancellation, with submission closed by default. [Implementation](recovery/78_CUSTOMER_BIDDING_IMPLEMENTATION.md) |
+| F · QA | Normal development verified for identity, operations and gated drafts. Webpack, 61 unit cases, 12 PostgreSQL cases, six account and bidding Chromium journeys and all 146 storefront Chromium cases passed. The QA record lists targeted checks, viewport evidence and release prerequisites. [QA](recovery/79_CUSTOMER_BIDDING_QA.md) |
+
+Supplier onboarding and quotations remain future work. [Phase 5A plan](recovery/80_PHASE_5A_SUPPLIER_ONBOARDING_PLAN.md)
+
+## Phase 5A supplier onboarding
+
+| Checkpoint | Work recorded |
+| --- | --- |
+| A · Normal development | Verified the running local server and SMTP, standard account flows, operations and persisted requests. [Checkpoint record](recovery/81_PHASE_5A_SUPPLIER_ONBOARDING_ARCHITECTURE.md) |
+| B · Public pages and accounts | Refined the two public layouts and account entry. Separate owner screenshots were unavailable. [Visual refinement](recovery/83_PARTNER_AND_BIDDING_VISUAL_REFINEMENT.md) |
+| C · Persistent application | Migration 004 adds versioned application data, catalogue scope and transition history. It applied to fresh and existing databases. [Schema](recovery/82_SUPPLIER_ONBOARDING_SCHEMA_AND_SECURITY.md) |
+| D · Applicant experience | Verified applicants can save and resume a five-step private application, review corrections and see decisions. [Application](recovery/84_SUPPLIER_APPLICATION_IMPLEMENTATION.md) |
+| E · Platform review | Authorized queue, protected search, decisions and atomic supplier provisioning. Submission requires an explicit server setting. |
+| F · Supplier workspace | Separate business layout, scoped profile and status, organization switching and shared team controls. [Workspace](recovery/85_SUPPLIER_WORKSPACE_IMPLEMENTATION.md) |
+| G · QA | Verified normal development, isolated application approval, responsive layouts, migrations, and storefront regression. [QA](recovery/86_SUPPLIER_ONBOARDING_QA.md) · [Completion](recovery/87_PHASE_5A_COMPLETION_REPORT.md) |
+
+[Phase 5B plan](recovery/88_PHASE_5B_MATCHING_AND_QUOTATIONS_PLAN.md)
+
+## Phase 5A.1 authentication and email recovery
+
+**5 December 2026, Nepal time.** Reproduced registration success with SMTP offline in the normal development environment. Verified queued mail reaching the local inbox after startup, cross-device activation, password creation after mailbox proof, address correction, customer and supplier drafts, a locally authorized reviewer, workspace selection and a team invitation received and redeemed from SMTP. Chromium checked 1440, 768, 390 and 320 CSS pixels. Migrations 005 and 006 add expiring challenges and an encrypted outbox while preserving existing identity and marketplace records. Both normal-development submission gates stayed closed. Disposable database and browser suites verified application approval with the supplier gate explicitly enabled. Lint, typecheck, webpack, 61 unit tests, 20 persisted integration tests, nine authenticated browser tests and 146 storefront browser tests passed.
+
+Public mail delivery and administrator MFA remain release dependencies. Phase 5B is gated on acceptance of this recovery. [Recovery and threat model](recovery/89_PHASE_5A1_AUTHENTICATION_RECOVERY.md) · [Owner testing guide](recovery/90_PHASE_5A1_OWNER_TESTING.md) · [Transactional email checklist](recovery/91_PHASE_5A1_TRANSACTIONAL_EMAIL.md) · [Verification and screenshots](recovery/92_PHASE_5A1_COMPLETION_REPORT.md)
+
+## Phase 5A.2 authenticated journeys
+
+**5 December 2026, Nepal time.** Reconstructed the customer account, five-step Travel Bidding planner and supplier application. Added searchable places, structured configurations across all fourteen canonical categories, per-category supplier operating profiles, ordered itinerary, exact NPR allocation feedback and resumable review. Supplier workspaces and operations expose approved or submitted scope through the existing authorization boundaries. Migration 007 extends revision data for travel services and incomplete draft stops. Normal-development submission gates remain closed.
+
+Type generation, TypeScript, lint and the Webpack production build passed, along with 61 unit tests, 22 PostgreSQL tests, 9 authenticated Chromium tests and 146 public storefront Chromium tests. Both wizards reached review using only the keyboard at 320 × 568. Captured and visually reviewed responsive states at the five requested CSS viewports. Organization switching and SMTP invitation delivery and redemption passed in the normal development app. The completion report records the local and isolated test boundaries.
+
+[Design contract](recovery/93_PHASE_5A2_AUTHENTICATED_DESIGN_CONTRACT.md) · [Travel Bidding](recovery/94_PHASE_5A2_TRAVEL_BIDDING_CONTRACT.md) · [Supplier and workspace](recovery/95_PHASE_5A2_SUPPLIER_AND_WORKSPACE_CONTRACT.md) · [Owner testing](recovery/96_PHASE_5A2_OWNER_TESTING.md) · [Audit and visual evidence](recovery/97_PHASE_5A2_AUDIT_AND_SCREENSHOTS.md) · [Completion report](recovery/98_PHASE_5A2_COMPLETION_REPORT.md)
+
+## Phase 5B.1 matching and supplier opportunities
+
+**5 December 2026, Nepal time. Complete and verified in the isolated test environment.** Migration 008 adds consent tied to a submitted revision and one durable supplier grant per authorized service line. Matching uses the approved application revision and category-specific catalogue coverage. Supplier disclosure and operator grant controls require the isolated test harness. Both existing intake gates stay closed in regular development.
+
+Type generation, TypeScript, lint, the Webpack production build and diff checks passed. The final suites passed 65 unit, 28 PostgreSQL integration, 11 authenticated Chromium and 146 storefront Chromium cases. Visually reviewed 41 focused captures at five viewport sizes and two baseline comparisons. Public release requires separate approval of privacy, geographic and commercial policy, evidence, recipient permissions, retention, email delivery and administrator MFA.
+
+[Architecture](recovery/99_PHASE_5B1_ARCHITECTURE.md) · [Matching](recovery/100_PHASE_5B1_MATCHING_CONTRACT.md) · [Consent and privacy](recovery/101_PHASE_5B1_PRIVACY_AND_CONSENT.md) · [Grant authorization](recovery/102_PHASE_5B1_OPPORTUNITY_AUTHORIZATION.md) · [Owner testing](recovery/103_PHASE_5B1_OWNER_TESTING.md) · [Visual evidence](recovery/104_PHASE_5B1_UX_AND_SCREENSHOTS.md) · [Completion report](recovery/105_PHASE_5B1_COMPLETION_REPORT.md) · [Phase 5B.2 readiness](recovery/106_PHASE_5B2_READINESS.md)
+
+## Phase 5B.2 supplier quotations
+
+**5 December 2026, Nepal time. Complete and verified in the isolated test environment.** Migration 009 adds one private quotation per opportunity grant, an editable draft, immutable submitted versions and withdrawal records. All fourteen category contracts use the existing canonical scope. Supplier owners and admins can save, price, review, submit, revise and withdraw a test quotation. Live eligibility, consent and exact revision checks protect every read and write. Expired quotations remain in history while the grant is active, and closed grants deny quotation access. Public intake and disclosure remain closed.
+
+Route generation, TypeScript, ESLint, diff validation and the Webpack production build passed. The final runs passed 81 unit, 41 PostgreSQL integration, 17 authenticated Chromium and 146 public storefront Chromium cases. The quotation review records 52 viewport and interaction captures, zero axe violations on those states, and two Phase 5B.1 baseline pairs. Physical devices, assistive technology, production email, administrator MFA, legal consent and commercial decisions remain open. [Architecture](recovery/107_PHASE_5B2_ARCHITECTURE.md) · [Owner testing](recovery/112_PHASE_5B2_OWNER_TESTING.md) · [Evidence](recovery/113_PHASE_5B2_UX_AUDIT_AND_SCREENSHOTS.md) · [Completion](recovery/114_PHASE_5B2_COMPLETION_REPORT.md) · [Phase 5B.3 plan](recovery/115_PHASE_5B3_READINESS_AND_IMPLEMENTATION_PLAN.md)
+
+
+## Phase 5B owner-accessible recovery
+
+**6 December 2026, Nepal time. Verified in the persistent local demo.** The ordinary development instance had its isolation flags unset, zero submitted requests and zero approved category-scoped suppliers. The owner demo has its own application origin, database, mailbox and verified role accounts. The normal development and production disclosure boundaries remain in place.
+
+Chromium exercised the fixed-date traveller request, operator matching and issuance, three competing hotel offers and a separate transport offer, price sorting, detail, revision, withdrawal and revocation through the app. A flexible trip received hotel and tour offers with a conditional availability result. A fresh browser verified the saved exact and flexible offers after the app and database restarted, and a different traveller received an empty denied quotation payload. Forty-five owner-demo captures cover the five requested CSS viewports. TypeScript, lint, Webpack, 94 unit tests, 45 PostgreSQL tests, 17 authenticated Chromium cases across the suite and targeted reruns, and all 146 storefront cases passed. Physical-device and assistive-technology verification remain open.
+
+[Owner quick start](recovery/116_PHASE_5B_OWNER_QUICK_START.md) · [Root causes, routes and verification](recovery/117_PHASE_5B_RECOVERY_AND_VERIFICATION.md) · [Supplier portal](recovery/118_PHASE_5B_SUPPLIER_PORTAL.md) · [Operations portal](recovery/119_PHASE_5B_OPERATIONS_RECOVERY.md) · [Customer visibility policy](recovery/PHASE_5B3_CUSTOMER_COMPARISON.md)
+
+## Phase 5B.4 customer quotation selection and request lifecycle
+
+**6 December 2026, Nepal time.** Migration 010 adds private version-bound quotation preferences and a private replacement draft cursor. The persistent demo comparison and request detail show selected services, a validated NPR estimate, budget difference and options that need review. Replacement submission advances the active revision and requires fresh sharing consent. Cancellation closes open replacements. Commercial actions remain disabled. The final run passed lint, TypeScript, Webpack, 94 unit cases, 46 PostgreSQL cases, 17 foundation browser cases, 146 storefront cases, two demo cases and a browser recheck after restarting the app and PostgreSQL. The evidence includes five viewport sizes and 66 axe scans with zero violations.
+
+[Selection and lifecycle contract](recovery/120_PHASE_5B4_DECISION_CONTRACT.md) · [Completion report and visual evidence](recovery/121_PHASE_5B4_COMPLETION_REPORT.md) · [Owner quick-start](recovery/116_PHASE_5B_OWNER_QUICK_START.md)
+
+## Phase 5C.0 negotiation and acceptance architecture
+
+**6 December 2026, Nepal time. Historical and superseded by Phase 5C.0R.** Planning proposed a traveller-initiated conversation per opportunity, an asynchronous in-app inbox, structured counteroffers through the supplier quotation chain and an independently approved acceptance stage. The readiness report preserves the earlier architecture, decisions and wireframe evidence.
+
+[Architecture and research](recovery/122_PHASE_5C_ARCHITECTURE.md) · [Product contract](recovery/123_PHASE_5C_NEGOTIATION_CONTRACT.md) · [Data and security](recovery/124_PHASE_5C_DATA_AND_SECURITY.md) · [Wireframes and routes](recovery/125_PHASE_5C_UX_AND_ROUTES.md) · [Roadmap, tests and owner decisions](recovery/126_PHASE_5C_ROADMAP_AND_TESTS.md) · [Readiness](recovery/127_PHASE_5C0_READINESS_REPORT.md)
+
+## Phase 5C.1a secure negotiation foundation
+
+**6 December 2026, Nepal time. Historical separately gated server foundation.** Implemented one consent-bound bilateral conversation per exact opportunity, immutable transcript entries, rolling persisted rate limits and per-user read cursors. Migration 011 applied to existing demo data through the migration-only command. Lint, TypeScript, Webpack, 151 unit cases, 70 PostgreSQL cases, 17 foundation browser cases, 146 storefront browser cases, two demo cases and one post-restart demo check passed in that checkpoint. The 5C.1b implementation is paused and the legacy gate should remain disabled.
+
+[Completion report, authorization matrix and regression results](recovery/128_PHASE_5C1A_COMPLETION_REPORT.md) · [Owner quick-start](recovery/116_PHASE_5B_OWNER_QUICK_START.md) · [Phase 5C roadmap](recovery/126_PHASE_5C_ROADMAP_AND_TESTS.md)
+
+## Phase 5C.0R business model correction and architecture
+
+**6 December 2026, Nepal time. Architecture and audit complete for owner review.** The approved business relationship is Customer ↔ Ghumioo ↔ Supplier. The revised architecture proposes automatic default 50 km initial-origin matching, independent anonymous offer publication, assigned travel operations and scoped identity release after verified required payment and authorization for the same deal and service line. Alternative anchors and commercial policies remain owner decisions.
+
+The audit found supplier names and internal quote IDs in the gated demo's customer comparison, a requesting-customer status gap on supplier grant paths, and manual grant issuance. The prior direct messaging plan is superseded. Keep legacy flows fixture-only and the messaging gate disabled. Application code, database state and the persistent demo were untouched. TypeScript, lint and 151 unit tests passed in this checkpoint. Playwright checked 50 static wireframes at five viewport sizes, with keyboard and emulated touch journeys and 34 captures. The final 27 axe scans reported zero violations. [Audit and containment](recovery/130_PHASE_5C0R_IMPLEMENTATION_AUDIT.md) · [Browser and visual evidence](recovery/phase-5c0r-wireframes/README.md)
+
+The owner authorized **5C.1R anonymous bidding and privacy foundation** on 7 December 2026. [Readiness and review pack](recovery/129_PHASE_5C0R_READINESS_REPORT.md) · [Roadmap and owner decisions](recovery/135_PHASE_5C0R_ROADMAP_AND_ACCEPTANCE.md)
+
+## Phase 5C.1R anonymous bidding and privacy foundation
+
+**7 December 2026, Nepal time. Implemented and verified for the isolated local demo and fixtures.** Transport and Bus Rentals bids require explicit fixture reviewer publication before they appear as anonymous customer offers. The old named comparison and bilateral enable path are closed. Migrations 012 and 013 add immutable publication versions, private version-bound preferences and live generation-bound supplier grants. Protected copy rehearsals and migration-only demo reconciliation preserved historical records and credential/settings fingerprints.
+
+ESLint, TypeScript and the production Webpack build passed. Verification recorded 154 unit cases, 51 PostgreSQL cases, 17 foundation Chromium cases, 146 storefront cases, two persistent demo cases and one successful restart recheck. Fifty screenshots with 50 zero-violation axe scans cover the five required viewports. The reported scope is the local fixture pilot. [Implementation and privacy report](recovery/136_PHASE_5C1R_IMPLEMENTATION_REPORT.md) · [Browser and visual evidence](recovery/phase-5c1r-evidence/README.md) · [Owner testing](recovery/137_PHASE_5C1R_DEMO_OWNER_TESTING.md)
+
+## Phase 5C.2R automatic geographic matching and notifications
+
+**7 December 2026, Nepal time.** The owner approved the isolated geographic checkpoint. Migrations 014–016 bind marketplace records to exact service lines, persist matching and delivery work, and support approved synthetic branches across the fourteen canonical categories. A valid consent event queues origin-only automatic matching inside 50,000 m. Alternate anchors stay in shadow. The customer comparison remains an assigned-reviewer publication pilot for Transport and Bus Rentals.
+
+The protected migration rehearsal and persistent demo upgrade reconciled pre-existing records and credential fingerprints. The automatic demo exercised origin matching, in-app and local delivery, private supplier bidding, anonymous publication, preference saving, withdrawal, and persistence through an app and PostgreSQL restart. ESLint, TypeScript, the production Webpack build, 178 unit tests, 56 PostgreSQL cases, 17 foundation Chromium cases and 146 storefront cases passed. The five screens produced 25 captures and zero axe violations at the required viewport sizes. The 320 px account header uses the accessible search link to fit the available width. The fixture uses the indexed WGS84 fallback because native PostGIS was unavailable.
+
+[Implementation, migration and performance report](recovery/138_PHASE_5C2R_IMPLEMENTATION_REPORT.md) · [Owner walkthrough](recovery/139_PHASE_5C2R_DEMO_OWNER_TESTING.md) · [Responsive evidence](recovery/phase-5c2r-evidence/README.md)
+
+**5C.3R** requires separate owner authorization.
+
+## Phase 5C.2R.1 owner access and service-specific matching
+
+**7 December 2026, Nepal time.** The owner’s running demo reproduced the missing geographic routes before correction. The isolated launcher now defaults to automatic matching and prepares the additive schema and reviewed fixtures. The ordinary development app keeps its separate database and closed matching gates. The traveller selects a named role-specific location on each service line. Migration 017 binds the active service-location policy to new versioned consent and preserves existing grants and history.
+
+Chromium verified a Kathmandu Transport service and Pokhara hotel service in one trip, private bidding, assigned anonymous publication, saving preferences, withdrawing consent and following the normal portal links after restarting the app and PostgreSQL. The recheck also matched a new Pokhara hotel-only request after the restart. The approved publication pilot remains Transport and Bus Rentals. Chromium also verified Kathmandu bus boarding, a private Pokhara tour bid and the unresolved and outside-radius states. Eight screens produced 40 captures across the five required viewport sizes, each with zero axe violations.
+
+[Completion and regression report](recovery/140_PHASE_5C2R1_COMPLETION_REPORT.md) · [Owner walkthrough](recovery/141_PHASE_5C2R1_OWNER_TESTING.md) · [Ordinary application screenshots](recovery/phase-5c2r1-evidence/README.md)
+
+## Automatic anonymous quotation publication correction
+
+**7 December 2026, Nepal time. Owner decision recorded and implementation plan prepared.** Keep service-specific matching, supplier notifications, immutable quotation versions, anonymous comparison and exact-line permissions. A routine valid quotation should publish automatically on submission. Authorized marketplace quotation staff need internal oversight across submitted categories and separate exception permissions. Future exact-offer acceptance precedes payment to Ghumioo, independently verified payment and authorized direct counterpart coordination.
+
+Phase 5C.2R.2 supersedes the assigned-reviewer publication path in the default demo. Payment and disclosure policies remain separate approvals. [Architecture and contracts](recovery/142_AUTOMATIC_ANONYMOUS_QUOTATION_ARCHITECTURE.md) · [Corrective plan and roadmap](recovery/143_AUTOMATIC_ANONYMOUS_QUOTATION_PLAN.md)
+
+## Phase 5C.2R.2 automatic anonymous publication and quotation management
+
+**7 December 2026, Nepal time. Owner-authorized isolated implementation.** The default persistent demo automatically publishes clean Transport and Bus Rentals submissions. Staff with explicit read permission can inspect all categories and only independently authorized staff can decide exceptions or suspend publication. Migration 018 preserves historical review and preferences and records exact-version authority and publication provenance. The protected copy and persistent database matched 23 historical table fingerprints and preserved demo credential and settings fingerprints.
+
+ESLint, TypeScript, the production Webpack build, 192 unit tests, 58 PostgreSQL tests, 17 foundation Chromium tests and 146 storefront Chromium tests passed. Four persistent-demo scenarios passed, including a full app and PostgreSQL restart. The buyer, supplier and staff screens produced 20 captures and 20 zero-violation axe scans across the five viewports. The next proposed publication checkpoint is Hotels & Stays policy approval.
+
+[Implementation, security and Hotels & Stays readiness](recovery/144_PHASE_5C2R2_COMPLETION_REPORT.md) · [Owner walkthrough](recovery/145_PHASE_5C2R2_OWNER_TESTING.md) · [Responsive evidence](recovery/phase-5c2r2-evidence/README.md)
+
+## Phase 5C.2R.3 Hotels & Stays automatic publication
+
+**7 December 2026, Nepal time. Implemented and verified in the isolated persistent demo.** Verified overnight locality drives the existing hotel match. Structured room-night quotations now publish safely by default alongside Transport and Bus Rentals. Migration 019 preserved 25 historical table fingerprints and the credentials and settings. Chromium verified two competing Pokhara offers, independent selection in a combined journey, exact-version replacement, restricted handling of an identifying term and persistence after restarting both the app and PostgreSQL.
+
+ESLint, TypeScript, the production Webpack build, 195 unit tests, 59 PostgreSQL integration tests, 17 foundation Chromium tests, 146 storefront Chromium tests and four persistent demo scenarios passed. Six screens produced 30 responsive screenshots and 30 zero-violation axe scans. The next proposed publication checkpoint is a separately approved common terms contract for Self-drive Cars and Bike & Scooter Rentals.
+
+[Completion report](recovery/147_PHASE_5C2R3_COMPLETION_REPORT.md) · [Hotel pricing and disclosure contract](recovery/146_PHASE_5C2R3_HOTEL_QUOTATION_CONTRACT.md) · [Owner testing](recovery/148_PHASE_5C2R3_OWNER_TESTING.md) · [Screenshots](recovery/phase-5c2r3-evidence/README.md) · [Remaining-category readiness](recovery/149_ANONYMOUS_PUBLICATION_CATEGORY_READINESS.md)
+
+## Phase 5C.2R.4 four-category scope and customer quote workflow
+
+The owner superseded the proposed rental publication checkpoint. Consumer quotes now cover Hotels & Stays, Transport, Bus Rentals and Tours & Experiences. All 14 catalogue routes and the separate agency RFQ scope remain in place. The demo adds a single four-step request journey, independent service progress, and structured tour rates with automatic anonymous publication. A manually reviewed exception retains the immutable source and its exact service scope.
+
+Migration 020 was rehearsed on a protected PostgreSQL copy before the existing demo upgrade. Historical data and local credential fingerprints matched after the intended closure of excluded workflows. The restricted staff archive preserves access to previously submitted excluded quotations. The active roadmap next calls for a separately approved exact-offer acceptance contract. Verified payment and disclosure have their own policy dependencies.
+
+ESLint, TypeScript, the production Webpack build, 198 unit tests, 60 PostgreSQL integration tests, 17 foundation Chromium tests and 146 storefront Chromium tests passed. Persistent demo coverage included the four single-service journeys, the combined request, excluded input, entry navigation, held and revised offers, and a full app and PostgreSQL restart. Fourteen screens produced 70 viewport captures with no targeted axe violations or horizontal document overflow.
+
+[Phase report](recovery/152_PHASE_5C2R4_COMPLETION_REPORT.md) · [Scope and tour contract](recovery/150_CONSUMER_QUOTATION_SCOPE_AND_TOURS.md) · [UX and readiness](recovery/151_CONSUMER_QUOTATION_EXPERIENCE.md) · [Owner walkthrough](recovery/153_PHASE_5C2R4_OWNER_TESTING.md) · [Browser evidence](recovery/phase-5c2r4-evidence/README.md)
+
+
+## Phase 5C.3R service scheduling and exact-version acceptance
+
+The four consumer categories now support service-specific dates and parties. Existing request revisions preserve the shared defaults. The request dashboard, anonymous offer detail and trip review support choosing and accepting a subset of services. The supplier inbox handles conditional availability and the restricted staff queue shows exact-version lifecycle history. Migration 021 and the existing demo were checked against 30 historical table fingerprints.
+
+ESLint, TypeScript, the production build, 201 unit tests, 60 PostgreSQL tests, 17 foundation Chromium tests and 146 storefront Chromium tests passed. The persistent demo verified the four category journeys, exact independent schedules, partial selection, supplier confirmation and exceptions, stale offers, concurrent commands, and a full restart. Sixty responsive captures reported no targeted axe or overflow issues.
+
+The next checkpoint requires owner decisions on advance and full payments, allocations, expiry and cancellation, independent verification, and minimum authorized contact disclosure.
+
+[Phase report](recovery/157_PHASE_5C3R_COMPLETION_REPORT.md) · [Service schedule contract](recovery/154_PHASE_5C3R_SERVICE_SCHEDULING.md) · [Acceptance architecture](recovery/155_PHASE_5C3R_ACCEPTANCE_ARCHITECTURE.md) · [Payment readiness](recovery/156_PHASE_5C3R_CUSTOMER_EXPERIENCE_AND_PAYMENT_READINESS.md) · [Owner walkthrough](recovery/158_PHASE_5C3R_OWNER_TESTING.md) · [Browser evidence](recovery/phase-5c3r-evidence/README.md)
+
+## Phase 5UX portal navigation and product experience
+
+The persistent demo now uses native transitions into supplier and operations workspaces, with immediate pending feedback and stable tenant URLs. Supplier workspaces, operations and traveller bidding use revised queue, shell and review layouts. Browser evidence and the route audit record the seven target widths, fixture scope, known gaps and differences between observed behavior and inferred causes.
+
+The production build, type checking, lint, 201 unit tests, 60 PostgreSQL integration tests, 146 storefront Chromium tests and all 17 foundation cases passed, including one focused foundation rerun. The persistent demo passed three portal regressions, multi-service partial acceptance and a fresh conditional tour acceptance. The Phase 5UX review remains the next owner checkpoint before payment work.
+
+[Route and interaction audit](recovery/159_PHASE_5UX_ROUTE_AUDIT.md) · [Navigation diagnosis and design specification](recovery/160_PHASE_5UX_NAVIGATION_AND_DESIGN.md) · [Verification](recovery/161_PHASE_5UX_VERIFICATION.md) · [Owner walkthrough](recovery/162_PHASE_5UX_OWNER_TESTING.md) · [Before and after](recovery/phase-5ux-evidence/README.md)
+
+## Phase 5UX.8 final polish and production preview
+
+The isolated loopback preview uses a production build with its own session cookie and the persistent synthetic demo database. The final polish brings customer next steps and exact offer prices forward, reduces the height of mobile queue filters and keeps pending supplier availability visible above workspace counts. The authorized supplier read path reduced PostgreSQL statements from 91 to 25 on the dashboard, 79 to 13 on opportunities and 247 to 20 in notifications. Cold notification TTFB fell from 319 ms to 69 ms in the local benchmark.
+
+The regular and preview builds, ESLint, TypeScript, 208 unit cases, 60 PostgreSQL cases, 146 storefront Chromium cases and 17 foundation Chromium cases passed. The production preview passed three portal cases and fresh tour and four-service acceptance journeys. The responsive sweep covered all seven widths and returned zero targeted axe violations across 36 scans. The reported simultaneous portal rendering remains unreproduced. The preview is ready for owner review with payment development paused.
+
+[Production measurements and verification](recovery/163_PHASE_5UX8_POLISH_AND_PERFORMANCE.md) · [Owner screenshots and routes](recovery/phase-5ux8-evidence/README.md) · [Open the loopback production preview](http://127.0.0.1:3106/login)
+
+The supplier switcher follow-up reproduced the reported letter-by-letter wrap in Demo Lakeside Hotel at 224 CSS px. The workspace identity now has a separate row on narrow screens and in the desktop rail. The rebuilt preview showed the name in two lines or fewer at all seven target widths and the 224 px stress width, with no horizontal overflow. Keyboard and touch navigation, three targeted sidebar axe scans, four preview navigation tests, the preview build, TypeScript, lint and 208 unit tests passed. [Switcher comparison and owner route](recovery/phase-5ux8-evidence/README.md#supplier-switcher-follow-up)

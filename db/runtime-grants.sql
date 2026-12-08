@@ -1,0 +1,108 @@
+-- Run as the migration owner with psql -v runtime_role=ghumioo_app.
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+GRANT USAGE ON SCHEMA public TO :"runtime_role";
+
+GRANT SELECT, INSERT, UPDATE ON "user" TO :"runtime_role";
+GRANT SELECT, INSERT, UPDATE, DELETE ON "session", account, verification, "rateLimit" TO :"runtime_role";
+GRANT SELECT ON platform_administrator TO :"runtime_role";
+GRANT SELECT, INSERT, UPDATE ON customer_profile, organization, organization_membership, supplier_profile,
+  organization_invitation, account_operation_limit TO :"runtime_role";
+GRANT INSERT ON audit_event TO :"runtime_role";
+
+GRANT SELECT, INSERT ON travel_request, travel_request_revision, travel_request_stop, travel_request_service TO :"runtime_role";
+GRANT UPDATE (revision, status, updated_at) ON travel_request TO :"runtime_role";
+
+GRANT SELECT, INSERT ON supplier_application, supplier_application_revision, supplier_application_scope,
+  supplier_application_event TO :"runtime_role";
+GRANT UPDATE (status, revision, version, organization_id, updated_at) ON supplier_application TO :"runtime_role";
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON auth_challenge, transactional_email TO :"runtime_role";
+
+GRANT SELECT, INSERT ON travel_opportunity_consent, supplier_opportunity TO :"runtime_role";
+GRANT UPDATE (withdrawn_at) ON travel_opportunity_consent TO :"runtime_role";
+GRANT UPDATE (revoked_at, revoked_by) ON supplier_opportunity TO :"runtime_role";
+
+GRANT SELECT ON supplier_quotation, supplier_quotation_revision, supplier_quotation_withdrawal TO :"runtime_role";
+REVOKE INSERT ON supplier_quotation, supplier_quotation_revision, supplier_quotation_withdrawal FROM :"runtime_role";
+GRANT INSERT (opportunity_id, organization_id, request_id, request_revision, category_id, application_id, application_revision, created_by, draft)
+  ON supplier_quotation TO :"runtime_role";
+GRANT INSERT (quotation_id, version, source_edit_version, offer, quantity, unit_price_minor, charge_minor, submitted_by, valid_until)
+  ON supplier_quotation_revision TO :"runtime_role";
+GRANT INSERT (quotation_id, version, withdrawn_by) ON supplier_quotation_withdrawal TO :"runtime_role";
+GRANT UPDATE (edit_version, draft, review_expires_at, updated_at) ON supplier_quotation TO :"runtime_role";
+
+GRANT SELECT, INSERT, DELETE ON travel_request_replacement TO :"runtime_role";
+GRANT UPDATE (draft_revision) ON travel_request_replacement TO :"runtime_role";
+-- Legacy preferences are read only as compatibility evidence.
+REVOKE ALL ON customer_quotation_selection FROM :"runtime_role";
+REVOKE INSERT (request_id, customer_id, request_revision, category_id, change_number, opportunity_id,
+  quotation_id, quotation_version, customer_auth_generation, submitter_auth_generation, membership_auth_generation)
+  ON customer_quotation_selection FROM :"runtime_role";
+GRANT SELECT ON customer_quotation_selection TO :"runtime_role";
+
+-- Column privileges survive table-level REVOKE and must be retired separately.
+REVOKE ALL ON negotiation_conversation, negotiation_entry, negotiation_read_cursor FROM :"runtime_role";
+REVOKE INSERT (opportunity_id, organization_id, request_id, request_revision, category_id, customer_id,
+  policy_version, quotation_id, quotation_version, notice_version, customer_auth_generation),
+  UPDATE (last_sequence) ON negotiation_conversation FROM :"runtime_role";
+REVOKE INSERT (conversation_id, sequence, kind, side, author_id, customer_id, organization_id,
+  actor_auth_generation, membership_auth_generation, command_id, fingerprint, body)
+  ON negotiation_entry FROM :"runtime_role";
+REVOKE INSERT (conversation_id, actor_id, sequence, actor_auth_generation, membership_auth_generation),
+  UPDATE (sequence, actor_auth_generation, membership_auth_generation) ON negotiation_read_cursor FROM :"runtime_role";
+
+GRANT SELECT ON anonymous_offer_reviewer, anonymous_offer, anonymous_offer_review, anonymous_offer_version,
+  customer_offer_preference TO :"runtime_role";
+-- The reviewer authorization row is locked by the app, but no writable
+-- capability column is granted. Row locking requires a column UPDATE privilege.
+GRANT UPDATE (assigned_at) ON anonymous_offer_reviewer TO :"runtime_role";
+GRANT INSERT (opportunity_id, request_id, request_revision, category_id, source_quotation_id)
+  ON anonymous_offer TO :"runtime_role";
+GRANT INSERT (source_quotation_id, source_version, decision, reviewer_id, policy_version)
+  ON anonymous_offer_review TO :"runtime_role";
+GRANT INSERT (offer_id, version, source_quotation_id, policy_version, terms, quantity, customer_unit_minor,
+  customer_charge_minor, supplier_total_minor, submitter_auth_generation, membership_auth_generation, valid_until)
+  ON anonymous_offer_version TO :"runtime_role";
+GRANT INSERT (request_id, customer_id, request_revision, category_id, change_number, offer_id, offer_version)
+  ON customer_offer_preference TO :"runtime_role";
+
+GRANT SELECT ON geographic_place, supplier_operating_location, supplier_operating_scope, live_geographic_grant,
+  geographic_match_job, geographic_match_candidate, geographic_fixture_operator TO :"runtime_role";
+GRANT INSERT (request_id,request_revision,category_id,service_line_id,consent_policy,owner_generation,mode,deadline,policy)
+  ON geographic_match_job TO :"runtime_role";
+GRANT INSERT (match_anchor) ON supplier_opportunity TO :"runtime_role";
+GRANT UPDATE (status,reason,attempts,next_attempt_at,lease_token,lease_until,cohort_at,
+  anchor_key,anchor_revision,alternate_key,alternate_revision) ON geographic_match_job TO :"runtime_role";
+GRANT INSERT (job_id,organization_id,location_id,anchor,distance_metres,status),
+  UPDATE (status) ON geographic_match_candidate TO :"runtime_role";
+GRANT SELECT ON marketplace_notice, marketplace_notice_delivery, marketplace_notice_receipt, marketplace_notice_preference TO :"runtime_role";
+GRANT INSERT (opportunity_id,organization_id,recipient_id,recipient_generation,membership_generation,expires_at),
+  UPDATE (read_at) ON marketplace_notice TO :"runtime_role";
+GRANT INSERT (notice_id,channel,state),
+  UPDATE (state,attempts,due_at,lease_token,lease_until,accepted_at,provider_ref,reason) ON marketplace_notice_delivery TO :"runtime_role";
+GRANT INSERT (provider_event,notice_id,channel,status) ON marketplace_notice_receipt TO :"runtime_role";
+GRANT INSERT (organization_id,recipient_id,email_enabled,sms_enabled),
+  UPDATE (email_enabled,sms_enabled) ON marketplace_notice_preference TO :"runtime_role";
+-- Row-lock privilege for revalidating immutable maintenance data. The runtime
+-- cannot update the coordinates or any approval, revocation or scope fields.
+GRANT UPDATE (provenance) ON geographic_place TO :"runtime_role";
+GRANT UPDATE (revision,revoked_at) ON supplier_operating_location TO :"runtime_role";
+GRANT UPDATE (approved_at) ON supplier_operating_scope TO :"runtime_role";
+
+GRANT INSERT (submission_auth_generation, submission_membership_generation) ON supplier_quotation_revision TO :"runtime_role";
+GRANT SELECT ON quotation_fixture_staff, quotation_publication_event TO :"runtime_role";
+-- Row locks protect capability checks. The runtime cannot grant or revoke capabilities.
+GRANT UPDATE (granted_at) ON quotation_fixture_staff TO :"runtime_role";
+GRANT INSERT (quotation_id,version,service_line_id,sequence,policy,state,reason,principal,staff_id,staff_auth_generation)
+  ON quotation_publication_event TO :"runtime_role";
+GRANT INSERT (publication_sequence,publication_state) ON anonymous_offer_version TO :"runtime_role";
+
+-- Exact terms are copied by PostgreSQL. The runtime cannot rewrite them or alter decisions.
+GRANT EXECUTE ON FUNCTION consumer_line_deadline(timestamptz,date,jsonb) TO :"runtime_role";
+GRANT SELECT ON consumer_offer_choice,consumer_availability_proposal,consumer_availability_response,
+  consumer_offer_acceptance,consumer_acceptance_staff TO :"runtime_role";
+GRANT INSERT (request_id,customer_id,request_revision,service_line_id,category_id,offer_id,offer_version,
+  source_quotation_id,organization_id,schedule), UPDATE (close_reason,closed_at) ON consumer_offer_choice TO :"runtime_role";
+GRANT INSERT (choice_id,start_date,end_date) ON consumer_availability_proposal TO :"runtime_role";
+GRANT INSERT (choice_id,outcome,actor_id,actor_generation,membership_generation) ON consumer_availability_response TO :"runtime_role";
+GRANT INSERT (choice_id) ON consumer_offer_acceptance TO :"runtime_role";

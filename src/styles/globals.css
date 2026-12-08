@@ -46,6 +46,21 @@
   margin-inline: auto;
 }
 
+@utility workspace-width {
+  width: min(calc(100% - 2 * var(--workspace-gutter)), var(--workspace-max));
+  margin-inline: auto;
+}
+
+[data-workspace-shell="operations"] {
+  --workspace-rail: 15rem;
+}
+
+@media (pointer: coarse) {
+  :is([data-workspace-shell], [data-account-workspace]) :is(input, select, textarea) {
+    font-size: max(1rem, 16px);
+  }
+}
+
 body:has([data-page="attractions-landing"], [data-page="attraction-results"], [data-page="attraction-detail"]) {
   [data-slot="marketplace-utility"],
   [data-slot="marketplace-category-row"] {
@@ -497,4 +512,11 @@ body:has([data-results-page]) {
     [data-slot="marketplace-search"] { display: none; }
     [data-slot="discovery-global-search"] { display: inline-flex; }
   }
+}
+
+/* At the narrowest account width the existing search shortcut preserves both
+   the action and its accessible name without displaying a clipped input. */
+@media (width <= 340px) {
+  body:has([data-account-workspace]) [data-slot="marketplace-search"] { display: none; }
+  body:has([data-account-workspace]) [data-slot="discovery-global-search"] { display: inline-flex; }
 }

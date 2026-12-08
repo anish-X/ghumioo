@@ -1,0 +1,71 @@
+import "server-only";
+import { consumerQuotationScopeMessage } from "@/config/category-capabilities";
+import { z } from "zod";
+import { opportunityPolicies, serviceOpportunityPolicy, testOpportunityPolicy } from "@/features/opportunities/contract";
+import { limitAccountOperation } from "@/server/accounts/operation-limit";
+import { FoundationError, withActor } from "@/server/auth/authorization";
+import { enqueueGeographicMatch } from "@/server/geographic-matching/matcher";
+import { geographicMode } from "@/server/geographic-matching/policy";
+import { audit } from "@/server/database/audit";
+import { parse } from "@/server/organizations/policy";
+import { requireOpportunityOrigin, requireTestOpportunityAccess } from "./policy";
+import { opportunityRevision, requestLines, requestScope } from "./requests";
+
+const activeConsentPolicy = () => geographicMode() ? serviceOpportunityPolicy : testOpportunityPolicy;
+
+export function readOpportunityConsent(headers: Headers, value: unknown) {
+  return withActor(headers, async (client, actor) => {
+    requireTestOpportunityAccess();
+    const request = await requestScope(client, parse(z.uuid(), value), false, actor.id);
+    return { status: request.consent, open: request.open, revision: request.revision, policy: request.policy ?? activeConsentPolicy() };
+  });
+}
+
+const consentInput = z.strictObject({
+  id: z.uuid(), revision: opportunityRevision, policy: z.enum(opportunityPolicies),
+  decision: z.enum(["agree", "withdraw"]),
+});
+
+export function changeOpportunityConsent(headers: Headers, input: unknown) {
+  requireOpportunityOrigin(headers);
+  return withActor(headers, async (client, actor) => {
+    requireTestOpportunityAccess();
+    const { id, revision, policy, decision } = parse(consentInput, input);
+    const request = await requestScope(client, id, true, actor.id);
+    if (request.revision !== revision) throw new FoundationError("conflict", "This request changed. Reload to review the submitted revision.");
+
+    // Resolve consent after acquiring the request lock, so retries see the committed decision.
+    const current = await requestScope(client, id, false, actor.id);
+    if (policy !== (current.policy ?? activeConsentPolicy())) {
+      throw new FoundationError("conflict", "The sharing terms changed. Reload to review them.");
+    }
+    if (decision === "agree" && (!current.open || current.consent === "withdrawn" || current.consent === "expired")) {
+      throw new FoundationError("conflict", "Consent is no longer available for this revision.");
+    }
+    if (decision === "agree" && !(await requestLines(client, id, current)).length) {
+      throw new FoundationError("invalid", consumerQuotationScopeMessage);
+    }
+    if (decision === "agree" && current.consent === "granted") return;
+    if (decision === "withdraw" && (!current.consent || current.consent === "withdrawn")) return;
+
+    if (decision === "agree") {
+      await limitAccountOperation(client, actor.id, "opportunity_consent", 8, "Too many consent changes. Try again in a minute.");
+      const { rowCount } = await client.query(
+        `INSERT INTO travel_opportunity_consent (request_id, revision, policy_version, granted_by, granted_at, expires_at)
+         SELECT $1, $2, $3, $4, statement_timestamp(), $5::timestamptz WHERE $5 > statement_timestamp()`,
+        [id, revision, policy, actor.id, current.deadline],
+      );
+      if (!rowCount) throw new FoundationError("conflict", "Consent is no longer available for this revision.");
+      if (policy === serviceOpportunityPolicy) await enqueueGeographicMatch(client, id, revision, policy, current.deadline, actor.id);
+    } else {
+      await client.query(
+        `UPDATE travel_opportunity_consent SET withdrawn_at = clock_timestamp()
+         WHERE (request_id, revision, policy_version) = ($1, $2, $3) AND withdrawn_at IS NULL`, [id, revision, policy],
+      );
+    }
+    await audit(client, actor, {
+      type: "opportunity_consent", action: decision === "agree" ? "granted" : "withdrawn", id,
+      metadata: { revision, policy },
+    });
+  });
+}

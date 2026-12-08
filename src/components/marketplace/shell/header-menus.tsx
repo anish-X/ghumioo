@@ -2,6 +2,7 @@
 
 import { ChevronDown, Globe, UserRound } from "lucide-react";
 import Link from "next/link";
+import { useSignedIn, useSignOut } from "@/components/accounts/session-controls";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
@@ -52,6 +53,9 @@ export function PreferenceMenu({ kind }: { kind: keyof typeof preferences }) {
 
 export function AccountMenu() {
   const [open, setOpen] = useResponsiveMenu();
+  const signedIn = useSignedIn();
+  const { pending, error, signOut } = useSignOut();
+  const entries = signedIn ? [marketplaceLinks.profile] : [marketplaceLinks.signIn, marketplaceLinks.register];
 
   return (
     <DropdownMenu modal={false} open={open} onOpenChange={setOpen}>
@@ -63,11 +67,15 @@ export function AccountMenu() {
       <DropdownMenuContent align="end" className="w-56">
         <DropdownMenuLabel>My account</DropdownMenuLabel>
         <DropdownMenuSeparator />
-        {[marketplaceLinks.signIn, marketplaceLinks.register].map(({ href, label }) => (
+        {entries.map(({ href, label }) => (
           <DropdownMenuItem key={href} asChild>
             <Link href={href}>{label}</Link>
           </DropdownMenuItem>
         ))}
+        {signedIn && <DropdownMenuItem disabled={pending} onSelect={(event) => { event.preventDefault(); void signOut(); }}>
+          {pending ? "Signing out…" : "Sign out"}
+        </DropdownMenuItem>}
+        {error && <p role="alert" className="p-2 text-label text-destructive">{error}</p>}
       </DropdownMenuContent>
     </DropdownMenu>
   );

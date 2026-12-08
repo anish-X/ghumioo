@@ -1,0 +1,57 @@
+# Phase 5C architecture proposal
+
+**Status** · Phase 5C.0 proposal for owner review, 6 December 2026 Nepal time. Phase 5B.4 is the implemented baseline.
+
+## Recommendation
+
+Keep one traveller-initiated conversation per exact opportunity. The opportunity already identifies the supplier organization, submitted request revision and service line. The traveller opens the thread explicitly from a current customer-visible quotation. An authorized supplier team replies in that thread. Use PostgreSQL-backed asynchronous messages and an in-app inbox for the first isolated release.
+
+Add structured counteroffers next. A traveller proposal is private to that thread. Supplier agreement publishes the next immutable quotation version through the existing quotation domain. An alternate supplier response uses the same publisher and records its relationship to the counteroffer. The traveller reviews the current version and makes a separate decision. Formal acceptance, if approved, creates an expiring record of the exact offer under a versioned policy. Booking eligibility is the proposed downstream effect. [Product contract](123_PHASE_5C_NEGOTIATION_CONTRACT.md)
+
+## Verified repository baseline
+
+This table reflects the cited code and completed verification. Phase 5C.0 did not rerun those application journeys.
+
+| Foundation | Existing behavior and decision |
+| --- | --- |
+| Phase 5A, 5A.1 and 5A.2 | Better Auth, verified sessions, organization membership, immutable supplier application scope, and a revisioned traveller wizard. Preserve account checks, workspace boundaries and role-specific gates. Reuse the wizard for changes outside matched scope. [5A](87_PHASE_5A_COMPLETION_REPORT.md) · [5A.1](92_PHASE_5A1_COMPLETION_REPORT.md) · [5A.2](98_PHASE_5A2_COMPLETION_REPORT.md) |
+| Phase 5B.1 and migration 008 | Each grant belongs to one supplier, exact submitted revision and canonical line. Consent is explicit and revision-scoped. Grant expiry, revocation, approval and eligibility restrict disclosure. Anchor conversations to the same scope and add a separate opening notice for two-party communication. [Matching completion](105_PHASE_5B1_COMPLETION_REPORT.md) · [Grant lifecycle](102_PHASE_5B1_OPPORTUNITY_AUTHORIZATION.md) · [Migration 008](../../db/migrations/008_travel_opportunities.sql) |
+| Phase 5B.2 and migration 009 | One quotation header per opportunity, private optimistic draft and review, up to 20 immutable versions, append-only withdrawals and PostgreSQL-generated NPR totals. Preserve these records and routes. Extract a transaction-local publisher only when a second publication entry point is authorized. [Quotation completion](114_PHASE_5B2_COMPLETION_REPORT.md) · [Quotation contract](110_PHASE_5B2_QUOTATION_AUTHORIZATION_AND_LIFECYCLE.md) · [Migration 009](../../db/migrations/009_supplier_quotations.sql) |
+| Phase 5B.3 and demo recovery | The traveller receives a reduced, current-only offer projection under the persistent loopback demo gate. An unpublished supplier draft keeps the current version effective. Supplier and operator routes have separate authorization. Preserve projections and the limits on quote oversight. [Comparison](PHASE_5B3_CUSTOMER_COMPARISON.md) · [Demo verification](117_PHASE_5B_RECOVERY_AND_VERIFICATION.md) · [Supplier workspace](118_PHASE_5B_SUPPLIER_PORTAL.md) · [Operations](119_PHASE_5B_OPERATIONS_RECOVERY.md) |
+| Phase 5B.4 and migration 010 | One preferred version per service in an append-only customer ledger. Replacement drafts stay private until submission advances the active pointer. New revisions require fresh matching consent. Account and membership generations prevent invalidated selections from silently returning. Keep selection outside supplier projections and negotiation commands. [Decision contract](120_PHASE_5B4_DECISION_CONTRACT.md) · [Completion](121_PHASE_5B4_COMPLETION_REPORT.md) · [Migration 010](../../db/migrations/010_customer_request_decisions.sql) |
+| Infrastructure | The modular Next.js app has Better Auth actor transactions, persisted account limits, Origin validation, an allowlisted return path, private route headers and write-only general audit. Keep separate demo and integration databases, scoped gates, narrow projections and column-level grants. [Authorization](../../src/server/auth/authorization.ts) · [Runtime grants](../../db/runtime-grants.sql) · [Owner demo](116_PHASE_5B_OWNER_QUICK_START.md) |
+
+### Extensions and limited refactors
+
+- Add a negotiation module inside the modular monolith. Share internal grant, current offer and price rules. Keep the supplier membership check and customer offer projection as separate authorization concerns.
+- Before the second quotation publication path, extract a single internal routine from the reviewed-draft path. Preserve edit tokens, audit, version caps, idempotency and customer filtering. Share a category-aware schedule validator across publication, proposal review and reconfirmation. Version new validators so historical records retain their existing visibility rules.
+- Before acceptance, audit lock order across identity, membership, organization, request, grant and quotation mutations. Prove the order with independent PostgreSQL transactions before adding status hooks.
+- Keep drafts in the existing request and quotation models. Keep messages, proposals, reconfirmations and acceptance as typed records. Direct booking and agency procurement retain distinct authorization and workflows. [Data and security](124_PHASE_5C_DATA_AND_SECURITY.md) · [Product requirements](../PRODUCT_REQUIREMENTS.md)
+
+## Models evaluated
+
+| Model | Benefits | Trade-offs |
+| --- | --- | --- |
+| Supplier publishes revised offers only | Smallest delivery. Uses existing authorization and revisions. | Traveller has no structured proposal or explicit response. Clarification moves outside the quote flow. |
+| One bilateral thread per grant with structured traveller proposals | Traceable scope, private supplier competition, clear decisions and one authoritative offer chain. | Requires moderation, retention and lifecycle handling. Limited to individual services. **Recommended.** |
+| Open multi-supplier auction or request-wide thread | Package bids and broader price discovery. | Exposes competing bids or activity and weakens exact-line consent. Needs a separate procurement design. |
+| Agreement by free text or external messaging | Easy to start and flexible for both sides. | Exact price, terms, identity and the accepted version become ambiguous. Use text for clarification and typed records for decisions. |
+
+Persisted delivery, manual refresh and an in-app unread indicator suffice for 5C.1. Revisit visible-tab polling only if response latency becomes a measured problem. Live sockets or push add connection reauthorization, revocation, presence and burst management to an asynchronous planning workflow. [Roadmap](126_PHASE_5C_ROADMAP_AND_TESTS.md)
+
+## Public research and Ghumioo adaptations
+
+Researched on 6 December 2026. The observations come from public help, partner documentation or public product material. Authenticated interfaces, visual measurements, real-time delivery guarantees and backend permission rules were unavailable. The interpretation column proposes Ghumioo behavior for Nepal-based, NPR-priced services.
+
+| Source and context | Publicly documented behavior | Ghumioo interpretation |
+| --- | --- | --- |
+| Klook, US driver help and Malaysia Help Centre | The voucher may expose operator contact for a booked transfer. Booking help documents activity-dependent confirmation timing and in-account support. [Driver FAQ](https://www.klook.com/en-US/faq/category-22-question-13057/) · [Help Centre](https://www.klook.com/en-MY/help-center/) | Keep contact disclosure for a separately approved stage. Give supplier availability, acceptance and future booking confirmation distinct labels. |
+| Booking.com, UK customer service | Existing bookings provide a contact-property entry, direct property messaging and policy-dependent booking changes. [Customer service](https://www.booking.com/customer-service.en-gb.html) | Place contact beside the relevant trip or offer. Pre-booking RFQ negotiation on Booking.com was unavailable as evidence. |
+| Airbnb, US guest and host help | Guests can compare saved homes. Hosts can answer pre-booking messages with a time-limited special offer and withdraw or change it before acceptance. In this documented flow, accepting the special offer confirms the reservation. [Compare places to stay](https://www.airbnb.com/help/article/4274) · [Special offers](https://www.airbnb.com/help/article/35) · [Withdraw or change](https://www.airbnb.com/help/article/844) | Use a reviewable offer version and deadline. Ghumioo’s proposed acceptance records a decision before a separately authorized booking flow. |
+| GetYourGuide, English supplier help | The documented anonymized email relay opens after confirmation, has a time limit and keeps communication history. Sensitive checkout questions require review. [Contacting customers](https://supply.getyourguide.support/hc/en-us/articles/13981013868445-Contacting-GetYourGuide-customers) · [Checkout questions](https://supply.getyourguide.support/hc/en-us/articles/36421161402013-Booking-Questions-at-Checkout) | Keep identities private and set a channel lifetime. Defer relay and sensitive collection. |
+| Viator, public Travel Agent Program guide | Booking management links to the operator. Eligible date and option changes can carry a revised price shown before confirmation. Tickets follow booking confirmation. [Manage bookings](https://agentcenter.viator.com/resources/manage-booking/) | Show exact price and schedule changes before a decision. The cited flow is post-booking. |
+| TravelTriangle, public agent FAQ | Agents quote a traveller request with inclusions, exclusions, covered places and itinerary. The FAQ documents a discussion forum per quote and an email for each comment. [Agent FAQ](https://traveltriangle.com/faq/registration-process) | Keep a conversation about one supplier and grant. Record price and terms in structured revisions and start with in-app attention indicators. |
+| TourRadar, public customer and operator help | A pre-booking question can create a scoped conversation. Operators can turn an enquiry into a quote and discuss changes. Instant confirmation and awaiting operator confirmation are separate booking states. [Conversation page](https://support.tourradar.com/faq/what-is-the-booking-conversation-page-and-how-do-i-find-it) · [Convert an enquiry](https://help.tourradar.com/en/operators/how-do-i-respond-to-a-general-question-or-convert-the-question-into-a-quote) · [Booking help](https://customer.help.tourradar.com/wiki/spaces/CS/pages/1343489) | Keep offer review alongside the thread and the commercial action separate from conversation. |
+| Alibaba.com, public B2B RFQ guidance | Buyers publish structured requirements and verified sellers submit tailored quotations. Public guidance calls out unit price, inclusions, delivery terms and charges. [RFQ Marketplace](https://seller.alibaba.com/rfq?locale=en) | Use structured scopes and explicit price bases. Retain private, operator-issued, exact-line grants. |
+
+The local comparison and supplier workspaces supply same-role evidence for spacing, content order and brand. Public sources inform the proposed flow and information hierarchy. [Phase 5B.4 captures](121_PHASE_5B4_COMPLETION_REPORT.md#screenshots) · [Phase 5C wireframes](125_PHASE_5C_UX_AND_ROUTES.md)
