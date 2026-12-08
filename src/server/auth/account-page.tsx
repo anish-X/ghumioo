@@ -45,7 +45,9 @@ export async function AccountEntry({ mode, searchParams }: {
   const query = await searchParams;
   const requestHeaders = await headers();
   const availability = await accountAvailability(requestHeaders.get("host"));
-  const enabled = availability.enabled;
+  const registrationClosed = availability.enabled && !availability.registrationEnabled &&
+    (mode === "register" || mode === "verify" || mode === "confirm");
+  const enabled = availability.enabled && !registrationClosed;
   const receipt = enabled && (mode === "verify" || mode === "confirm")
     ? readRegistrationReceipt((await cookies()).get(registrationCookieName())?.value) : undefined;
   const next = safeReturnPath(query.next ?? receipt?.next);
@@ -60,7 +62,10 @@ export async function AccountEntry({ mode, searchParams }: {
     <AccountLayout auth title={title} intro={enabled && !pending ? intro : undefined}>
       {!enabled ? (
         <div className="space-y-4">
-          <p role="status" className="text-body text-muted-foreground">Account services are currently unavailable.</p>
+          <p role="status" className="text-body text-muted-foreground">
+            {registrationClosed ? "Account registration is currently closed." : "Account services are currently unavailable."}
+          </p>
+          {registrationClosed && <Link className="focus-ring block text-label font-semibold text-link" href={authLink("/login", next)}>Back to sign in</Link>}
           {canonical && <a className="focus-ring text-label font-semibold text-link" href={new URL(canonicalPath, canonical).href}>
             Open the configured sign-in site
           </a>}
@@ -78,9 +83,9 @@ export async function AccountEntry({ mode, searchParams }: {
           <nav aria-label="Account options" className="flex flex-wrap gap-x-5 gap-y-2 border-t pt-4 text-label font-semibold text-link">
             {mode === "login" ? (
               <>
-                <Link className="focus-ring" href={authLink("/register", next)}>Create an account</Link>
+                {availability.registrationEnabled && <Link className="focus-ring" href={authLink("/register", next)}>Create an account</Link>}
                 <Link className="focus-ring" href={recoveryLink("/forgot-password", next)}>Forgot password?</Link>
-                <Link className="focus-ring" href={authLink("/verify-email", next)}>Resend verification</Link>
+                {availability.registrationEnabled && <Link className="focus-ring" href={authLink("/verify-email", next)}>Resend verification</Link>}
               </>
             ) : (
               <>

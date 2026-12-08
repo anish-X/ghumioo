@@ -18,6 +18,7 @@ const copy = {
 } as const;
 
 type Kind = keyof typeof copy;
+const maxAttempts = 6;
 const mailData = z.object({ to: z.email(), link: z.url(), code: z.string().optional() });
 type Mail = z.infer<typeof mailData>;
 
@@ -45,21 +46,24 @@ export async function drainMail() {
   const settings = foundationConfig();
   if (!settings) return;
   const pool = database();
-  await pool.query(`UPDATE transactional_email SET state = 'failed', payload = NULL, updated_at = now()
-    WHERE state = 'queued' AND expires_at <= now()`);
+  const closed = await pool.query(`UPDATE transactional_email SET state = 'failed', payload = NULL, updated_at = now()
+    WHERE state = 'queued' AND (expires_at <= now()
+      OR (application_origin = $1 AND attempts >= $2 AND available_at <= now()))`,
+  [settings.origin.origin, maxAttempts]);
   const { rows } = await pool.query<{ id: string; kind: Kind; payload: string; attempts: number }>(
     `WITH ready AS (
        SELECT id FROM transactional_email
-        WHERE application_origin = $1 AND state = 'queued' AND available_at <= now() AND expires_at > now()
-         ORDER BY available_at LIMIT 4 FOR UPDATE SKIP LOCKED
+        WHERE application_origin = $1 AND state = 'queued' AND available_at <= now() AND expires_at > now() AND attempts < $2
+         ORDER BY available_at, id LIMIT 4 FOR UPDATE SKIP LOCKED
      )
      UPDATE transactional_email m SET attempts = m.attempts + 1, available_at = now() + interval '45 seconds'
        FROM ready WHERE ready.id = m.id RETURNING m.id, m.kind, m.payload, m.attempts`,
-    [settings.origin.origin],
+    [settings.origin.origin, maxAttempts],
   );
-  if (!rows.length) return;
+  const summary = { claimed: rows.length, closed: closed.rowCount ?? 0 };
+  if (!rows.length) return summary;
   const transport = smtpTransport(settings.smtp);
-  await Promise.all(rows.map(async ({ id, kind, payload, attempts }) => {
+  const outcomes = await Promise.allSettled(rows.map(async ({ id, kind, payload, attempts }) => {
     try {
       const { to, link, code } = mailData.parse(unseal("mail", id, payload));
       if (new URL(link).origin !== settings.origin.origin) throw new Error("Invalid mail origin");
@@ -76,7 +80,7 @@ export async function drainMail() {
       if (result.accepted.length !== 1) throw new Error("SMTP recipient was not accepted");
     } catch (error) {
       const smtpCode = (error as { responseCode?: number }).responseCode;
-      const terminal = attempts >= 6 || (typeof smtpCode === "number" && smtpCode >= 500 && smtpCode < 600);
+      const terminal = attempts >= maxAttempts || (typeof smtpCode === "number" && smtpCode >= 500 && smtpCode < 600);
       await pool.query(
         `UPDATE transactional_email SET state = CASE WHEN $3 THEN 'failed' ELSE 'queued' END,
            payload = CASE WHEN $3 THEN NULL ELSE payload END, updated_at = now(),
@@ -92,4 +96,9 @@ export async function drainMail() {
        WHERE id = $1 AND attempts = $2 AND state = 'queued'`, [id, attempts],
     );
   }));
+  transport.close();
+  if (outcomes.some((outcome) => outcome.status === "rejected")) {
+    throw new Error("Transactional email outcome could not be saved.");
+  }
+  return summary;
 }

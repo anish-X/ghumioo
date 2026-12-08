@@ -9,11 +9,17 @@ export function database() {
   if (!settings) throw new Error("Marketplace database is not configured.");
   return pool ??= new Pool({
     connectionString: settings.database.href,
-    max: 8,
+    max: settings.vercel ? 3 : 8,
     connectionTimeoutMillis: 5_000,
-    statement_timeout: 10_000,
-    idle_in_transaction_session_timeout: 15_000,
-    options: "-c timezone=UTC",
+    ...(settings.vercel ? {
+      // Transaction poolers may reject startup options. Set timeouts on the runtime role.
+      idleTimeoutMillis: 5_000,
+      enableChannelBinding: true,
+    } : {
+      statement_timeout: 10_000,
+      idle_in_transaction_session_timeout: 15_000,
+      options: "-c timezone=UTC",
+    }),
   }).on("error", () => console.error("Marketplace database connection lost."));
 }
 

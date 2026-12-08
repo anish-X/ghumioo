@@ -17,6 +17,7 @@ const paths = new Set([
   "sign-up/email", "sign-in/email", "sign-out", "revoke-other-sessions", "send-verification-email", "complete-registration",
   "request-password-reset", "reset-password", "request-email-change", "complete-email-change",
 ]);
+const registrationPaths = new Set(["sign-up/email", "send-verification-email", "complete-registration"]);
 const emailInput = z.object({ email: normalizedEmail, next: z.string().max(2048).optional() });
 const signup = emailInput.extend({ name: displayName });
 const login = emailInput.pick({ email: true }).extend({ password: currentPassword });
@@ -95,8 +96,9 @@ export async function POST(request: Request, { params }: RouteContext<"/api/auth
     const settings = foundationConfig();
     if (!settings) return json(503, "UNAVAILABLE");
     if (request.headers.get("origin") !== settings.origin.origin) return json(403, "ORIGIN");
-    if (settings.demo && request.headers.get("host") !== settings.origin.host) return json(403, "ORIGIN");
+    if ((!settings.local || settings.demo) && request.headers.get("host") !== settings.origin.host) return json(403, "ORIGIN");
     if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") ?? "")) return json(415, "CONTENT_TYPE");
+    if (!settings.registrationEnabled && registrationPaths.has(path)) return json(403, "REGISTRATION_CLOSED");
     const headers = new Headers(request.headers);
     const ip = settings.AUTH_TRUSTED_IP_HEADER ? headers.get(settings.AUTH_TRUSTED_IP_HEADER) ?? "" : "127.0.0.1";
     if (!isIP(ip)) return json(403, "INGRESS");

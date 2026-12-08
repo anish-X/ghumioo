@@ -32,6 +32,10 @@ For production-mode owner review, leave the existing demo running for its worker
 
 The isolated demo starts with service-specific geographic matching, local mail, simulated SMS and automatic anonymous publication for eligible Hotels & Stays, Transport, Bus Rentals and Tours & Experiences offers. The default demo operator has separate permissions for internal quotation reading, exception decisions and suspension. Shortlisting is private and non-binding. The trip review supports service-specific scheduling, supplier availability confirmation and exact-version fixture acceptance. Payment is unavailable. [Owner walkthrough](docs/recovery/158_PHASE_5C3R_OWNER_TESTING.md) · [Four-category scope](docs/recovery/150_CONSUMER_QUOTATION_SCOPE_AND_TOURS.md)
 
+## Hosted accounts
+
+Use the [production owner checklist](docs/production/owner-deployment-checklist.md) to configure a protected Vercel Preview with separate PostgreSQL and Resend credentials. Keep public registration closed through the production readiness checks. [Vercel setup](docs/production/vercel-setup-guide.md) · [Environment variables](docs/production/environment-variables.md)
+
 ## Verification
 
 ```sh

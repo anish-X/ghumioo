@@ -5,6 +5,13 @@ import { drainMail } from "./outbox";
 
 const processState = globalThis as typeof globalThis & { ghumiooMailWorker?: NodeJS.Timeout };
 
+export async function cleanMailAndAuthState() {
+  const pool = database();
+  await pool.query("DELETE FROM auth_challenge WHERE expires_at < now() - interval '1 day'");
+  await pool.query("DELETE FROM transactional_email WHERE state <> 'queued' AND updated_at < now() - interval '30 days'");
+  await pool.query(`DELETE FROM "rateLimit" WHERE key LIKE 'auth-v1:%' AND "lastRequest" < $1`, [Date.now() - 86_400_000]);
+}
+
 export function startMailWorker() {
   if (processState.ghumiooMailWorker || !process.env.DATABASE_URL) return;
   try {
@@ -22,10 +29,7 @@ export function startMailWorker() {
     try {
       await drainMail();
       if (Date.now() >= nextCleanup) {
-        const pool = database();
-        await pool.query("DELETE FROM auth_challenge WHERE expires_at < now() - interval '1 day'");
-        await pool.query("DELETE FROM transactional_email WHERE state <> 'queued' AND updated_at < now() - interval '30 days'");
-        await pool.query(`DELETE FROM "rateLimit" WHERE key LIKE 'auth-v1:%' AND "lastRequest" < $1`, [Date.now() - 86_400_000]);
+        await cleanMailAndAuthState();
         nextCleanup = Date.now() + 3_600_000;
       }
     } catch {

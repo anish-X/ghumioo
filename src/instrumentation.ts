@@ -1,5 +1,5 @@
 export async function register() {
-  if (process.env.NEXT_RUNTIME === "nodejs") {
+  if (process.env.NEXT_RUNTIME === "nodejs" && process.env.VERCEL !== "1") {
     if (process.env.GHUMIOO_LOCAL_DEMO === "true") {
       const { foundationConfig } = await import("@/server/database/environment");
       if (foundationConfig()?.preview) return;
