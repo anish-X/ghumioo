@@ -9,5 +9,6 @@ export default defineConfig({
       "server-only": fileURLToPath(new URL("./node_modules/server-only/empty.js", import.meta.url)),
     },
   },
-  test: { include: ["tests/integration/**/*.test.ts"], testTimeout: 25_000, hookTimeout: 30_000 },
+  // Suites share one disposable job queue and canonical locality records.
+  test: { include: ["tests/integration/**/*.test.ts"], testTimeout: 25_000, hookTimeout: 30_000, fileParallelism: false },
 });

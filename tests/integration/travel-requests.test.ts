@@ -138,13 +138,13 @@ test("bounds repeated draft creation and submission per customer", async () => {
   await expect(transitionTravelRequest(session, ids[4]!, "submit", 2)).rejects.toMatchObject({ code: "limited" });
 });
 
-test("non-fixture intake keeps package and unresolved selections as drafts", async () => {
+test("non-fixture intake keeps Tour and package selections as drafts", async () => {
   const { session } = await app.provision();
   const independentlyRoutable = await createTravelRequest(session, randomUUID(), {});
-  await saveTravelRequest(session, independentlyRoutable, readyDraft(), 1);
+  await saveTravelRequest(session, independentlyRoutable, { ...readyDraft(), services: [blankService("hotels-stays"), blankService("transport")] }, 1);
   const selections = [
     ["hotels-stays", "bus-rentals", "tours-experiences"],
-    ["hotels-stays", "transport"],
+    ["bus-rentals", "tours-experiences"],
     ["tours-experiences"],
   ] as const;
   const drafts = await Promise.all(selections.map(async categories => {

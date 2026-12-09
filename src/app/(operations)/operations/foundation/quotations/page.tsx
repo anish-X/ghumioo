@@ -7,13 +7,16 @@ import { protectedPage } from "@/server/auth/protected-page";
 import { publicationPath, readPublicationQueue } from "@/server/quotations/publication";
 import { readQuotationOversight } from "@/server/quotations/oversight";
 import { hasAcceptanceOversight } from "@/server/quotations/acceptance";
-import { automaticQuotationPublicationEnabled } from "@/server/quotations/publication-policy";
+import { automaticQuotationPublicationEnabled, packageQuotationEnabled } from "@/server/quotations/publication-policy";
 
 export default async function QuotationOversight({ searchParams }: PageProps<"/operations/foundation/quotations">) {
   const request = await headers();
   if (automaticQuotationPublicationEnabled()) {
     const queue = await protectedPage(readQuotationOversight(request, await searchParams), publicationPath);
-    return <QuotationOversightQueue {...queue} acceptanceEnabled={await hasAcceptanceOversight(request)} />;
+    return <>
+      {packageQuotationEnabled() && <Link href={`${publicationPath}/packages`} prefetch={false} className={operationLink}>Inspect submitted package quotations</Link>}
+      <QuotationOversightQueue {...queue} acceptanceEnabled={await hasAcceptanceOversight(request)} />
+    </>;
   }
   const rows = await protectedPage(readPublicationQueue(request), publicationPath);
   return <OperationsPage title="Fixture offer review" intro="Review submitted versions for your assigned Transport and Bus Rentals services.">

@@ -2,7 +2,7 @@ import "server-only";
 import { supportsConsumerQuotation } from "@/config/category-capabilities";
 import type { PoolClient } from "pg";
 import { z } from "zod";
-import { opportunityCategory, opportunityPolicies, projectionSchema, serviceDestinations, serviceOpportunityPolicy } from "@/features/opportunities/contract";
+import { opportunityCategory, opportunityConsentPolicies, packageOpportunityPolicy, projectionSchema, serviceDestinations, serviceOpportunityPolicy } from "@/features/opportunities/contract";
 import { serviceGeography } from "@/features/geographic-matching/service-location";
 import { serviceScheduleSchema } from "@/features/travel-requests/service-schedule";
 import { attributesSchema } from "@/features/service-scope/contract";
@@ -24,7 +24,7 @@ export const liveGrantOwnerSql = `owner_account.status = 'active' AND owner_acco
 export type RequestProjectionInput = {
   destination: string | null; start: string | null; singleDestination: boolean;
   dateMode: "exact" | "flexible"; departure: string | null; returnDate: string | null; duration: number | null;
-  adults: number; children: number; policy: (typeof opportunityPolicies)[number] | null;
+  adults: number; children: number; policy: (typeof opportunityConsentPolicies)[number] | null;
 };
 
 export const requestProjectionColumns = `r.destination_id AS destination, r.starting_location_id AS start,
@@ -60,7 +60,7 @@ export async function requestScope(client: PoolClient, id: string, lock: boolean
      LEFT JOIN travel_opportunity_consent c ON (c.request_id, c.revision) = (q.id, q.revision) AND c.policy_version = ANY($2::text[]) AND c.granted_by = q.customer_id
      WHERE q.id = $1 AND ($3::text IS NULL OR q.customer_id = $3)
      ${lock === "share" ? "FOR SHARE OF q" : lock ? "FOR UPDATE OF q" : ""}`,
-    [id, opportunityPolicies, owner ?? null],
+    [id, opportunityConsentPolicies, owner ?? null],
   );
   if (!request) throw unavailable();
   return request;
@@ -69,11 +69,12 @@ export async function requestScope(client: PoolClient, id: string, lock: boolean
 export type RequestLineInput = {
   line_id: string; category_id: string; quantity: number;
   locations: unknown; attributes: unknown; matching_location: unknown; service_schedule: unknown;
+  required?: boolean;
 };
 
 export async function requestLines(client: PoolClient, id: string, request: Awaited<ReturnType<typeof requestScope>>) {
   const { rows } = await client.query<RequestLineInput>(
-    `SELECT line_id, category_id, quantity, locations, attributes, matching_location, service_schedule FROM travel_request_service
+    `SELECT line_id, category_id, quantity, required, locations, attributes, matching_location, service_schedule FROM travel_request_service
      WHERE (request_id, revision) = ($1, $2) ORDER BY position`, [id, request.revision],
   );
   return rows.map(line => projectRequestLine(line, request)).filter(line => line !== null);
@@ -82,10 +83,13 @@ export async function requestLines(client: PoolClient, id: string, request: Awai
 export function projectRequestLine(line: RequestLineInput, request: RequestProjectionInput) {
   const category = opportunityCategory.safeParse(line.category_id).data;
   if (!category || !supportsConsumerQuotation(category)) return null;
-  const service = request.policy === serviceOpportunityPolicy ? serviceGeography(line.matching_location, line.locations) : undefined;
+  const service = request.policy === serviceOpportunityPolicy || request.policy === packageOpportunityPolicy
+    ? serviceGeography(line.matching_location, line.locations) : undefined;
   const destinations = service?.destinations ?? serviceDestinations(category, line.locations, request.destination, request.start, request.singleDestination);
   const schedule = serviceScheduleSchema.safeParse(line.service_schedule).data;
   if (line.service_schedule !== null && !schedule) return null;
+  const attributes = attributesSchema.safeParse(line.attributes ?? {}).data;
+  if (request.policy === packageOpportunityPolicy && !attributes) return null;
   const party = schedule?.party ?? { adults: request.adults, children: request.children };
   const dates = schedule?.dates ? (schedule.dates.mode === "exact"
     ? { mode: "exact", start: schedule.dates.start, end: schedule.dates.end || null }
@@ -101,6 +105,6 @@ export function projectRequestLine(line: RequestLineInput, request: RequestProje
       ...(schedule.dates?.mode === "flexible" ? { durationDays: schedule.dates.durationDays } : {}),
     } } : {}),
   }).data;
-  return { id: line.line_id, category, party, matchingLocation: service?.anchor, quantity: line.quantity, destinations, projection,
-    attributes: attributesSchema.safeParse(line.attributes).data ?? {} };
+  return { id: line.line_id, category, party, matchingLocation: service?.anchor, quantity: line.quantity, required: line.required, destinations, projection,
+    attributes: attributes ?? {} };
 }

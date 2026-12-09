@@ -17,3 +17,7 @@ export function fixtureBatchSize() {
   const size = Number(process.env.GHUMIOO_GEO_BATCH_SIZE ?? 12);
   return Number.isInteger(size) && size >= 1 && size <= 50 ? size : 12;
 }
+
+export function packageMatchingEnabled() {
+  return process.env.GHUMIOO_PACKAGE_FIXTURES === "true" && Boolean(geographicMode());
+}

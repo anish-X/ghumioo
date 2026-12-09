@@ -40,11 +40,11 @@ export function SupplierActivityQueue({ organizationId, rows, query, mode, path,
   const after = geographic && typeof query.after === "string" && isTransportDate(query.after) ? query.after : "";
   const filters = isQuotations ? activityFilters.slice(1) : activityFilters;
   const status = filters.find(([value]) => value === query.status)?.[0] ?? "";
-  const results = rows.filter(({ id, projection, matchingLocation, quotation, sharedAt }) => {
+  const results = rows.filter(({ id, projection, matchingLocation, quotation, sharedAt, isPackage }) => {
     if (after && new Intl.DateTimeFormat("en-CA", {timeZone: "Asia/Kathmandu", dateStyle: "short"}).format(sharedAt) < after) return false;
     if (isQuotations && !quotation) return false;
     if (category && category !== projection.category) return false;
-    const serviceName = opportunityCategoryName(projection.category);
+    const serviceName = isPackage ? "Complete trip package" : opportunityCategoryName(projection.category);
     const destinations = projection.destinations.map((id) => destinationOption(id).label).join(", ");
     const match = matchingLocation ? destinationOption(matchingLocation).label : "";
     if (search && !`${serviceName} ${destinations} ${match} ${id}`.toLowerCase().includes(search.toLowerCase())) return false;
@@ -119,8 +119,8 @@ export function SupplierActivityQueue({ organizationId, rows, query, mode, path,
             </tr>
           </thead>
           <tbody className="grid min-w-0 divide-y min-[720px]:table-row-group">
-            {pageRows.map(({ id, projection, matchingLocation, expiresAt, quotation, unread, automatic }) => {
-              const service = opportunityCategoryName(projection.category);
+            {pageRows.map(({ id, projection, matchingLocation, expiresAt, quotation, unread, automatic, isPackage, packageDecision }) => {
+              const service = isPackage ? "Complete trip package" : opportunityCategoryName(projection.category);
               const place = projection.destinations.map((destination) => destinationOption(destination).label).join(", ");
               const latest = quotation?.latest;
               return <tr key={id} className="grid min-w-0 gap-x-3 gap-y-2 p-3 min-[720px]:table-row min-[720px]:p-0">
@@ -130,7 +130,7 @@ export function SupplierActivityQueue({ organizationId, rows, query, mode, path,
                   <p className="text-xs text-muted-foreground">Opportunity {id.slice(0, 8)}</p>
                   {unread && !isQuotations && <p className="text-xs font-semibold text-link">Unread opportunity</p>}
                   {automatic && !isQuotations && <p className="text-xs text-muted-foreground">Automatic match</p>}
-                  <p className="mt-1 text-xs text-muted-foreground">{projection.quantity} {serviceContracts[projection.category].unit.toLowerCase()} requested</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{isPackage ? place : `${projection.quantity} ${serviceContracts[projection.category].unit.toLowerCase()} requested`}</p>
                   <p className="text-xs text-muted-foreground">{projection.travellers} {projection.travellers === 1 ? "traveller" : "travellers"}</p>
                 </td>
                 <td className="min-w-0 text-label min-[720px]:p-3">
@@ -138,14 +138,15 @@ export function SupplierActivityQueue({ organizationId, rows, query, mode, path,
                     <p className="font-semibold tabular-nums">{quotationMoney(latest.totalMinor)}</p>
                     <p className="text-xs text-muted-foreground">Version {latest.version}, valid until <OpportunityTime date={latest.validUntil} /></p>
                   </> : <span className="text-muted-foreground">Awaiting submission</span> : <>
-                    <p>{travelWindow(projection.dates)}</p>
-                    {projection.schedule?.time && <p className="text-xs text-muted-foreground">{projection.schedule.time} Nepal time</p>}
+                    <p>{isPackage ? "Individual dates in itinerary" : travelWindow(projection.dates)}</p>
+                    {!isPackage && projection.schedule?.time && <p className="text-xs text-muted-foreground">{projection.schedule.time} Nepal time</p>}
                     <p className="mt-1 text-xs text-muted-foreground">Opportunity closes <OpportunityTime date={expiresAt} /></p>
                   </>}
                 </td>
                 <td className="min-w-0 min-[720px]:p-3">
                   <div className="flex flex-wrap gap-1.5">
                     {latest && <OpportunityStatus status={latest.status} />}
+                    {packageDecision && <p className="text-label font-semibold">{packageDecision}</p>}
                     {quotation?.hasDraft && <OpportunityStatus status={latest ? "Revision draft" : "Draft"} />}
                     {!quotation && <span className="text-label text-muted-foreground">No quotation</span>}
                   </div>
@@ -157,7 +158,7 @@ export function SupplierActivityQueue({ organizationId, rows, query, mode, path,
                     </Button>}
                     <Button asChild variant={isQuotations ? "outline" : "secondary"} size="sm" className="min-h-touch px-3">
                       <PrivateLink href={quotationPath(organizationId, id)}>
-                        {isQuotations ? quotation?.hasDraft ? "Edit draft" : "View quotation and history" : "Open quotation"}
+                        {isQuotations ? quotation?.hasDraft ? "Edit draft" : "View quotation and history" : isPackage ? "Open package quotation" : "Open quotation"}
                       </PrivateLink>
                     </Button>
                   </div>

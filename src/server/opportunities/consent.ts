@@ -1,28 +1,41 @@
 import "server-only";
 import { consumerQuotationScopeMessage } from "@/config/category-capabilities";
 import { z } from "zod";
-import { opportunityPolicies, serviceOpportunityPolicy, testOpportunityPolicy } from "@/features/opportunities/contract";
+import type { PoolClient } from "pg";
+import { opportunityConsentPolicies, packageOpportunityPolicy, serviceOpportunityPolicy, testOpportunityPolicy } from "@/features/opportunities/contract";
+import { consumerRoutingPolicy } from "@/features/travel-requests/routing-policy";
 import { limitAccountOperation } from "@/server/accounts/operation-limit";
 import { FoundationError, withActor } from "@/server/auth/authorization";
 import { enqueueGeographicMatch } from "@/server/geographic-matching/matcher";
-import { geographicMode } from "@/server/geographic-matching/policy";
+import { geographicMode, packageMatchingEnabled } from "@/server/geographic-matching/policy";
 import { audit } from "@/server/database/audit";
 import { parse } from "@/server/organizations/policy";
 import { requireOpportunityOrigin, requireTestOpportunityAccess } from "./policy";
 import { opportunityRevision, requestLines, requestScope } from "./requests";
 
-const activeConsentPolicy = () => geographicMode() ? serviceOpportunityPolicy : testOpportunityPolicy;
+async function activeConsentPolicy(client: PoolClient, id: string, revision: number) {
+  if (!geographicMode()) return testOpportunityPolicy;
+  if (packageMatchingEnabled()) {
+    const { rows } = await client.query<{ category_id: string }>(
+      "SELECT category_id FROM travel_request_service WHERE (request_id,revision)=($1,$2)", [id,revision],
+    );
+    const routing = consumerRoutingPolicy(rows.map(row => row.category_id));
+    if (routing.kind === "tour" || routing.kind === "package") return packageOpportunityPolicy;
+  }
+  return serviceOpportunityPolicy;
+}
 
 export function readOpportunityConsent(headers: Headers, value: unknown) {
   return withActor(headers, async (client, actor) => {
     requireTestOpportunityAccess();
-    const request = await requestScope(client, parse(z.uuid(), value), false, actor.id);
-    return { status: request.consent, open: request.open, revision: request.revision, policy: request.policy ?? activeConsentPolicy() };
+    const id = parse(z.uuid(), value);
+    const request = await requestScope(client, id, false, actor.id);
+    return { status: request.consent, open: request.open, revision: request.revision, policy: request.policy ?? await activeConsentPolicy(client,id,request.revision) };
   });
 }
 
 const consentInput = z.strictObject({
-  id: z.uuid(), revision: opportunityRevision, policy: z.enum(opportunityPolicies),
+  id: z.uuid(), revision: opportunityRevision, policy: z.enum(opportunityConsentPolicies),
   decision: z.enum(["agree", "withdraw"]),
 });
 
@@ -36,7 +49,7 @@ export function changeOpportunityConsent(headers: Headers, input: unknown) {
 
     // Resolve consent after acquiring the request lock, so retries see the committed decision.
     const current = await requestScope(client, id, false, actor.id);
-    if (policy !== (current.policy ?? activeConsentPolicy())) {
+    if (policy !== (current.policy ?? await activeConsentPolicy(client,id,revision))) {
       throw new FoundationError("conflict", "The sharing terms changed. Reload to review them.");
     }
     if (decision === "agree" && (!current.open || current.consent === "withdrawn" || current.consent === "expired")) {
@@ -56,7 +69,7 @@ export function changeOpportunityConsent(headers: Headers, input: unknown) {
         [id, revision, policy, actor.id, current.deadline],
       );
       if (!rowCount) throw new FoundationError("conflict", "Consent is no longer available for this revision.");
-      if (policy === serviceOpportunityPolicy) await enqueueGeographicMatch(client, id, revision, policy, current.deadline, actor.id);
+      if (policy !== testOpportunityPolicy) await enqueueGeographicMatch(client, id, revision, policy, current.deadline, actor.id);
     } else {
       await client.query(
         `UPDATE travel_opportunity_consent SET withdrawn_at = clock_timestamp()

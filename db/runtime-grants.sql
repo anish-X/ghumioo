@@ -114,3 +114,23 @@ GRANT EXECUTE ON FUNCTION consumer_demo_payment_options(text,uuid,bigint,timesta
   save_consumer_demo_checkout(text,uuid,integer,uuid,uuid[],uuid[]) TO :"runtime_role";
 GRANT SELECT ON consumer_checkout_closure TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION close_consumer_demo_checkout(text,uuid,uuid) TO :"runtime_role";
+
+-- The package scope is derived by the consent trigger. Approvals are maintained separately.
+GRANT SELECT ON consumer_package_scope, consumer_package_provider TO :"runtime_role";
+
+GRANT SELECT ON consumer_package_quotation, consumer_package_quotation_version, consumer_package_quotation_withdrawal TO :"runtime_role";
+GRANT INSERT (opportunity_id,organization_id,request_id,request_revision,created_by,draft),
+  UPDATE (edit_version,draft,review,review_expires_at,updated_at) ON consumer_package_quotation TO :"runtime_role";
+GRANT INSERT (opportunity_id,version,source_edit_version,currency,total_minor,availability,allocations,submitted_by,
+  submission_auth_generation,submission_membership_generation,valid_until) ON consumer_package_quotation_version TO :"runtime_role";
+GRANT INSERT (opportunity_id,version,withdrawn_by) ON consumer_package_quotation_withdrawal TO :"runtime_role";
+
+-- Phase 6.1B.3 package decisions. Exact terms, authority and timestamps are derived by triggers.
+GRANT SELECT ON consumer_package_selection, consumer_package_reconfirmation,
+  consumer_package_reconfirmation_response, consumer_package_acceptance, package_decision_audit TO :"runtime_role";
+GRANT INSERT (request_id,request_revision,opportunity_id,version,customer_id),
+  UPDATE (opportunity_id,version) ON consumer_package_selection TO :"runtime_role";
+GRANT INSERT (request_id,request_revision,opportunity_id,version,customer_id)
+  ON consumer_package_reconfirmation, consumer_package_acceptance TO :"runtime_role";
+GRANT INSERT (opportunity_id,version,outcome,schedules,actor_id)
+  ON consumer_package_reconfirmation_response TO :"runtime_role";

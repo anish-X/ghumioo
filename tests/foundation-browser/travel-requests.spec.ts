@@ -156,6 +156,7 @@ test("anonymous inspiration becomes a persistent draft and a submitted private r
   await page.getByRole("button", { name: "Submit quote request" }).click();
   await expect(page.getByRole("heading", { name: "Request submitted" })).toBeVisible();
   await expect(page.getByText("suppliers have not been notified", { exact: false })).toBeVisible();
+  await expect(page).toHaveTitle(/Travel request · Ghumioo/);
   await a11y(page, `${bidding}/submitted.png`);
   await page.getByRole("link", { name: "Back to my travel requests" }).click();
   await expect(page.getByRole("heading", { name: "My travel requests" })).toBeVisible();

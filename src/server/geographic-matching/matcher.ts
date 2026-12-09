@@ -3,15 +3,16 @@ import { consumerQuotationCategories, supportsConsumerQuotation } from "@/config
 import type { PoolClient } from "pg";
 import { operatingScopeEligible } from "@/features/geographic-matching/eligibility";
 import { distanceWithinRadius, geodesicMetres } from "@/features/geographic-matching/geodesic";
-import { serviceOpportunityPolicy, type OpportunityCategory } from "@/features/opportunities/contract";
+import { packageOpportunityPolicy, serviceOpportunityPolicy, type OpportunityCategory } from "@/features/opportunities/contract";
 import { FoundationError } from "@/server/auth/authorization";
 import { transaction } from "@/server/database/connection";
 import { supplierMatch } from "@/server/opportunities/matching";
+import { packageProviderMatch, packageScope } from "@/server/opportunities/packages";
 import { lockRequestOwner, requestLines, requestScope } from "@/server/opportunities/requests";
 import { lockOrganization } from "@/server/organizations/policy";
-import { lockCurrentBranch, nearbyBranches, verifiedPlace } from "./geography";
+import { lockCurrentBranch, nearbyBranches, verifiedPlace, type Place } from "./geography";
 import { enqueueMarketplaceNotice } from "./notices";
-import { fixtureBatchSize, geographicMode } from "./policy";
+import { fixtureBatchSize, geographicMode, packageMatchingEnabled } from "./policy";
 
 type Job = {
   id: string; request_id: string; request_revision: number; category_id: OpportunityCategory;
@@ -23,6 +24,23 @@ type Job = {
 export async function enqueueGeographicMatch(client: PoolClient, requestId: string, revision: number, consentPolicy: string, deadline: Date, actorId: string) {
   const mode = geographicMode();
   if (!mode) return;
+  if (consentPolicy === packageOpportunityPolicy) {
+    if (!packageMatchingEnabled()) return;
+    await client.query(
+      `INSERT INTO geographic_match_job
+        (request_id,request_revision,service_line_id,category_id,consent_policy,owner_generation,mode,deadline,policy)
+       SELECT s.request_id,s.revision,s.tour_line_id,s.category_id,s.consent_policy,u.decision_auth_generation,$3,
+         LEAST($4::timestamptz,(SELECT min(consumer_line_deadline(q.updated_at,r.departure_date,l.service_schedule))
+           FROM travel_request_service l WHERE (l.request_id,l.revision)=(s.request_id,s.revision))),
+         'package-50000-wgs84-fixture-v1'
+       FROM consumer_package_scope s JOIN travel_request q ON (q.id,q.revision)=(s.request_id,s.revision)
+       JOIN travel_request_revision r ON (r.request_id,r.revision)=(s.request_id,s.revision)
+       JOIN "user" u ON u.id=q.customer_id AND u.status='active' AND u."emailVerified"
+       WHERE (q.id,q.revision,q.customer_id,q.status)=($1,$2,$5,'submitted')
+       ON CONFLICT (service_line_id) DO NOTHING`, [requestId,revision,mode,deadline,actorId],
+    );
+    return;
+  }
   await client.query(
     `INSERT INTO geographic_match_job
       (request_id,request_revision,service_line_id,category_id,consent_policy,owner_generation,mode,deadline,policy)
@@ -44,8 +62,9 @@ async function leaseJob(mode: Job["mode"]) {
        FROM (SELECT id FROM geographic_match_job WHERE mode = $1 AND status IN ('queued','matching')
          AND next_attempt_at <= statement_timestamp()
          AND (lease_until IS NULL OR lease_until <= statement_timestamp())
+         AND (consent_policy <> $2 OR $3)
          ORDER BY deadline, next_attempt_at, id LIMIT 1 FOR UPDATE SKIP LOCKED) due
-       WHERE j.id = due.id RETURNING j.*`, [mode],
+       WHERE j.id = due.id RETURNING j.*`, [mode,packageOpportunityPolicy,packageMatchingEnabled()],
     );
     return job;
   });
@@ -84,17 +103,25 @@ async function scope(client: PoolClient, job: Job) {
     await finish(client, job, "expired", "cutoff_expired");
     return;
   }
-  if (job.consent_policy !== serviceOpportunityPolicy || request.policy !== job.consent_policy ||
+  if (![serviceOpportunityPolicy,packageOpportunityPolicy].includes(job.consent_policy) || request.policy !== job.consent_policy ||
       generation !== job.owner_generation || request.revision !== job.request_revision || !request.open || request.consent !== "granted") {
     await finish(client, job, "suppressed", "scope_closed");
     return;
+  }
+  if (job.consent_policy === packageOpportunityPolicy) {
+    const packageTrip = await packageScope(client,job.request_id,request);
+    if (!packageTrip || packageTrip.tourLineId !== job.service_line_id) {
+      await finish(client,job,"location_required","service_location_unresolved");
+      return;
+    }
+    return { kind: "package" as const, packageTrip, anchorKey: packageTrip.start };
   }
   const line = (await requestLines(client, job.request_id, request)).find(({ id }) => id === job.service_line_id);
   if (!line?.projection) {
     await finish(client, job, "location_required", "service_location_unresolved");
     return;
   }
-  return { request, line, projection: line.projection };
+  return { kind: "line" as const, line, projection: line.projection, anchorKey: line.matchingLocation ?? null };
 }
 
 async function initialize(job: Job) {
@@ -102,10 +129,9 @@ async function initialize(job: Job) {
     if (!await activeLease(client, job)) return;
     const live = await scope(client, job);
     if (!live) return;
-    const { line, projection } = live;
     const { rows: [clock] } = await client.query<{ as_of: Date }>("SELECT statement_timestamp() AS as_of");
     const cutoff = clock!.as_of;
-    const anchor = await verifiedPlace(client, line.matchingLocation ?? null, cutoff);
+    const anchor = await verifiedPlace(client, live.anchorKey, cutoff);
     if (!anchor) {
       await finish(client, job, "location_required", "service_location_unresolved");
       return;
@@ -115,15 +141,17 @@ async function initialize(job: Job) {
       [job.id, cutoff, anchor.key, anchor.revision],
     );
 
-    const eligible = (await nearbyBranches(client, anchor, line.category, cutoff))
-      .filter(branch => operatingScopeEligible(projection, line.attributes, branch))
+    const eligible = (await nearbyBranches(client, anchor, job.category_id, cutoff))
+      .filter(branch => live.kind === "package" || operatingScopeEligible(live.projection, live.line.attributes, branch))
       .sort((a, b) => a.distance - b.distance || a.locationId.localeCompare(b.locationId));
     const seen = new Set<string>();
     for (const branch of eligible) {
       if (seen.has(branch.organizationId)) continue;
+      const match = live.kind === "package"
+        ? await packageProviderMatch(client,live.packageTrip,branch,anchor,cutoff,false)
+        : await supplierMatch(client, branch.organizationId, live.line, true, cutoff);
+      if (!match || ("eligible" in match && !match.eligible)) continue;
       seen.add(branch.organizationId);
-      const match = await supplierMatch(client, branch.organizationId, line, true, cutoff);
-      if (!match?.eligible) continue;
       await client.query(
         `INSERT INTO geographic_match_candidate (job_id,organization_id,location_id,anchor,distance_metres,status)
          VALUES ($1,$2,$3,'service',$4,$5) ON CONFLICT DO NOTHING`,
@@ -146,7 +174,6 @@ async function processCandidate(job: Job, candidate: Candidate) {
     const org = await lockOrganization(client, candidate.organizationId, "read");
     const live = await scope(client, job);
     if (!live) return false;
-    const { line, projection } = live;
     const mark = (status: "issued" | "skipped") => client.query(
       "UPDATE geographic_match_candidate SET status = $3 WHERE job_id = $1 AND organization_id = $2 AND anchor = 'service'",
       [job.id, org.id, status],
@@ -154,9 +181,8 @@ async function processCandidate(job: Job, candidate: Candidate) {
     // An exclusive organization change serializes existing approval/membership
     // authority. Lock its eligibility profile as well and read after waits.
     await client.query("SELECT 1 FROM supplier_profile WHERE organization_id = $1 FOR SHARE", [org.id]);
-    const match = await supplierMatch(client, org.id, line, true, job.cohort_at ?? undefined);
     const anchor = await verifiedPlace(client, job.anchor_key, job.cohort_at!);
-    if (!anchor || anchor.revision !== job.anchor_revision) {
+    if (!anchor || anchor.key !== live.anchorKey || anchor.revision !== job.anchor_revision) {
       await finish(client, job, "location_required", "service_location_unresolved");
       return false;
     }
@@ -168,10 +194,10 @@ async function processCandidate(job: Job, candidate: Candidate) {
       await finish(client, job, "location_required", "service_location_unresolved");
       return false;
     }
-    const branch = await lockCurrentBranch(client, candidate.locationId, line.category);
-    if (org.type !== "supplier" || !match?.eligible || !match.applicationId || !match.applicationRevision ||
-        !branch || distanceWithinRadius(geodesicMetres(anchor, branch)) === undefined ||
-        !operatingScopeEligible(projection, line.attributes, branch)) {
+    const match = live.kind === "package"
+      ? await packageProviderMatch(client,live.packageTrip,candidate,anchor,job.cohort_at!,true)
+      : await matchServiceCandidate(client,live,candidate,anchor,job.cohort_at!);
+    if (org.type !== "supplier" || !match?.applicationId || !match.applicationRevision) {
       await mark("skipped");
       return true;
     }
@@ -183,13 +209,22 @@ async function processCandidate(job: Job, candidate: Candidate) {
        FROM travel_opportunity_consent c WHERE (c.request_id,c.revision,c.policy_version) = ($2,$3,$7)
          AND c.withdrawn_at IS NULL AND c.expires_at > statement_timestamp()
        ON CONFLICT (organization_id,service_line_id) DO NOTHING RETURNING id, expires_at`,
-      [org.id, job.request_id, job.request_revision, line.category, match.applicationId, match.applicationRevision,
-        job.consent_policy, projection, job.id, branch.locationId, job.deadline],
+      [org.id, job.request_id, job.request_revision, job.category_id, match.applicationId, match.applicationRevision,
+        job.consent_policy, live.kind === "package" ? { kind: "package" } : live.projection, job.id, candidate.locationId, job.deadline],
     );
-    if (grant) await enqueueMarketplaceNotice(client, grant.id, org.id, grant.expires_at);
+    if (grant && live.kind === "line") await enqueueMarketplaceNotice(client, grant.id, org.id, grant.expires_at);
     await mark(grant ? "issued" : "skipped");
     return true;
   });
+}
+
+async function matchServiceCandidate(client: PoolClient, live: Extract<NonNullable<Awaited<ReturnType<typeof scope>>>, { kind: "line" }>,
+  candidate: Candidate, anchor: Place, cutoff: Date) {
+  const match = await supplierMatch(client, candidate.organizationId, live.line, true, cutoff);
+  if (!match?.eligible) return;
+  const branch = await lockCurrentBranch(client, candidate.locationId, live.line.category);
+  if (branch && distanceWithinRadius(geodesicMetres(anchor, branch)) !== undefined &&
+      operatingScopeEligible(live.projection, live.line.attributes, branch)) return match;
 }
 
 export async function runGeographicMatch() {

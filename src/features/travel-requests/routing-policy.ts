@@ -12,15 +12,12 @@ export function consumerRoutingPolicy(categories: readonly unknown[]) {
     return { kind: "unsupported" } as const;
   }
   const independent = categories.filter(category => category !== "tours-experiences");
-  const hotelAndBus = independent.includes("hotels-stays") && independent.includes("bus-rentals");
-
-  if (independent.length === categories.length && (categories.length === 1 || (categories.length === 2 && hotelAndBus))) {
+  if (independent.length === categories.length) {
     return {
       kind: "independent",
       scopes: independent.map(category => ({ category, anchor: independentAnchors[category] })),
     } as const;
   }
   if (independent.length === 0) return { kind: "tour", anchor: "trip-start" } as const;
-  if (independent.length !== categories.length && hotelAndBus) return { kind: "package", anchor: "trip-start" } as const;
-  return { kind: "unconfirmed" } as const;
+  return { kind: "package", anchor: "trip-start" } as const;
 }

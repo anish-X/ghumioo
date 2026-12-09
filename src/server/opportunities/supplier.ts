@@ -6,6 +6,7 @@ import { evaluateSupplier, projectionSchema, opportunityPolicies, type Opportuni
 import { quotationRevisionStatus } from "@/features/quotations/contract";
 import { withActor } from "@/server/auth/authorization";
 import { organizationContext, organizationId, parse } from "@/server/organizations/policy";
+import { packageActivity } from "@/server/quotations/package-quotations";
 import { quotationScope } from "@/server/quotations/authorization";
 import { testOpportunityAccessEnabled } from "./policy";
 import { liveGrantOwnerSql, projectRequestLine, requestDeadlineSql, requestProjectionColumns, unavailable, type RequestLineInput, type RequestProjectionInput } from "./requests";
@@ -22,6 +23,8 @@ type QuotationVersionSummary = {
 export type SupplierOpportunitySummary = {
   id: string;
   projection: OpportunityProjection;
+  isPackage?: boolean;
+  packageDecision?: "Availability requested" | "Package accepted" | "Package request closed";
   matchingLocation?: DestinationId;
   expiresAt: Date;
   sharedAt: Date;
@@ -62,8 +65,10 @@ export function readSupplierActivity(headers: Headers, orgValue: unknown) {
     }
 
     const rows = await readEligibleOpportunityRows(client, orgId, actor.id);
+    const packages = await packageActivity(client,org.id,actor.id);
     await assertSessionCurrent();
-    return { organization: org.display_name, available: true, ...rows };
+    return { organization: org.display_name, available: true, checkedAt:rows.checkedAt,
+      rows: [...rows.rows,...packages].sort((a,b) => +b.sharedAt - +a.sharedAt || a.id.localeCompare(b.id)) };
   });
 }
 

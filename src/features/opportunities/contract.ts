@@ -11,9 +11,12 @@ export const opportunitiesPath = (organizationId: string) => `${supplierPath(org
 // This version identifies the exact test notice, field projection and access policy.
 export const testOpportunityPolicy = "travel-opportunity-test-v1";
 export const serviceOpportunityPolicy = "travel-opportunity-service-v2";
+export const packageOpportunityPolicy = "travel-opportunity-package-v1";
 export const opportunityPolicies = [testOpportunityPolicy, serviceOpportunityPolicy] as const;
+export const opportunityConsentPolicies = [...opportunityPolicies, packageOpportunityPolicy] as const;
 export const testConsentNotice = "I agree to share each matched service’s category, quantity, general destinations, trip dates or duration, and total party size with eligible test supplier organizations. This applies only to this submitted revision.";
 export const serviceConsentNotice = "I agree to share each matched service’s category, quantity, general service locations, service dates or duration, any requested pickup or meeting time, and service party size with eligible demo suppliers within 50 km of that service’s verified matching location. For hotels and tours, this includes an adult and child count when entered for that service. This applies only to this submitted revision.";
+export const packageConsentNotice = "I agree to share the trip’s general starting location and destinations, all selected services, quantities, structured requirements, schedules and party sizes with qualified test providers within 50 km of the verified starting location. One provider is responsible for the entire request. This applies only to this submitted revision.";
 
 export const opportunityCategory = z.enum(categories.map(({ id }) => id));
 const canonicalDestination = z.enum(destinations.map(({ id }) => id));

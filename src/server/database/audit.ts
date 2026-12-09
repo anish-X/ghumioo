@@ -11,7 +11,7 @@ type AuditResource =
   | { type: "supplier_application"; action: "submit" | "begin_review" | "request_corrections" | "approve" | "reject" | "withdraw"; organizationId?: string }
   | { type: "opportunity_consent"; action: "granted" | "withdrawn"; organizationId?: never }
   | { type: "supplier_opportunity"; action: "created" | "revoked"; organizationId: string }
-  | { type: "supplier_quotation"; action: "created" | "draft_saved" | "reviewed" | "submitted" | "revised" | "withdrawn"; organizationId: string }
+  | { type: "supplier_quotation" | "consumer_package_quotation"; action: "created" | "draft_saved" | "reviewed" | "submitted" | "revised" | "withdrawn"; organizationId: string }
   | { type: "anonymous_offer"; action: "publish" | "hold" | "reject" | "unpublish"; organizationId?: never }
   | { type: "quotation_oversight"; action: "read" | "hold" | "reject" | "release" | "suspend"; organizationId?: never }
   | { type: "offer_acceptance"; action: "chosen" | "availability_requested" | "confirmed" | "declined" | "revision_required" | "accepted" | "cancelled" | "read"; organizationId?: never }

@@ -1,4 +1,5 @@
 import "server-only";
+import { packageOpportunityPolicy } from "@/features/opportunities/contract";
 import type { PoolClient } from "pg";
 import { z } from "zod";
 import { evaluateSupplier, opportunityCategory, projectionSchema, opportunityPolicies } from "@/features/opportunities/contract";
@@ -135,6 +136,7 @@ async function readPreferences(client: PoolClient, id: string, owner: string, re
 }
 
 export async function comparisonScope(client: PoolClient, id: string, owner: string, request: Request) {
+  if (request.policy === packageOpportunityPolicy) throw unavailable();
   const services = await requestLines(client, id, request);
   const { byCategory, generation } = await readPreferences(client, id, owner, request.revision);
   const closed = !request.open || request.consent === "expired" || request.consent === "withdrawn";

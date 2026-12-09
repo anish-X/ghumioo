@@ -13,20 +13,23 @@ test.each([
   [[transport], "independent"],
   [[bus], "independent"],
   [[tour], "tour"],
-  [[hotel, transport], "unconfirmed"],
+  [[hotel, transport], "independent"],
   [[hotel, bus], "independent"],
-  [[hotel, tour], "unconfirmed"],
-  [[transport, bus], "unconfirmed"],
-  [[transport, tour], "unconfirmed"],
-  [[bus, tour], "unconfirmed"],
-  [[hotel, transport, bus], "unconfirmed"],
-  [[hotel, transport, tour], "unconfirmed"],
+  [[hotel, tour], "package"],
+  [[transport, bus], "independent"],
+  [[transport, tour], "package"],
+  [[bus, tour], "package"],
+  [[hotel, transport, bus], "independent"],
+  [[hotel, transport, tour], "package"],
   [[hotel, bus, tour], "package"],
-  [[transport, bus, tour], "unconfirmed"],
+  [[transport, bus, tour], "package"],
   [[hotel, transport, bus, tour], "package"],
 ] as const)("classifies %j as %s regardless of input order", (scope, kind) => {
   expect(consumerRoutingPolicy(scope).kind).toBe(kind);
   expect(consumerRoutingPolicy([...scope].reverse()).kind).toBe(kind);
+  const plan = consumerRoutingPolicy(scope);
+  if (plan.kind === "independent") expect(plan.scopes.map(line => line.category)).toEqual(scope);
+  else if (plan.kind !== "unsupported") expect(plan.anchor).toBe("trip-start");
 });
 
 test("keeps distinct overnight, pickup and boarding anchors and records the confirmed Tour start", () => {

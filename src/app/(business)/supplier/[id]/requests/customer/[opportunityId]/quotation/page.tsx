@@ -7,6 +7,8 @@ import { accountRobots } from "@/components/accounts/account-layout";
 import { MutationForm } from "@/components/accounts/mutation-form";
 import { ConfirmAction } from "@/components/authenticated/confirm-action";
 import { OpportunityTime, ProjectedService, opportunityCategoryName } from "@/components/opportunities/details";
+import { SupplierPackageQuotation } from "@/components/quotations/package-supplier";
+import { readPackageQuotation } from "@/server/quotations/package-quotations";
 import { QuotationComposer } from "@/components/quotations/composer";
 import { SupplierAvailability } from "@/components/quotations/trip-review";
 import { readSupplierConfirmations } from "@/server/quotations/acceptance";
@@ -28,6 +30,8 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
   const { view } = await searchParams;
   const path = quotationPath(id, opportunityId);
   const request = await headers();
+  const packageQuote = await protectedPage(Promise.resolve(readPackageQuotation(request,id,opportunityId)),path);
+  if (packageQuote) return <SupplierPackageQuotation quote={packageQuote} organizationId={id} opportunityId={opportunityId} reviewing={view === "review"} />;
   const quote = await protectedPage(readQuotation(request, id, opportunityId), path);
   const confirmations = view !== "review" && quote.revisions.length ? await protectedPage(readSupplierConfirmations(request,id,opportunityId),path) : [];
   const { draft, editVersion, expiresAt, matchingLocation, projection, revisions, updatedAt } = quote;

@@ -162,10 +162,16 @@ export function createTravelRequest(headers: Headers, creation: unknown, query: 
   });
 }
 
+async function assertPackageRequestEditable(client: PoolClient, requestId: string) {
+  const award = await client.query("SELECT 1 FROM consumer_package_acceptance WHERE request_id=$1",[requestId]);
+  if (award.rowCount) throw new FoundationError("conflict","This trip has an accepted package. Changes and cancellation are unavailable at this stage.");
+}
+
 export async function saveTravelRequest(headers: Headers, id: string, value: unknown, expected: unknown, baseValue?: unknown) {
   if (baseValue !== undefined) requireReplacementAccess(headers);
   return withActor(headers, async (client, actor) => {
     const request = await ownedRequest(client, actor.id, id, true);
+    if (baseValue !== undefined) await assertPackageRequestEditable(client,request.id);
     const working = baseValue === undefined
       ? (request.status === "draft" ? request : undefined)
       : (request.status === "submitted" && request.revision === parse(version, baseValue) ? await replacementDraft(client, request) : undefined);
@@ -189,6 +195,7 @@ export function transitionTravelRequest(headers: Headers, id: string, operation:
   return withActor(headers, async (client, actor) => {
     const request = await ownedRequest(client, actor.id, id, true);
     const action = parse(stateChange, operation);
+    if (action === "cancel" && request.status === "submitted") await assertPackageRequestEditable(client,request.id);
     const next = action === "submit" ? "submitted" : "cancelled";
     if (request.status === next) return request.id;
     if (request.revision !== parse(version, expected)) throw stale();
@@ -256,6 +263,7 @@ export async function changeReplacementDraft(headers: Headers, id: unknown, valu
     const request = await ownedRequest(client, actor.id, id, true);
     const command = parse(replacementCommand, value);
     if (request.status !== "submitted" || request.revision !== command.base) throw stale();
+    if (command.intent !== "discard") await assertPackageRequestEditable(client,request.id);
     const current = await replacementDraft(client, request);
     if (command.intent === "start") {
       if (current) return;
