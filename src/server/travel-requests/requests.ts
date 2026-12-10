@@ -128,6 +128,18 @@ export function listTravelRequests(headers: Headers) {
   });
 }
 
+export function readLatestTravelDraft(headers: Headers) {
+  return withActor(headers, async (client, actor) => {
+    const { rows: [draft] } = await client.query<{ id: string; destination: RequestDraft["destination"] }>(
+      `SELECT q.id, jsonb_build_object('known', coalesce(r.destination_id, ''), 'custom', r.destination) AS destination
+       FROM travel_request q JOIN travel_request_revision r ON (r.request_id, r.revision) = (q.id, q.revision)
+       WHERE q.customer_id = $1 AND q.status = 'draft'
+       ORDER BY q.updated_at DESC, q.id LIMIT 1`, [actor.id],
+    );
+    return draft;
+  });
+}
+
 export function readTravelRequest(headers: Headers, id: string): Promise<RequestRow> {
   return withActor(headers, async (client, actor) => {
     const request = await ownedRequest(client, actor.id, id, false);

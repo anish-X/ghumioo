@@ -9,10 +9,12 @@ import { quotationPath } from "@/features/quotations/contract";
 import { packageComparisonPath } from "@/features/quotations/package";
 import { requestsPath } from "@/features/travel-requests/planning";
 import { FoundationError } from "@/server/auth/authorization";
+import { UnknownCommitOutcomeError } from "@/server/database/connection";
 import { respondToPackageAvailability, writeCustomerPackageDecision } from "./package-acceptance";
 
 function failure(error: unknown): AccountFormState {
   if (error instanceof FoundationError) return { error:true,message:error.message };
+  if (error instanceof UnknownCommitOutcomeError) return { error:true,message:"Reload this page to check whether the package change was saved." };
   console.error("Package decision failed.");
   return { error:true,message:"The package change couldn’t be saved. Reload and try again." };
 }

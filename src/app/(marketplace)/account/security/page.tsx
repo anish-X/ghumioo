@@ -3,16 +3,51 @@ import { headers } from "next/headers";
 import Link from "next/link";
 import { AccountPanel, accountRobots } from "@/components/accounts/account-layout";
 import { AuthForm } from "@/components/accounts/auth-form";
+import { OperatorSecurityControls } from "@/components/accounts/operator-security-controls";
 import { RevokeOtherSessions, SignOutButton } from "@/components/accounts/session-controls";
 import { readProfile } from "@/server/accounts/profile";
+import { FoundationError } from "@/server/auth/authorization";
+import { readOperatorSecurity } from "@/server/auth/operator-commands";
 import { protectedPage } from "@/server/auth/protected-page";
+import { safeOperatorReturnPath } from "@/server/auth/return-path";
 
 export const metadata: Metadata = { title: "Account security · Ghumioo", robots: accountRobots };
 
-export default async function AccountSecurityPage() {
-  const profile = await protectedPage(readProfile(await headers()), "/account/security");
+export default async function AccountSecurityPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ operator?: string; next?: string }>;
+}) {
+  const requestHeaders = await headers();
+  const [profile, params] = await Promise.all([
+    protectedPage(readProfile(requestHeaders), "/account/security"),
+    searchParams,
+  ]);
+  const operatorSecurity = profile.operatorWebAuthn
+    ? await readOperatorSecurity(requestHeaders).catch((error: unknown) => {
+      if (error instanceof FoundationError && error.code === "missing") return null;
+      throw error;
+    })
+    : null;
+  const prompt = params.operator === "recent" ? "recent" : params.operator === "1" ? "required" : undefined;
+  const next = safeOperatorReturnPath(params.next);
+
   return (
     <AccountPanel title="Account security">
+      {operatorSecurity && (
+        <OperatorSecurityControls
+          security={{
+            ...operatorSecurity,
+            assuranceExpiresAt: operatorSecurity.assuranceExpiresAt?.toISOString() ?? null,
+            credentials: operatorSecurity.credentials.map((item) => ({
+              ...item,
+              createdAt: item.createdAt.toISOString(),
+            })),
+          }}
+          prompt={prompt}
+          next={next}
+        />
+      )}
       <section className="space-y-3 border-b pb-6" aria-labelledby="security-password">
         <h2 id="security-password" className="text-section-title font-title">Password</h2>
         <p className="break-words text-body text-muted-foreground">Password reset links go to {profile.email}.</p>

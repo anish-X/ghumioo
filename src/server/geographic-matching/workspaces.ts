@@ -2,7 +2,8 @@ import "server-only";
 import { consumerQuotationCategories } from "@/config/category-capabilities";
 import type { PoolClient } from "pg";
 import { z } from "zod";
-import { FoundationError, withActor, type Actor } from "@/server/auth/authorization";
+import { FoundationError, requirePlatformAccess, requireUnconflictedOperator, withActor, type Actor } from "@/server/auth/authorization";
+import { audit } from "@/server/database/audit";
 import { requireOpportunityOrigin } from "@/server/opportunities/policy";
 import { requestScope, unavailable } from "@/server/opportunities/requests";
 import { organizationContext, organizationId, parse } from "@/server/organizations/policy";
@@ -27,6 +28,8 @@ export async function readGeographicOperations(headers: Headers, run?: string) {
   return withActor(headers, async (client, actor) => {
     if (!geographicMode()) throw unavailable();
     await requireGeographicOperator(client, actor.id);
+    await requirePlatformAccess(client, actor);
+    await requireUnconflictedOperator(client, actor);
     const { rows: jobs } = await client.query<{
       id: string; category: string; status: string; reason: string | null; mode: string; origin: number; alternate: number;
       service: number; issued: number; skipped: number; locality: string | null; policy: string;
@@ -70,6 +73,8 @@ export function retryGeographicMatch(headers: Headers, value: unknown) {
     const mode = geographicMode();
     if (!mode) throw unavailable();
     await requireGeographicOperator(client, actor.id);
+    await requirePlatformAccess(client, actor);
+    await requireUnconflictedOperator(client, actor);
     const id = parse(z.uuid(), value);
     const { rowCount } = await client.query(
       `UPDATE geographic_match_job SET status = 'queued',reason = NULL,attempts = 0,next_attempt_at = statement_timestamp()
@@ -77,6 +82,7 @@ export function retryGeographicMatch(headers: Headers, value: unknown) {
          AND category_id = ANY($3::text[]) AND status = 'failed' AND deadline > statement_timestamp()`, [id, mode, consumerQuotationCategories],
     );
     if (!rowCount) throw new FoundationError("conflict", "This job is no longer eligible for retry.");
+    await audit(client, actor, { type: "geographic_match", action: "retried", id });
   });
 }
 
@@ -85,6 +91,8 @@ export function revokeFixtureLocation(headers: Headers, value: unknown) {
   return withActor(headers, async (client, actor) => {
     if (!geographicMode()) throw unavailable();
     await requireGeographicOperator(client, actor.id);
+    await requirePlatformAccess(client, actor, { assurance: "recent" });
+    await requireUnconflictedOperator(client, actor);
     const id = parse(z.uuid(), value);
     const { rowCount } = await client.query(
       `UPDATE supplier_operating_location SET revoked_at = clock_timestamp() WHERE id = $1 AND revoked_at IS NULL`, [id],

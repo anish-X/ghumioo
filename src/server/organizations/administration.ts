@@ -2,7 +2,7 @@ import "server-only";
 import type { PoolClient } from "pg";
 import { z } from "zod";
 import { displayNameSchema } from "@/server/accounts/profile";
-import { FoundationError, requirePlatformAccess, withActor, type Actor } from "@/server/auth/authorization";
+import { FoundationError, requirePlatformAccess, requireUnconflictedOperator, withActor, type Actor } from "@/server/auth/authorization";
 import { revokeAccountChallenges } from "@/server/auth/lifecycle";
 import { audit } from "@/server/database/audit";
 import { lockOrganization, organizationId, parse, type Organization, type OperationalStatus, type VerificationStatus, type EligibilityStatus } from "./policy";
@@ -23,6 +23,7 @@ const directoryColumns = "o.id, o.display_name, o.type, o.status, s.business_nam
 export function platformDirectory(headers: Headers, selection: unknown = { search: "", verification: "", eligibility: "", offset: 0 }) {
   return withActor(headers, async (client, actor) => {
     await requirePlatformAccess(client, actor);
+    await requireUnconflictedOperator(client, actor);
     const { search, verification, eligibility, offset } = parse(organizationDirectorySelection, selection);
     const { rows } = await client.query<SupplierRecord>(
       `SELECT ${directoryColumns}
@@ -40,6 +41,7 @@ export function readPlatformSupplier(headers: Headers, value: unknown) {
   return withActor(headers, async (client, actor) => {
     await requirePlatformAccess(client, actor);
     const id = organizationId(value);
+    await requireUnconflictedOperator(client, actor, id);
     const { rows: [supplier] } = await client.query<SupplierRecord & { applicationId: string | null; profiles: unknown }>(
       `SELECT ${directoryColumns}, r.application_id AS "applicationId", r.content->'profiles' AS profiles
        FROM organization o JOIN supplier_profile s ON s.organization_id = o.id
@@ -55,13 +57,15 @@ export function readPlatformSupplier(headers: Headers, value: unknown) {
 
 export function createSupplierOrganization(headers: Headers, input: unknown) {
   return withActor(headers, async (client, actor) => {
-    await requirePlatformAccess(client, actor);
+    await requirePlatformAccess(client, actor, { assurance: "recent" });
+    await requireUnconflictedOperator(client, actor);
     const fields = parse(z.strictObject({ displayName: displayNameSchema, businessName: displayNameSchema, ownerEmail: email }), input);
     const { rows: [owner] } = await client.query<{ id: string }>(
       'SELECT id FROM "user" WHERE email = $1 AND status = \'active\' AND "emailVerified" FOR SHARE',
       [fields.ownerEmail],
     );
     if (!owner) throw new FoundationError("invalid", "Choose an active, verified account for the organization owner.");
+    if (owner.id === actor.id) throw new FoundationError("forbidden", "Platform operators cannot provision a supplier organization for their own account.");
     return insertSupplierOrganization(client, actor, owner.id, fields);
   });
 }
@@ -97,8 +101,9 @@ export async function insertSupplierOrganization(
 
 export function setOrganizationStatus(headers: Headers, input: unknown) {
   return withActor(headers, async (client, actor) => {
-    await requirePlatformAccess(client, actor);
+    await requirePlatformAccess(client, actor, { assurance: "recent" });
     const fields = parse(z.strictObject({ id: z.uuid(), status: operationalStatus }), input);
+    await requireUnconflictedOperator(client, actor, fields.id);
     const org = await lockOrganization(client, fields.id, "write");
     if (org.status === fields.status) return;
     await client.query("UPDATE organization SET status = $2, updated_at = now() WHERE id = $1", [org.id, fields.status]);
@@ -115,8 +120,9 @@ export function setOrganizationStatus(headers: Headers, input: unknown) {
 
 export function reviewSupplier(headers: Headers, value: unknown, input: unknown) {
   return withActor(headers, async (client, actor) => {
-    await requirePlatformAccess(client, actor);
+    await requirePlatformAccess(client, actor, { assurance: "recent" });
     const id = organizationId(value);
+    await requireUnconflictedOperator(client, actor, id);
     const fields = parse(z.strictObject({
       verification: z.enum(["pending", "verified", "rejected"]),
       eligibility: z.enum(["eligible", "ineligible"]),
@@ -146,7 +152,7 @@ export function reviewSupplier(headers: Headers, value: unknown, input: unknown)
 
 export function setAccountStatus(headers: Headers, input: unknown) {
   return withActor(headers, async (client, actor) => {
-    await requirePlatformAccess(client, actor);
+    await requirePlatformAccess(client, actor, { assurance: "recent" });
     const fields = parse(z.strictObject({ email, status: operationalStatus }), input);
     const { rows: [target] } = await client.query<{ id: string; status: OperationalStatus }>(
       `SELECT u.id, u.status FROM "user" u

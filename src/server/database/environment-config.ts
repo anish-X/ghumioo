@@ -81,9 +81,9 @@ export function readFoundationConfig(env: NodeJS.ProcessEnv) {
     throw new FoundationConfigError("Remote SMTP requires implicit TLS (smtps).");
   }
   const smtpIsLocal = loopbackHosts.has(smtp.hostname);
+  const isolatedTest = local && env.AUTH_LOCAL_TEST_MODE === "true" && loopbackHosts.has(database.hostname)
+    && /^\/[a-z0-9_]+_test$/i.test(database.pathname) && smtpIsLocal;
   if (local) {
-    const isolatedTest = env.AUTH_LOCAL_TEST_MODE === "true" && loopbackHosts.has(database.hostname)
-      && /^\/[a-z0-9_]+_test$/i.test(database.pathname) && smtpIsLocal;
     if (env.NODE_ENV === "production" && !isolatedTest && !preview) {
       throw new Error("Loopback account configuration is limited to development and isolated tests.");
     }
@@ -109,5 +109,5 @@ export function readFoundationConfig(env: NodeJS.ProcessEnv) {
       throw new FoundationConfigError("The public application requires PostgreSQL sslmode=verify-full.");
     }
   }
-  return { database, origin, smtp, local, demo, preview, vercel, registrationEnabled: local || env.AUTH_REGISTRATION_ENABLED === "true", ...settings };
+  return { database, origin, smtp, local, demo, preview, vercel, isolatedTest, registrationEnabled: local || env.AUTH_REGISTRATION_ENABLED === "true", ...settings };
 }

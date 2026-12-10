@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { packageOpportunityPolicy } from "@/features/opportunities/contract";
+import { database, UnknownCommitOutcomeError } from "@/server/database/connection";
 import { runGeographicMatch } from "@/server/geographic-matching/matcher";
 import { changeOpportunityConsent } from "@/server/opportunities/consent";
 import { respondToPackageAvailability, writeCustomerPackageDecision } from "@/server/quotations/package-acceptance";
@@ -10,6 +11,7 @@ import { changeReplacementDraft, transitionTravelRequest } from "@/server/travel
 import { startFoundation } from "../support/foundation";
 import { fixtureUserId } from "../support/opportunities";
 import { packageAgency, packageFixtureFlags, packageGrants, packageRequest, preparePackageReviewer, retirePackageFixtureBranches } from "../support/package-quotations";
+import { postgresInterruption } from "../support/postgres-interruption";
 
 vi.mock(import("@/server/opportunities/policy"),async original => ({
   ...await original(),customerQuotationComparisonEnabled:vi.fn(() => true),
@@ -18,6 +20,8 @@ vi.mock(import("@/server/opportunities/policy"),async original => ({
 const categories = ["tours-experiences","hotels-stays","bus-rentals"] as const;
 const schedules = { "tours-experiences":{ start:"2099-08-10",end:"2099-08-11" } };
 let app: Awaited<ReturnType<typeof startFoundation>>;
+let proxy: Awaited<ReturnType<typeof postgresInterruption>>;
+let runtimePool: ReturnType<typeof database>;
 let traveller: Identity, operator: Identity, first: Identity, second: Identity, unrelated: Identity;
 let orgA: string, orgB: string;
 const organizations: string[] = [];
@@ -36,7 +40,9 @@ function origin(user: Identity) {
 
 beforeAll(async () => {
   app = await startFoundation(3214,true,true,false,true,true);
-  for (const [key,value] of Object.entries({ ...app.env,...packageFixtureFlags })) if (value) vi.stubEnv(key,value);
+  proxy = await postgresInterruption(app.env.DATABASE_URL);
+  for (const [key,value] of Object.entries({ ...app.env,...packageFixtureFlags,DATABASE_URL:proxy.url })) if (value) vi.stubEnv(key,value);
+  runtimePool = database();
   [traveller,operator,first,second,unrelated] = await Promise.all([
     identity("Award traveller"),identity("Award reviewer"),identity("Award vendor A"),identity("Award vendor B"),identity("Unrelated award account"),
   ]);
@@ -51,7 +57,11 @@ beforeEach(async () => {
 afterAll(async () => {
   try {
     if (app) await retirePackageFixtureBranches(app.admin,organizations);
-  } finally { await app?.close(); vi.unstubAllEnvs(); }
+  } finally {
+    await Promise.all([runtimePool?.end(), app?.close()]);
+    await proxy?.close();
+    vi.unstubAllEnvs();
+  }
 });
 
 function consent(requestId: string, decision: "agree" | "withdraw" = "agree") {
@@ -104,6 +114,64 @@ async function state(requestId: string) {
         WHERE a.request_id=$1) AS amount
   `,[requestId])).rows[0];
 }
+
+test("recovers the exact award after PostgreSQL commits and its acknowledgement is lost", async () => {
+  const { requestId, a, b, grant } = await fixture(false, true);
+  await command(a, "select");
+  const before = await app.admin.query("SELECT * FROM consumer_package_quotation_version WHERE opportunity_id=$1", [grant.id]);
+  const interruptions = proxy.interruptions;
+  proxy.arm("COMMIT", "query");
+  await expect(command(a, "accept")).rejects.toBeInstanceOf(UnknownCommitOutcomeError);
+  expect(proxy.interruptions).toBe(interruptions + 1);
+  expect(await state(requestId)).toEqual({ awards: 0, lines: 0, audits: 0, amount: null });
+  proxy.arm("INSERT INTO consumer_package_acceptance", "commit");
+  await expect(command(a, "accept")).rejects.toBeInstanceOf(UnknownCommitOutcomeError);
+  expect(proxy.interruptions).toBe(interruptions + 2);
+  const { rows: [saved] } = await app.admin.query("SELECT accepted_at FROM consumer_package_acceptance WHERE request_id=$1", [requestId]);
+  expect(saved?.accepted_at).toBeInstanceOf(Date);
+  expect(await command(a, "accept")).toEqual({ acceptedAt: saved?.accepted_at });
+  await expect(command(b!, "accept")).rejects.toThrow(/already been accepted/);
+  expect(await state(requestId)).toEqual({ awards: 1, lines: 0, audits: 1, amount: "6500001" });
+  expect((await app.admin.query("SELECT * FROM consumer_package_quotation_version WHERE opportunity_id=$1", [grant.id])).rows).toEqual(before.rows);
+  expect((await app.admin.query("SELECT 1 FROM consumer_checkout_order WHERE request_id=$1", [requestId])).rowCount).toBe(0);
+  expect((await readPackageComparison(traveller.session, requestId)).accepted).toMatchObject({ version: 1, totalMinor: 6500001 });
+});
+
+test("matching resumes an unacknowledged claim and preserves a committed candidate", async () => {
+  const requestId = await packageRequest(app.admin, traveller.id, [...categories], false);
+  await Promise.all([consent(requestId), consent(requestId)]);
+  const jobs = await app.admin.query("SELECT id FROM geographic_match_job WHERE request_id=$1", [requestId]);
+  expect(jobs.rowCount).toBe(1);
+  const job = jobs.rows[0]!.id;
+  const jobState = async () => (await app.admin.query("SELECT status, attempts, lease_token FROM geographic_match_job WHERE id=$1", [job])).rows[0]!;
+  const expire = () => app.admin.query("UPDATE geographic_match_job SET lease_until=clock_timestamp() WHERE id=$1", [job]);
+  await app.admin.query("UPDATE geographic_match_job SET deadline=clock_timestamp()+interval '1 hour' WHERE id=$1", [job]);
+
+  const count = proxy.interruptions;
+  proxy.arm("UPDATE geographic_match_job j SET status = 'matching'", "commit");
+  await expect(runGeographicMatch()).rejects.toBeInstanceOf(UnknownCommitOutcomeError);
+  expect(proxy.interruptions).toBe(count + 1);
+  const claimed = await jobState();
+  expect(claimed).toMatchObject({ status: "matching", attempts: 0, lease_token: expect.any(String) });
+  expect(await packageGrants(app.admin, requestId)).toHaveLength(0);
+  await expire();
+  proxy.arm("INSERT INTO supplier_opportunity", "commit");
+  expect(await runGeographicMatch()).toBe(true);
+  expect(proxy.interruptions).toBe(count + 2);
+  const interrupted = await jobState();
+  expect(interrupted).toMatchObject({ status: "matching", attempts: 0, lease_token: expect.any(String) });
+  expect(interrupted.lease_token).not.toBe(claimed.lease_token);
+  const issued = await packageGrants(app.admin, requestId);
+  expect(issued).toHaveLength(1);
+  expect((await app.admin.query("SELECT 1 FROM geographic_match_candidate WHERE job_id=$1 AND status='issued'", [job])).rowCount).toBe(1);
+  await expire();
+  for (let pass = 0; pass < 3 && (await jobState()).status !== "matched"; pass++) await runGeographicMatch();
+  expect(await jobState()).toMatchObject({ status: "matched", attempts: 0, lease_token: null });
+  const grants = await packageGrants(app.admin, requestId);
+  expect(grants).toHaveLength(2);
+  expect(grants).toContainEqual(issued[0]);
+  expect((await app.admin.query("SELECT 1 FROM geographic_match_candidate WHERE job_id=$1 AND status='issued'", [job])).rowCount).toBe(2);
+});
 
 test("selection, current review, complete confirmation and immutable accepted history",async () => {
   const { a,b,grant,rivalGrant,requestId } = await fixture(true,true);

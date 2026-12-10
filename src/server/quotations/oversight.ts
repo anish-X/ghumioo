@@ -7,7 +7,7 @@ import { tourBillingUnits } from "@/features/quotations/tour";
 import { supportsConsumerQuotation } from "@/config/category-capabilities";
 import { maxQuotationVersions, offerSchema, quotationPrice } from "@/features/quotations/contract";
 import { limitAccountOperation } from "@/server/accounts/operation-limit";
-import { FoundationError, withActor } from "@/server/auth/authorization";
+import { FoundationError, requireWebAuthnOversightAccess, withActor, type Actor, type PlatformAccessOptions } from "@/server/auth/authorization";
 import { audit } from "@/server/database/audit";
 import { requireOpportunityOrigin } from "@/server/opportunities/policy";
 import { requestScope } from "@/server/opportunities/requests";
@@ -51,14 +51,16 @@ export async function quotationStaff(client: PoolClient, id: string) {
   return staff;
 }
 
-async function requireQuotationStaff(client: PoolClient, id: string) {
-  const staff = await quotationStaff(client, id);
+async function requireQuotationStaff(client: PoolClient, actor: Actor, options?: PlatformAccessOptions) {
+  await requireWebAuthnOversightAccess(client, actor, options);
+  const staff = await quotationStaff(client, actor.id);
   if (!staff) throw unavailable();
   return staff;
 }
 
 const conflictFree = `q.customer_id <> $1 AND NOT EXISTS (
-  SELECT 1 FROM organization_membership m WHERE m.organization_id = b.organization_id AND m.user_id = $1
+  SELECT 1 FROM organization_membership m
+   WHERE m.user_id = $1 AND (m.status = 'active' OR m.organization_id = b.organization_id)
 )`;
 
 const scopedQuotation = `FROM supplier_quotation b JOIN travel_request q ON q.id = b.request_id
@@ -125,7 +127,7 @@ const filtersSchema = z.object({
 
 export function readQuotationOversight(headers: Headers, value: unknown) {
   return withActor(headers, async (client, actor, assertCurrent) => {
-    await requireQuotationStaff(client, actor.id);
+    await requireQuotationStaff(client, actor);
     const parsed = filtersSchema.safeParse(value);
     const filters: QueueFilters = parsed.success ? parsed.data : {request:"",category:"",status:"",publication:"",archive:"",page:1};
     const { rows } = await client.query<QueueVersion & { id: string; requestId: string; revision: number; category: OpportunityCategory; organization: string }>(
@@ -178,7 +180,7 @@ async function liveGrant(client: PoolClient, scope: Scope) {
 
 export function readInternalQuotation(headers: Headers, idInput: unknown, versionInput: number | undefined, archive = false) {
   return withActor(headers, async (client, actor, assertCurrent) => {
-    const staff = await requireQuotationStaff(client, actor.id);
+    const staff = await requireQuotationStaff(client, actor);
     const id = z.uuid().safeParse(idInput).data;
     if (!id) throw unavailable();
     const scope = await internalScope(client, actor.id, id);
@@ -215,7 +217,7 @@ const nextState = {hold:"held",reject:"rejected",release:"released",suspend:"sus
 export function changeQuotationOversight(headers: Headers, value: unknown) {
   requireOpportunityOrigin(headers);
   return withActor(headers, async (client, actor, assertCurrent) => {
-    const staff = await requireQuotationStaff(client, actor.id);
+    const staff = await requireQuotationStaff(client, actor, { assurance: "recent" });
     const { id, version, sequence, action, reason } = parse(decisionSchema,value);
     if (!(action === "suspend" ? staff.canSuspend : staff.canDecide)) throw unavailable();
     if ((action === "release") !== (reason === null)) throw new FoundationError("invalid","Choose the reason for this decision.");

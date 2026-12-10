@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import type { AccountFormState } from "@/components/accounts/mutation-form";
 import { FoundationError } from "@/server/auth/authorization";
+import { operatorSecurityLink } from "@/server/auth/return-path";
 import { changeMarketplaceInbox, geographicOperationsPath, retryGeographicMatch, revokeFixtureLocation } from "./workspaces";
 
 export async function retryFixtureJob(id: string): Promise<AccountFormState> {
@@ -11,7 +12,13 @@ export async function retryFixtureJob(id: string): Promise<AccountFormState> {
     revalidatePath(geographicOperationsPath);
     return { message: "Retry queued." };
   } catch (error) {
-    return { error: true, message: error instanceof FoundationError ? error.message : "Retry could not be queued." };
+    return {
+      error: true,
+      message: error instanceof FoundationError ? error.message : "Retry could not be queued.",
+      ...(error instanceof FoundationError && error.code === "operator_mfa"
+        ? { reverifyHref: operatorSecurityLink(geographicOperationsPath, error.reason ?? "required") }
+        : {}),
+    };
   }
 }
 
@@ -31,6 +38,12 @@ export async function revokeGeographicLocation(id: string): Promise<AccountFormS
     revalidatePath(geographicOperationsPath);
     return { message: "Location revoked." };
   } catch (error) {
-    return { error: true, message: error instanceof FoundationError ? error.message : "This location could not be revoked." };
+    return {
+      error: true,
+      message: error instanceof FoundationError ? error.message : "This location could not be revoked.",
+      ...(error instanceof FoundationError && error.code === "operator_mfa"
+        ? { reverifyHref: operatorSecurityLink(geographicOperationsPath, error.reason ?? "recent") }
+        : {}),
+    };
   }
 }

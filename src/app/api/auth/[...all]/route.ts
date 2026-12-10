@@ -12,10 +12,13 @@ import { readRegistrationReceipt, registrationCookieName, writeRegistrationRecei
 import { authLink, safeReturnPath, verificationCallback } from "@/server/auth/return-path";
 import { database } from "@/server/database/connection";
 import { foundationConfig } from "@/server/database/environment";
+import { operatorEnvironment } from "@/server/auth/operator-environment";
+import { executeOperatorCommand, operatorCommandInput } from "@/server/auth/operator-commands";
 
 const paths = new Set([
   "sign-up/email", "sign-in/email", "sign-out", "revoke-other-sessions", "send-verification-email", "complete-registration",
   "request-password-reset", "reset-password", "request-email-change", "complete-email-change",
+  "operator",
 ]);
 const registrationPaths = new Set(["sign-up/email", "send-verification-email", "complete-registration"]);
 const emailInput = z.object({ email: normalizedEmail, next: z.string().max(2048).optional() });
@@ -32,7 +35,7 @@ function json(status: number, code?: string, destination?: string) {
   });
 }
 
-async function readInput(request: Request) {
+async function readInput(request: Request, maxBytes = 8192) {
   const reader = request.body?.getReader();
   if (!reader) return {};
   let bytes = 0;
@@ -42,7 +45,7 @@ async function readInput(request: Request) {
     const { done, value } = await reader.read();
     if (done) return JSON.parse(input + decoder.decode());
     bytes += value.byteLength;
-    if (bytes > 8_192) {
+    if (bytes > maxBytes) {
       await reader.cancel();
       throw new SyntaxError();
     }
@@ -98,6 +101,8 @@ export async function POST(request: Request, { params }: RouteContext<"/api/auth
     if (request.headers.get("origin") !== settings.origin.origin) return json(403, "ORIGIN");
     if ((!settings.local || settings.demo) && request.headers.get("host") !== settings.origin.host) return json(403, "ORIGIN");
     if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") ?? "")) return json(415, "CONTENT_TYPE");
+    if (path === "operator" && (operatorEnvironment(settings)?.mode !== "webauthn" ||
+      request.headers.get("host") !== settings.origin.host)) return json(404, "NOT_FOUND");
     if (!settings.registrationEnabled && registrationPaths.has(path)) return json(403, "REGISTRATION_CLOSED");
     const headers = new Headers(request.headers);
     const ip = settings.AUTH_TRUSTED_IP_HEADER ? headers.get(settings.AUTH_TRUSTED_IP_HEADER) ?? "" : "127.0.0.1";
@@ -106,6 +111,16 @@ export async function POST(request: Request, { params }: RouteContext<"/api/auth
     headers.set("x-ghumioo-loopback", "127.0.0.1");
     if (path === "sign-out" || path === "revoke-other-sessions") return await providerRequest(path, headers);
 
+    if (path === "operator") {
+      const command = operatorCommandInput.parse(await readInput(request, 32_768));
+      const result = await executeOperatorCommand(headers, command);
+      if ("code" in result) {
+        const status = result.code === "RATE_LIMITED" ? 429 : result.code === "FORBIDDEN" ? 403
+          : result.code === "CHALLENGE_UNAVAILABLE" ? 409 : 400;
+        return json(status, result.code);
+      }
+      return Response.json(result, { headers: privateHeaders });
+    }
     const input: unknown = await readInput(request);
     if (path === "sign-in/email") {
       const fields = login.parse(input);
@@ -169,7 +184,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/auth
     if (error instanceof PasswordPolicyError) return json(error.code === "WEAK_PASSWORD" ? 400 : 503, error.code);
     if (error instanceof FoundationError) return json(
       error.code === "unauthenticated" ? 401 : error.code === "forbidden" ? 403 : 400,
-      path === "request-email-change" ? "EMAIL_CHANGE_UNAVAILABLE" : "LINK_UNAVAILABLE",
+      path === "operator" ? "SIGN_IN_REQUIRED" : path === "request-email-change" ? "EMAIL_CHANGE_UNAVAILABLE" : "LINK_UNAVAILABLE",
     );
     console.error("Marketplace authentication request failed.", { path });
     return json(503, "UNAVAILABLE");

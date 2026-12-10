@@ -10,6 +10,7 @@ export interface AccountFormState {
   message: string;
   error?: boolean;
   code?: string;
+  reverifyHref?: string;
 }
 
 export function MutationForm({ action, label, accessibleLabel, children, variant = "outline" }: {
@@ -24,6 +25,13 @@ export function MutationForm({ action, label, accessibleLabel, children, variant
       {children}
       <Button type="submit" aria-label={pending ? undefined : accessibleLabel} className="min-h-touch" variant={variant} disabled={pending || !hydrated}>{pending ? "Please wait…" : label}</Button>
       {state.message && <p role={state.error ? "alert" : "status"} className={`text-label ${state.error ? "text-destructive" : ""}`}>{state.message}</p>}
+      {state.reverifyHref?.startsWith("/account/security") && (
+        <p className="text-label">
+          <a href={state.reverifyHref} className="focus-ring inline-flex min-h-touch items-center font-semibold text-link underline">
+            Verify your authenticator
+          </a>
+        </p>
+      )}
       {state.code && (
         <p className="space-y-1 text-label">
           <span className="block font-semibold">Invitation code</span>

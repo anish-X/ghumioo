@@ -16,16 +16,15 @@ import { readProfile } from "@/server/accounts/profile";
 import { protectedPage } from "@/server/auth/protected-page";
 import { listOrganizations } from "@/server/organizations/memberships";
 import { listApplicantApplications } from "@/server/supplier-onboarding/applications";
-import { listTravelRequests } from "@/server/travel-requests/requests";
+import { readLatestTravelDraft } from "@/server/travel-requests/requests";
 
 export const metadata: Metadata = { title: "My profile · Ghumioo", robots: accountRobots };
 
 export default async function AccountPage() {
   const request = await headers();
-  const [profile, requests, applications, organizations] = await protectedPage(Promise.all([
-    readProfile(request), listTravelRequests(request), listApplicantApplications(request), listOrganizations(request),
+  const [profile, draft, applications, organizations] = await protectedPage(Promise.all([
+    readProfile(request), readLatestTravelDraft(request), listApplicantApplications(request), listOrganizations(request),
   ]), "/account");
-  const draft = requests.find(({ status }) => status === "draft");
   const application = applications.find(({ status }) => canEditApplication(status)) ?? applications[0];
   const hasSupplier = organizations.some(({ type }) => type === "supplier");
   const photo = homepagePhotoCredits.find(({ title }) => title === "Phewa Lake");
@@ -40,14 +39,14 @@ export default async function AccountPage() {
 
   return (
     <AccountPanel title="My profile" intro={`Welcome, ${profile.displayName}`} wide>
-      {(hasSupplier || profile.platformAdmin || profile.quotationStaff) && <nav aria-label="Workspaces" className="flex flex-wrap gap-2">
+      {(hasSupplier || profile.platformAdmin || profile.operatorMfaRequired || profile.quotationStaff) && <nav aria-label="Workspaces" className="flex flex-wrap gap-2">
         {hasSupplier && <Button asChild variant="outline" className="min-h-touch">
           <PrivateLink fullPage href="/supplier"><Building2 aria-hidden /> Supplier workspaces</PrivateLink>
         </Button>}
-        {profile.platformAdmin && <Button asChild variant="outline" className="min-h-touch">
+        {(profile.platformAdmin || profile.operatorMfaRequired) && <Button asChild variant="outline" className="min-h-touch">
           <PrivateLink fullPage href="/operations/foundation"><ShieldCheck aria-hidden /> Platform operations</PrivateLink>
         </Button>}
-        {profile.quotationStaff && !profile.platformAdmin && <Button asChild variant="outline" className="min-h-touch">
+        {profile.quotationStaff && !profile.platformAdmin && !profile.operatorMfaRequired && <Button asChild variant="outline" className="min-h-touch">
           <PrivateLink fullPage href="/operations/foundation/quotations"><ShieldCheck aria-hidden /> Quotation management</PrivateLink>
         </Button>}
       </nav>}

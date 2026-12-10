@@ -6,7 +6,7 @@ import { requirePlatformAccess, withActor } from "@/server/auth/authorization";
 import { protectedPage } from "@/server/auth/protected-page";
 
 export default async function UserAdministration() {
-  await protectedPage(withActor(await headers(), requirePlatformAccess), "/operations/foundation/users");
+  await protectedPage(withActor(await headers(), (client, actor) => requirePlatformAccess(client, actor)), "/operations/foundation/users");
   return <OperationsPage title="User administration" intro="Suspend or reinstate a customer account by verified email address.">
     <OperationsPanel className="max-w-lg space-y-3">
       <h2 className="text-card-title font-title">Customer account status</h2>

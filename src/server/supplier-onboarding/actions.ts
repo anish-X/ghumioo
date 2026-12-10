@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { applicationPath, applicationsPath, reviewPath, type ReviewAction } from "@/features/supplier-onboarding/application";
 import type { AccountFormState } from "@/components/accounts/mutation-form";
 import { FoundationError } from "@/server/auth/authorization";
+import { operatorSecurityLink } from "@/server/auth/return-path";
 import { changeApplicantApplication, createApplication, listReviewApplications, reviewApplication, saveApplication } from "./applications";
 
 function errorMessage(error: unknown) {
@@ -57,7 +58,13 @@ export async function reviewerDecision(id: string, version: number, action: Revi
     revalidatePath(applicationsPath);
     return { message: "Review decision saved." };
   } catch (error) {
-    return { message: errorMessage(error), error: true };
+    return {
+      message: errorMessage(error),
+      error: true,
+      ...(error instanceof FoundationError && error.code === "operator_mfa"
+        ? { reverifyHref: operatorSecurityLink(`${reviewPath}/${id}`, error.reason ?? "recent") }
+        : {}),
+    };
   }
 }
 

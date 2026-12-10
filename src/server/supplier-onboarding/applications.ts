@@ -6,7 +6,9 @@ import {
   reviewActions, type ApplicationAction, type ApplicationDraft, type ApplicationStatus,
 } from "@/features/supplier-onboarding/application";
 import { limitAccountOperation } from "@/server/accounts/operation-limit";
-import { FoundationError, requirePlatformAccess, withActor, type Actor } from "@/server/auth/authorization";
+import {
+  FoundationError, requirePlatformAccess, requireUnconflictedOperator, withActor, type Actor, type PlatformAccessOptions,
+} from "@/server/auth/authorization";
 import { audit } from "@/server/database/audit";
 import { insertSupplierOrganization } from "@/server/organizations/administration";
 import { parse } from "@/server/organizations/policy";
@@ -56,10 +58,20 @@ const stale = () => new FoundationError("conflict", "This application changed. R
 const names = `a.id, a.applicant_id AS "applicantId", a.organization_id AS "organizationId",
   a.status, a.revision, a.version, a.updated_at AS "updatedAt"`;
 
-async function applicationRecord(client: PoolClient, id: string, actor: Actor, review: boolean, lock: boolean) {
+async function applicationRecord(
+  client: PoolClient,
+  id: string,
+  actor: Actor,
+  review: boolean,
+  lock: boolean,
+  access?: PlatformAccessOptions,
+) {
   const parsed = idSchema.safeParse(id);
   if (!parsed.success) throw missing();
-  if (review) await requirePlatformAccess(client, actor);
+  if (review) {
+    await requirePlatformAccess(client, actor, access);
+    await requireUnconflictedOperator(client, actor);
+  }
   const { rows: [app] } = await client.query<ApplicationRecord>(
     `SELECT ${names} FROM supplier_application a
      WHERE a.id = $1 AND ${review ? "a.applicant_id <> $2 AND a.status <> 'draft' AND EXISTS (SELECT 1 FROM supplier_application_event WHERE application_id = a.id AND action = 'submit')" : "a.applicant_id = $2"}
@@ -67,6 +79,7 @@ async function applicationRecord(client: PoolClient, id: string, actor: Actor, r
     [parsed.data, actor.id],
   );
   if (!app) throw missing();
+  if (review && app.organizationId) await requireUnconflictedOperator(client, actor, app.organizationId);
   return app;
 }
 
@@ -163,6 +176,7 @@ export function saveApplication(headers: Headers, id: string, version: unknown, 
 export function listReviewApplications(headers: Headers, input: unknown) {
   return withActor(headers, async (client, actor) => {
     await requirePlatformAccess(client, actor);
+    await requireUnconflictedOperator(client, actor);
     const { search, status, offset } = parse(emailSafeQueuePage, input);
     const { rows } = await client.query<ApplicationRecord & { businessName: string }>(
       `SELECT ${names}, r.business_name AS "businessName" FROM supplier_application a
@@ -249,8 +263,9 @@ export function changeApplicantApplication(headers: Headers, id: string, operati
 
 export function reviewApplication(headers: Headers, id: string, input: unknown) {
   return withActor(headers, async (client, actor) => {
-    const app = await applicationRecord(client, id, actor, true, true);
     const { action, version, feedback } = parse(reviewInput, input, "Check the review action and feedback.");
+    const highRisk = action === "approve" || action === "reject";
+    const app = await applicationRecord(client, id, actor, true, true, highRisk ? { assurance: "recent" } : undefined);
     if (action !== "begin_review" && feedback.length < 8) throw new FoundationError("invalid", "Enter at least eight characters of feedback for the applicant.");
     await limitAccountOperation(client, actor.id, "supplier_application_review", 30, "Too many review actions. Try again in a minute.");
     return applyTransition(client, actor, app, action, version, feedback);

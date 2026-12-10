@@ -3,7 +3,7 @@ import { beforeAll, afterAll, expect, test, vi } from "vitest";
 import { blankDraft, blankService } from "@/features/travel-requests/draft";
 import * as environment from "@/server/database/environment";
 import { safeReturnPath } from "@/server/auth/return-path";
-import { createTravelRequest, listTravelRequests, readTravelRequest, saveTravelRequest, transitionTravelRequest } from "@/server/travel-requests/requests";
+import { createTravelRequest, listTravelRequests, readLatestTravelDraft, readTravelRequest, saveTravelRequest, transitionTravelRequest } from "@/server/travel-requests/requests";
 import { startFoundation } from "../support/foundation";
 
 let app: Awaited<ReturnType<typeof startFoundation>>;
@@ -38,6 +38,8 @@ test("idempotent creation, private reads and writes, validated source and durabl
   expect(id).toBe(duplicate);
   expect(await listTravelRequests(owner.session)).toHaveLength(1);
   expect(await listTravelRequests(other.session)).toHaveLength(0);
+  expect(await readLatestTravelDraft(owner.session)).toMatchObject({ id, destination: { known: "pokhara" } });
+  expect(await readLatestTravelDraft(other.session)).toBeUndefined();
   const original = await readTravelRequest(owner.session, id);
   expect(original).toMatchObject({ source: "bus-rentals", sourceListingId: null, draft: {
     adults: 36, departure: "2090-02-12", departureTime: "09:30", luggage: 9, routeType: "multiple-stops", notes: "",
@@ -136,6 +138,8 @@ test("bounds repeated draft creation and submission per customer", async () => {
   for (const id of ids.slice(0, 5)) await saveTravelRequest(session, id, readyDraft(), 1);
   for (const id of ids.slice(0, 4)) await transitionTravelRequest(session, id, "submit", 2);
   await expect(transitionTravelRequest(session, ids[4]!, "submit", 2)).rejects.toMatchObject({ code: "limited" });
+  // A submitted request can be newer than the last draft and must not replace it on the account overview.
+  expect(await readLatestTravelDraft(session)).toMatchObject({ id: ids[4] });
 });
 
 test("non-fixture intake keeps Tour and package selections as drafts", async () => {

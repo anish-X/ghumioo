@@ -5,6 +5,11 @@ GRANT USAGE ON SCHEMA public TO :"runtime_role";
 GRANT SELECT, INSERT, UPDATE ON "user" TO :"runtime_role";
 GRANT SELECT, INSERT, UPDATE, DELETE ON "session", account, verification, "rateLimit" TO :"runtime_role";
 GRANT SELECT ON platform_administrator TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION lock_platform_operator(text) TO :"runtime_role";
+GRANT SELECT, INSERT ON operator_credential TO :"runtime_role";
+GRANT UPDATE (signature_counter, backed_up, revoked_at) ON operator_credential TO :"runtime_role";
+GRANT SELECT, DELETE ON operator_enrollment_authorization TO :"runtime_role";
+GRANT SELECT, INSERT, DELETE ON operator_ceremony, operator_assurance TO :"runtime_role";
 GRANT SELECT, INSERT, UPDATE ON customer_profile, organization, organization_membership, supplier_profile,
   organization_invitation, account_operation_limit TO :"runtime_role";
 GRANT INSERT ON audit_event TO :"runtime_role";

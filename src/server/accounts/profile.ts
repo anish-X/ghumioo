@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
-import { FoundationError, hasPlatformAccess, withActor } from "@/server/auth/authorization";
+import { FoundationError, currentOperator, hasPlatformAccess, withActor } from "@/server/auth/authorization";
+import { operatorEnvironment } from "@/server/auth/operator-environment";
 import { quotationStaff } from "@/server/quotations/oversight";
 
 export const displayNameSchema = z.string().trim().min(1).max(100);
@@ -11,8 +12,17 @@ export function readProfile(headers: Headers) {
       "SELECT display_name FROM customer_profile WHERE user_id = $1",
       [actor.id],
     );
-    return { email: actor.email, displayName: profile?.display_name ?? actor.name, platformAdmin: await hasPlatformAccess(client, actor),
-      quotationStaff: Boolean(await quotationStaff(client, actor.id)) };
+    const operator = await currentOperator(client, actor);
+    const platformAdmin = await hasPlatformAccess(client, actor);
+    const webauthnMode = operatorEnvironment()?.mode === "webauthn";
+    return {
+      email: actor.email,
+      displayName: profile?.display_name ?? actor.name,
+      platformAdmin,
+      operatorMfaRequired: Boolean(operator?.mode === "webauthn" && !platformAdmin),
+      operatorWebAuthn: operator?.mode === "webauthn",
+      quotationStaff: (!webauthnMode || platformAdmin) && Boolean(await quotationStaff(client, actor.id)),
+    };
   });
 }
 

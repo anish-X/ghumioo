@@ -6,7 +6,7 @@ import { requirePlatformAccess, withActor } from "@/server/auth/authorization";
 import { protectedPage } from "@/server/auth/protected-page";
 
 export default async function OperationsActivity() {
-  await protectedPage(withActor(await headers(), requirePlatformAccess), "/operations/foundation/activity");
+  await protectedPage(withActor(await headers(), (client, actor) => requirePlatformAccess(client, actor)), "/operations/foundation/activity");
   return <OperationsPage title="Audit and activity">
     <OperationsPanel className="space-y-2">
       <h2 className="text-card-title font-title">Operational history</h2>

@@ -5,7 +5,7 @@ import { operatingScopeEligible } from "@/features/geographic-matching/eligibili
 import { distanceWithinRadius, geodesicMetres } from "@/features/geographic-matching/geodesic";
 import { packageOpportunityPolicy, serviceOpportunityPolicy, type OpportunityCategory } from "@/features/opportunities/contract";
 import { FoundationError } from "@/server/auth/authorization";
-import { transaction } from "@/server/database/connection";
+import { transaction, UnknownCommitOutcomeError } from "@/server/database/connection";
 import { supplierMatch } from "@/server/opportunities/matching";
 import { packageProviderMatch, packageScope } from "@/server/opportunities/packages";
 import { lockRequestOwner, requestLines, requestScope } from "@/server/opportunities/requests";
@@ -56,15 +56,15 @@ export async function enqueueGeographicMatch(client: PoolClient, requestId: stri
 
 async function leaseJob(mode: Job["mode"]) {
   return transaction(async client => {
-    const { rows: [job] } = await client.query<Job>(
+    const { rows: [job] } = await client.query<Job & { recovered: boolean }>(
       `UPDATE geographic_match_job j SET status = 'matching', lease_token = gen_random_uuid(),
          lease_until = statement_timestamp() + interval '30 seconds'
-       FROM (SELECT id FROM geographic_match_job WHERE mode = $1 AND status IN ('queued','matching')
+       FROM (SELECT id, lease_token IS NOT NULL AS recovered FROM geographic_match_job WHERE mode = $1 AND status IN ('queued','matching')
          AND next_attempt_at <= statement_timestamp()
          AND (lease_until IS NULL OR lease_until <= statement_timestamp())
          AND (consent_policy <> $2 OR $3)
          ORDER BY deadline, next_attempt_at, id LIMIT 1 FOR UPDATE SKIP LOCKED) due
-       WHERE j.id = due.id RETURNING j.*`, [mode,packageOpportunityPolicy,packageMatchingEnabled()],
+       WHERE j.id = due.id RETURNING j.*, due.recovered`, [mode,packageOpportunityPolicy,packageMatchingEnabled()],
     );
     return job;
   });
@@ -232,6 +232,7 @@ export async function runGeographicMatch() {
   if (!mode) return false;
   const leased = await leaseJob(mode);
   if (!leased) return false;
+  if (leased.recovered) console.info("Geographic matching reclaimed an expired lease.");
   try {
     const job = leased.cohort_at ? leased : await initialize(leased);
     if (!job) return true;
@@ -256,7 +257,10 @@ export async function runGeographicMatch() {
         await finish(client, job, result?.issued ? "matched" : "no_match", result?.issued ? null : "no_eligible_supplier");
       }
     });
-  } catch {
+  } catch (error) {
+    // Each pass reads durable candidate progress after claiming a fresh lease.
+    // An unacknowledged commit can already have advanced that progress.
+    if (error instanceof UnknownCommitOutcomeError) return true;
     await transaction(client => client.query(
       `UPDATE geographic_match_job SET attempts = attempts + 1, reason = 'worker_failure',
        status = CASE WHEN attempts >= 4 THEN 'failed' ELSE 'queued' END,

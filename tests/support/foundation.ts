@@ -11,7 +11,20 @@ const ipHeader = "x-ghumioo-test-client-ip";
 export const fixturePassword = "Foundation fixture login 123!";
 export const fixtureAddress = () => `phase4a-${randomUUID()}@example.test`;
 
-export async function startFoundation(port: number, useTrustedIp = false, enableSubmission = false, enableSupplierSubmission = false, enableTestOpportunities = false, enableAnonymousOfferFixtures = false) {
+export type FoundationTestOptions = {
+  hostname?: "127.0.0.1" | "localhost";
+  platformFixtures?: boolean;
+};
+
+export async function startFoundation(
+  port: number,
+  useTrustedIp = false,
+  enableSubmission = false,
+  enableSupplierSubmission = false,
+  enableTestOpportunities = false,
+  enableAnonymousOfferFixtures = false,
+  options?: FoundationTestOptions,
+) {
   const runtime = process.env.TEST_DATABASE_URL;
   const maintenance = process.env.TEST_MIGRATION_DATABASE_URL;
   if (!runtime || !maintenance) throw new Error("Set TEST_DATABASE_URL and TEST_MIGRATION_DATABASE_URL for the dedicated PostgreSQL test database.");
@@ -21,7 +34,9 @@ export async function startFoundation(port: number, useTrustedIp = false, enable
       decodeURIComponent(appDatabase.username) === decodeURIComponent(ownerDatabase.username)) {
     throw new Error("Use the same loopback _test database with separate runtime and migration roles.");
   }
-  const baseURL = `http://127.0.0.1:${port}`;
+  const hostname = options?.hostname ?? "127.0.0.1";
+  const platformFixtures = options?.platformFixtures ?? (hostname !== "localhost");
+  const baseURL = `http://${hostname}:${port}`;
   const mail = new Map<string, string[]>();
   const smtp = new SMTPServer({
     disabledCommands: ["AUTH", "STARTTLS"],
@@ -56,6 +71,7 @@ export async function startFoundation(port: number, useTrustedIp = false, enable
     SUPPLIER_APPLICATION_SUBMISSION_ENABLED: String(enableSupplierSubmission),
     OPPORTUNITY_ISOLATED_TEST_ENABLED: String(enableTestOpportunities),
     GHUMIOO_ANONYMOUS_OFFER_FIXTURES: String(enableAnonymousOfferFixtures),
+    GHUMIOO_TEST_PLATFORM_FIXTURES: String(platformFixtures),
   };
   const admin = new Pool({ connectionString: maintenance, max: 4 });
   const app = new Pool({ connectionString: runtime, max: 2 });
@@ -70,8 +86,15 @@ export async function startFoundation(port: number, useTrustedIp = false, enable
   }
 
   async function launch() {
-    child = spawn(process.execPath, [resolve("node_modules/next/dist/bin/next"), "start", "--hostname", "127.0.0.1", "--port", String(port)], {
-      env: { ...process.env, ...env, MIGRATION_DATABASE_URL: undefined, TEST_DATABASE_URL: undefined, TEST_MIGRATION_DATABASE_URL: undefined },
+    child = spawn(process.execPath, [resolve("node_modules/next/dist/bin/next"), "start", "--hostname", hostname, "--port", String(port)], {
+      env: {
+        ...process.env,
+        ...env,
+        VITEST: undefined,
+        MIGRATION_DATABASE_URL: undefined,
+        TEST_DATABASE_URL: undefined,
+        TEST_MIGRATION_DATABASE_URL: undefined,
+      },
       stdio: ["ignore", "pipe", "pipe"],
     });
     child.stdout?.on("data", (chunk) => { output = (output + chunk).slice(-6000); });
@@ -101,10 +124,11 @@ export async function startFoundation(port: number, useTrustedIp = false, enable
   }
 
   async function mailLink(email: string, route: string, except?: string) {
+    const linkPattern = new RegExp(`http:\\/\\/(?:127\\.0\\.0\\.1|localhost):[0-9]+\\/[^\\s<"]+`, "g");
     for (let attempt = 0; attempt < 100; attempt++) {
       const content = (mail.get(email) ?? []).slice().reverse().join("\n").replace(/=\r?\n/g, "")
         .replace(/=([0-9A-F]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
-      const link = content.match(/http:\/\/127\.0\.0\.1:[0-9]+\/[^\s<"]+/g)?.find((value) => value !== except && new URL(value).pathname.includes(route));
+      const link = content.match(linkPattern)?.find((value) => value !== except && new URL(value).pathname.includes(route));
       if (link) return link;
       await delay(100);
     }

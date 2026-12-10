@@ -5,7 +5,7 @@ import { packageOpportunityPolicy } from "@/features/opportunities/contract";
 import { maxQuotationVersions, quotationRevisionStatus } from "@/features/quotations/contract";
 import { coversPackage, packageAvailability, packageDraft, packageDraftSchema, packageTermsSchema, reviewPackage, type PackageDraft, type PackageTerms } from "@/features/quotations/package";
 import { limitAccountOperation } from "@/server/accounts/operation-limit";
-import { FoundationError, withActor } from "@/server/auth/authorization";
+import { FoundationError, requireWebAuthnOversightAccess, withActor } from "@/server/auth/authorization";
 import { audit } from "@/server/database/audit";
 import { lockLivePackage, packageScope, packageSupplier, projectPackage } from "@/server/opportunities/packages";
 import type { SupplierOpportunitySummary } from "@/server/opportunities/supplier";
@@ -356,7 +356,9 @@ export function hasAcceptedPackage(headers: Headers, requestId: string) {
 
 export function readPackageQuotationOversight(headers: Headers, requestedPage?: unknown) {
   return withActor(headers, async (client, actor, assertSessionCurrent) => {
-    if (!packageQuotationEnabled() || !await quotationStaff(client,actor.id)) throw unavailable();
+    if (!packageQuotationEnabled()) throw unavailable();
+    await requireWebAuthnOversightAccess(client, actor);
+    if (!await quotationStaff(client,actor.id)) throw unavailable();
     const page = typeof requestedPage === "string" && /^[1-9]\d{0,4}$/.test(requestedPage) ? Number(requestedPage) : 1;
     const pageSize = 20;
     const { rows } = await client.query<{
@@ -403,7 +405,8 @@ export function readPackageQuotationOversight(headers: Headers, requestedPage?: 
        LEFT JOIN consumer_package_reconfirmation reconfirm USING(opportunity_id,version)
        LEFT JOIN consumer_package_reconfirmation_response response USING(opportunity_id,version)
        WHERE q.customer_id<>$1 AND NOT EXISTS (
-         SELECT 1 FROM organization_membership m WHERE (m.organization_id,m.user_id)=(h.organization_id,$1)
+         SELECT 1 FROM organization_membership m
+          WHERE m.user_id=$1 AND (m.status='active' OR m.organization_id=h.organization_id)
        ) ORDER BY v.published_at DESC,h.public_reference,v.version LIMIT $2 OFFSET $3`, [actor.id,pageSize+1,(page-1)*pageSize],
     );
     await assertSessionCurrent();

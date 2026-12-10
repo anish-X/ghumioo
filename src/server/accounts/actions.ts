@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { AccountFormState } from "@/components/accounts/mutation-form";
 import { FoundationError } from "@/server/auth/authorization";
+import { operatorSecurityLink } from "@/server/auth/return-path";
 import { createSupplierOrganization, reviewSupplier, setAccountStatus, setOrganizationStatus } from "@/server/organizations/administration";
 import { acceptInvitation, issueInvitation, revokeInvitation, updateMembership } from "@/server/organizations/memberships";
 import { updateProfile } from "./profile";
@@ -13,11 +14,17 @@ const organizations = "/account/organizations";
 const platform = "/operations/foundation";
 const supplierDirectory = `${platform}/supplier-organizations`;
 
-async function mutation(work: (requestHeaders: Headers) => Promise<AccountFormState>) {
+async function mutation(work: (requestHeaders: Headers) => Promise<AccountFormState>, returnTo = platform) {
   try {
     return await work(await headers());
   } catch (error) {
-    if (error instanceof FoundationError) return { message: error.message, error: true };
+    if (error instanceof FoundationError) {
+      return {
+        message: error.message,
+        error: true,
+        ...(error.code === "operator_mfa" ? { reverifyHref: operatorSecurityLink(returnTo, error.reason ?? "recent") } : {}),
+      };
+    }
     console.error("Marketplace account operation failed.");
     return { message: "This change couldn’t be saved. Try again.", error: true };
   }
@@ -76,7 +83,7 @@ export async function createSupplier(_state: AccountFormState, form: FormData) {
     revalidatePath(platform);
     revalidatePath(supplierDirectory);
     return { message: "Supplier organization created." };
-  });
+  }, supplierDirectory);
   if (id) redirect(`${supplierDirectory}/${id}`);
   return result;
 }
@@ -88,7 +95,7 @@ export async function manageSupplier(id: string, _state: AccountFormState, form:
     revalidatePath(supplierDirectory);
     revalidatePath(`${supplierDirectory}/${id}`);
     return { message: "Supplier review saved." };
-  });
+  }, `${supplierDirectory}/${id}`);
 }
 
 export async function changeOrganizationStatus(id: string, status: string) {
@@ -98,12 +105,12 @@ export async function changeOrganizationStatus(id: string, status: string) {
     revalidatePath(supplierDirectory);
     revalidatePath(`${supplierDirectory}/${id}`);
     return { message: "Organization status updated." };
-  });
+  }, `${supplierDirectory}/${id}`);
 }
 
 export async function changeAccountStatus(_state: AccountFormState, form: FormData) {
   return mutation(async (request) => {
     await setAccountStatus(request, { email: form.get("email"), status: form.get("status") });
     return { message: "Account status updated." };
-  });
+  }, `${platform}/users`);
 }

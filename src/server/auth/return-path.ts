@@ -54,3 +54,16 @@ export function verificationCallback(next: unknown) {
 export function recoveryLink(path: "/forgot-password" | "/reset-password", next: unknown) {
   return `${path}?${new URLSearchParams({ next: safeReturnPath(next) })}`;
 }
+
+export function safeOperatorReturnPath(value: unknown) {
+  const destination = safeReturnPath(value);
+  if (destination === "/account" || destination === "/account/security") return null;
+  return destination;
+}
+
+export function operatorSecurityLink(next: unknown, reason: "required" | "recent" = "required") {
+  const params = new URLSearchParams({ operator: reason === "recent" ? "recent" : "1" });
+  const destination = safeOperatorReturnPath(next);
+  if (destination) params.set("next", destination);
+  return `/account/security?${params}`;
+}

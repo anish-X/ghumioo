@@ -6,7 +6,7 @@ import { opportunityCategory, opportunityPolicies, testOpportunityPolicy, type O
 import { requireGeographicOperator } from "@/server/geographic-matching/workspaces";
 import { geographicMode } from "@/server/geographic-matching/policy";
 import { limitAccountOperation } from "@/server/accounts/operation-limit";
-import { FoundationError, requirePlatformAccess, withActor } from "@/server/auth/authorization";
+import { FoundationError, requirePlatformAccess, requireUnconflictedOperator, withActor } from "@/server/auth/authorization";
 import { audit } from "@/server/database/audit";
 import { lockOrganization, parse } from "@/server/organizations/policy";
 import { hasAuthorizedOpportunityRecipient, matchingPageSize, supplierCandidates, supplierMatch } from "./matching";
@@ -24,6 +24,7 @@ type GrantStatus = Exclude<z.infer<typeof grantStatusSchema>, "">;
 export function listMatchingRequests(headers: Headers, pageOffset: unknown, filters?: { search: unknown; status: unknown }) {
   return withActor(headers, async (client, actor) => {
     await requirePlatformAccess(client, actor);
+    await requireUnconflictedOperator(client, actor);
     if (!testOpportunityAccessEnabled()) return { enabled: false, requests: [], hasNext: false };
     const offset = parse(offsetSchema, pageOffset);
     const search = parse(searchSchema, filters?.search ?? "");
@@ -89,6 +90,7 @@ async function opportunityHistory(client: PoolClient, requestId: string | null, 
 export function listOpportunityHistory(headers: Headers, offset: unknown, status: unknown) {
   return withActor(headers, async (client, actor) => {
     await requirePlatformAccess(client, actor);
+    await requireUnconflictedOperator(client, actor);
     if (!testOpportunityAccessEnabled()) return { enabled: false, rows: [], hasNext: false };
     return { enabled: true, ...await opportunityHistory(client, null, parse(offsetSchema, offset), parse(grantStatusSchema, status)) };
   });
@@ -99,6 +101,7 @@ export function reviewMatchingRequest(headers: Headers, value: unknown, selectio
 }) {
   return withActor(headers, async (client, actor) => {
     await requirePlatformAccess(client, actor);
+    await requireUnconflictedOperator(client, actor);
     requireTestOpportunityAccess();
     const id = parse(z.uuid(), value);
     const offset = parse(offsetSchema, selection.offset);
@@ -140,12 +143,15 @@ const grantInput = z.strictObject({ requestId: z.uuid(), organizationId: z.uuid(
 export function createOpportunityGrant(headers: Headers, input: unknown) {
   requireOpportunityOrigin(headers);
   return withActor(headers, async (client, actor) => {
-    await requirePlatformAccess(client, actor);
+    await requirePlatformAccess(client, actor, { assurance: "recent" });
     requireTestOpportunityAccess();
     const { requestId, organizationId, revision, category } = parse(grantInput, input);
+    await requireUnconflictedOperator(client, actor, organizationId);
     const org = await lockOrganization(client, organizationId, "read");
     if (org.type !== "supplier") throw unavailable();
     const request = await requestScope(client, requestId, true);
+    const selfRequest = await client.query("SELECT 1 FROM travel_request WHERE id = $1 AND customer_id = $2", [requestId, actor.id]);
+    if (selfRequest.rowCount) throw new FoundationError("forbidden", "Operators cannot issue opportunities for their own travel requests.");
     if (request.revision !== revision || !request.open) throw new FoundationError("conflict", "This submitted revision is no longer open.");
     const ownerGeneration = await lockRequestOwner(client, requestId);
     const { consent } = await requestScope(client, requestId, false);
@@ -193,7 +199,7 @@ export function createOpportunityGrant(headers: Headers, input: unknown) {
 export function revokeOpportunityGrant(headers: Headers, requestValue: unknown, grantValue: unknown) {
   requireOpportunityOrigin(headers);
   return withActor(headers, async (client, actor) => {
-    await requirePlatformAccess(client, actor);
+    await requirePlatformAccess(client, actor, { assurance: "recent" });
     requireTestOpportunityAccess();
     const requestId = parse(z.uuid(), requestValue);
     const id = parse(z.uuid(), grantValue);
@@ -204,6 +210,7 @@ export function revokeOpportunityGrant(headers: Headers, requestValue: unknown, 
        WHERE id = $1 AND request_id = $2 FOR UPDATE`, [id, requestId],
     );
     if (!grant) throw unavailable();
+    await requireUnconflictedOperator(client, actor, grant.organizationId);
     if (grant.geographic) await requireGeographicOperator(client, actor.id);
     if (grant.revokedAt) return;
     await limitAccountOperation(client, actor.id, "opportunity_revoke", 30, "Too many revocations. Try again in a minute.");

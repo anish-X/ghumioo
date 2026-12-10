@@ -1,7 +1,7 @@
 import "server-only";
 import { notFound, redirect } from "next/navigation";
 import { FoundationError } from "./authorization";
-import { authLink } from "./return-path";
+import { authLink, operatorSecurityLink, safeReturnPath } from "./return-path";
 
 export async function protectedPage<T>(result: Promise<T>, next: string) {
   try {
@@ -9,6 +9,10 @@ export async function protectedPage<T>(result: Promise<T>, next: string) {
   } catch (error) {
     if (error instanceof FoundationError) {
       if (error.code === "unauthenticated") redirect(authLink("/login", next));
+      if (error.code === "operator_mfa") {
+        if (safeReturnPath(next) === "/account/security") notFound();
+        redirect(operatorSecurityLink(next, error.reason ?? "required"));
+      }
       if (["missing", "invalid", "forbidden"].includes(error.code)) notFound();
     }
     throw error;

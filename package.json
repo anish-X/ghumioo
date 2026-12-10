@@ -12,6 +12,7 @@
     "test:e2e": "pnpm build && playwright test",
     "db:migrate": "node --env-file-if-exists=.env.local --env-file-if-exists=.env.database.local scripts/migrate.mjs",
     "db:grant-admin": "node --env-file-if-exists=.env.local --env-file-if-exists=.env.database.local scripts/grant-admin.mjs",
+    "db:operator-security": "node --env-file-if-exists=.env.local --env-file-if-exists=.env.database.local scripts/operator-security.mjs",
     "test:integration": "node --env-file-if-exists=.env.database.local node_modules/vitest/vitest.mjs run --config vitest.integration.config.mts",
     "test:foundation:browser": "node --env-file-if-exists=.env.database.local node_modules/@playwright/test/cli.js test --config playwright.foundation.config.ts --workers=1",
     "dev:setup": "bash scripts/setup-local.sh",
@@ -36,6 +37,7 @@
     "node": "^22.13.0 || ^24.0.0 || >=26.0.0"
   },
   "dependencies": {
+    "@simplewebauthn/server": "14.2.0",
     "better-auth": "1.7.29",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",

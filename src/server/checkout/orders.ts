@@ -6,7 +6,7 @@ import { projectionSchema } from "@/features/opportunities/contract";
 import type { ChosenOffer } from "@/features/quotations/acceptance";
 import { offerSchema } from "@/features/quotations/contract";
 import { categories } from "@/config/categories";
-import { FoundationError, withActor } from "@/server/auth/authorization";
+import { FoundationError, requireWebAuthnOversightAccess, withActor } from "@/server/auth/authorization";
 import { audit } from "@/server/database/audit";
 import { foundationConfig } from "@/server/database/environment";
 import { requireOpportunityOrigin } from "@/server/opportunities/policy";
@@ -189,6 +189,7 @@ export async function checkoutStaff(client: PoolClient, id: string) {
 export async function readCheckoutOversight(headers: Headers) {
   if (!checkoutEnabled()) throw missing();
   return withActor(headers, async (client,actor,assertCurrent) => {
+    await requireWebAuthnOversightAccess(client, actor);
     if (!await checkoutStaff(client,actor.id)) throw missing();
     const {rows} = await client.query<OrderHeader & { customer:string; items:(CheckoutAmounts & {
       category:ChosenOffer["category"]; version:number; policyVersion:number; mode:CheckoutOption["mode"];
@@ -202,8 +203,13 @@ export async function readCheckoutOversight(headers: Headers) {
         FROM consumer_checkout_item i WHERE i.order_id=o.id
       ) items
       WHERE o.customer_id<>$1 AND NOT EXISTS (
-        SELECT FROM consumer_checkout_item i JOIN organization_membership m ON m.organization_id=i.organization_id
-        WHERE i.order_id=o.id AND m.user_id=$1)
+        SELECT FROM organization_membership m
+         WHERE m.user_id=$1 AND (
+           m.status='active' OR EXISTS (
+             SELECT 1 FROM consumer_checkout_item i WHERE i.order_id=o.id AND i.organization_id=m.organization_id
+           )
+         )
+      )
       ORDER BY o.created_at DESC,o.id LIMIT 25`,[actor.id]);
     if (!await checkoutStaff(client,actor.id)) throw missing();
     await assertCurrent();

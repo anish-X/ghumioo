@@ -9,6 +9,7 @@ import { OperationsNavigation } from "@/components/operations/navigation";
 import { geographicMode } from "@/server/geographic-matching/policy";
 import { hasGeographicOperator } from "@/server/geographic-matching/workspaces";
 import { FoundationError, hasPlatformAccess, withActor } from "@/server/auth/authorization";
+import { operatorEnvironment } from "@/server/auth/operator-environment";
 import { quotationStaff } from "@/server/quotations/oversight";
 import { automaticQuotationPublicationEnabled } from "@/server/quotations/publication-policy";
 import { checkoutStaff } from "@/server/checkout/orders";
@@ -20,6 +21,7 @@ const base = "/operations/foundation";
 export default async function OperationsLayout({ children }: { children: ReactNode }) {
   const operator = await withActor(await headers(), async (client, actor) => {
     const platform = await hasPlatformAccess(client, actor);
+    if (operatorEnvironment()?.mode === "webauthn" && !platform) return null;
     const quotations = Boolean(await quotationStaff(client, actor.id));
     const checkout = await checkoutStaff(client, actor.id);
     if (!platform && !quotations && !checkout) return null;
@@ -33,6 +35,9 @@ export default async function OperationsLayout({ children }: { children: ReactNo
 
   return <div data-workspace-shell="operations" className="flex flex-1 flex-col bg-(--workspace-canvas)">
     <WorkspaceHeader name="Operations" home={operator.platform ? base : operator.quotations ? `${base}/quotations` : checkoutOperationsPath} main="operations-main">
+      <PrivateLink fullPage className={workspaceLink} href="/account/security" aria-label="Account security">
+        Security
+      </PrivateLink>
       <PrivateLink fullPage className={workspaceLink} href="/account" aria-label="Personal account">
         <span className="sm:hidden">Account</span><span className="hidden sm:inline">Personal account</span>
       </PrivateLink>

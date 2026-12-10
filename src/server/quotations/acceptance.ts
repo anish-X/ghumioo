@@ -7,7 +7,8 @@ import { availabilityDecisions, confirmationDateIssue, type ChosenOffer, type Ch
 import { offerSchema, maxQuotationVersions } from "@/features/quotations/contract";
 import { serviceDate } from "@/features/travel-requests/service-schedule";
 import { limitAccountOperation } from "@/server/accounts/operation-limit";
-import { FoundationError, withActor } from "@/server/auth/authorization";
+import { FoundationError, hasPlatformAccess, requireWebAuthnOversightAccess, withActor } from "@/server/auth/authorization";
+import { operatorEnvironment } from "@/server/auth/operator-environment";
 import { foundationConfig } from "@/server/database/environment";
 import { lockGrantedLocations } from "@/server/geographic-matching/geography";
 import { audit } from "@/server/database/audit";
@@ -311,6 +312,7 @@ export function respondToAvailability(headers: Headers, input: unknown) {
 export async function hasAcceptanceOversight(headers: Headers) {
   if (!fixtureAcceptanceEnabled()) return false;
   return withActor(headers,async (client,actor) => {
+    if (operatorEnvironment()?.mode === "webauthn" && !await hasPlatformAccess(client, actor)) return false;
     const result = await client.query(`SELECT 1 FROM consumer_acceptance_staff s JOIN "user" u ON u.id=s.user_id
       WHERE s.user_id=$1 AND s.revoked_at IS NULL AND s.auth_generation=u.decision_auth_generation`,[actor.id]);
     return Boolean(result.rowCount);
@@ -320,13 +322,17 @@ export async function hasAcceptanceOversight(headers: Headers) {
 export async function readAcceptanceOversight(headers: Headers, reference: unknown) {
   if (!fixtureAcceptanceEnabled()) throw missing();
   return withActor(headers,async (client,actor,assertCurrent) => {
+    await requireWebAuthnOversightAccess(client, actor);
     const permission = await client.query(`SELECT 1 FROM consumer_acceptance_staff s JOIN "user" u ON u.id=s.user_id
       WHERE s.user_id=$1 AND s.revoked_at IS NULL AND s.auth_generation=u.decision_auth_generation`,[actor.id]);
     if (!permission.rowCount) throw missing();
     const search = parse(z.string().regex(/^[a-f0-9-]{0,36}$/i),reference);
     const {rows} = await client.query<ChoiceRow & {provider:string}>(choiceRows.replace("SELECT c.id","SELECT o.display_name AS provider,c.id")
       + ` JOIN organization o ON o.id=c.organization_id WHERE c.customer_id<>$1
-      AND NOT EXISTS (SELECT 1 FROM organization_membership member WHERE (member.user_id,member.organization_id)=($1,c.organization_id))
+      AND NOT EXISTS (
+        SELECT 1 FROM organization_membership member
+         WHERE member.user_id=$1 AND (member.status='active' OR member.organization_id=c.organization_id)
+      )
       AND strpos(c.request_id::text,lower($2))>0 ORDER BY c.chosen_at DESC,c.id LIMIT 25`,[actor.id,search]);
     const byRequest = Map.groupBy(rows, row => row.request);
     const items = [];

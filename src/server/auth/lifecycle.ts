@@ -157,6 +157,7 @@ export async function completeReset(token: string, password: string) {
       [randomUUID(), user.id, hash],
     );
     await removeChallenge(client, "change_email", user.id);
+    await client.query("DELETE FROM operator_enrollment_authorization WHERE user_id = $1", [user.id]);
     await client.query('DELETE FROM "session" WHERE "userId" = $1', [user.id]);
     await record(client, user.id, "user.password_reset");
     await queueMail(client, "password_changed", { to: user.email, link: appLink(security) }, expiry(1440));
@@ -190,6 +191,8 @@ export async function completeEmailChange(token: string) {
     await lockEmail(client, challenge.destination);
     const user = await findUser(client, challenge.subject, "id");
     if (!user?.emailVerified || user.status !== "active") throw new FoundationError("invalid", "This link is unavailable.");
+    const restricted = await client.query("SELECT 1 FROM platform_administrator WHERE user_id = $1", [user.id]);
+    if (restricted.rowCount) throw new FoundationError("invalid", "This link is unavailable.");
     const conflict = await client.query('SELECT 1 FROM "user" WHERE email = $1', [challenge.destination]);
     if (conflict.rowCount) throw new FoundationError("invalid", "This link is unavailable.");
     await consume(client, challenge);
