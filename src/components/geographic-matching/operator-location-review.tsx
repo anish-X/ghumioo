@@ -8,12 +8,18 @@ import { opportunityCategoryName } from "@/components/opportunities/details";
 import { opportunityCategory } from "@/features/opportunities/contract";
 import type { LocationValidationSummary } from "@/features/geographic-matching/validation";
 import { reviewReferencePlaceAction, reviewSupplierBranchAction } from "@/server/geographic-matching/actions";
-import type { LocationEventItem, ReferencePlaceOption } from "@/server/geographic-matching/locations";
+import type {
+  BranchChangeType,
+  LocationEventItem,
+  ReferencePlaceOption,
+  ReferenceReadinessSummary,
+} from "@/server/geographic-matching/locations";
 
 type SubmissionItem = {
   id: string;
   branchId: string;
   revision: number;
+  changeType: BranchChangeType;
   organizationId: string;
   organizationName: string;
   supplierVerification: string;
@@ -65,16 +71,21 @@ type DatasetImportItem = {
 export function OperatorLocationReview({
   submissions,
   referencePlaces,
+  readinessSummary,
   imports,
 }: {
   submissions: SubmissionItem[];
   referencePlaces: PlaceReviewItem[];
+  readinessSummary: ReferenceReadinessSummary;
   imports: DatasetImportItem[];
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [notesById, setNotesById] = useState<Record<string, string>>({});
   const [precisionByPlace, setPrecisionByPlace] = useState<Record<string, string>>({});
+  const [basisByPlace, setBasisByPlace] = useState<
+    Record<string, "operator_field_verification" | "official_survey_reference" | "corroborated_multiple_sources">
+  >({});
   const [feedback, setFeedback] = useState<{ error?: boolean; message: string; reverifyHref?: string } | null>(null);
 
   function runBranchDecision(locationId: string, decision: "start_review" | "approve" | "request_changes" | "reject" | "revoke") {
@@ -97,12 +108,13 @@ export function OperatorLocationReview({
     setFeedback(null);
     const key = `${placeKey}:${revision}`;
     const precision = Number(precisionByPlace[key] ?? "250");
+    const accuracyBasis = basisByPlace[key] ?? "corroborated_multiple_sources";
     startTransition(async () => {
       const result = await reviewReferencePlaceAction({
         placeKey,
         revision,
         decision,
-        ...(decision === "verify" ? { precisionMetres: precision } : {}),
+        ...(decision === "verify" ? { precisionMetres: precision, accuracyBasis } : {}),
         notes: "",
       });
       setFeedback(result);
@@ -159,7 +171,7 @@ export function OperatorLocationReview({
                         {item.organizationName} — {item.branchName}
                       </h3>
                       <p className="text-xs text-muted-foreground">
-                        Revision {item.revision} · Supplier: {item.supplierVerification} / {item.supplierEligibility} · Provenance: {item.locationProvenance}
+                        Revision {item.revision} · Change: {item.changeType.replaceAll("_", " ")} · Supplier: {item.supplierVerification} / {item.supplierEligibility} · Provenance: {item.locationProvenance}
                       </p>
                     </div>
                     <span className="rounded-full border bg-muted px-2.5 py-0.5 text-xs font-semibold capitalize">
@@ -327,10 +339,10 @@ export function OperatorLocationReview({
       {/* Imported Nepal Reference Locality Review */}
       <details className="rounded-xl border bg-card p-4">
         <summary className="focus-ring inline-flex min-h-11 cursor-pointer items-center text-card-title font-title">
-          Nepal reference locality verification ({referencePlaces.length})
+          Nepal reference locality verification ({readinessSummary.verified} verified · {readinessSummary.imported} imported · {readinessSummary.uncertain} uncertain)
         </summary>
         <p className="mt-1 text-xs text-muted-foreground">
-          Imported reference localities start unverified. Broad administrative centroids cannot be verified as precise matching anchors.
+          Priority destinations verified: <strong>{readinessSummary.priorityVerified} / {readinessSummary.priorityTotal}</strong> · Broad centroids (ineligible): <strong>{readinessSummary.broadCentroid}</strong> · Retired: <strong>{readinessSummary.retired}</strong>. Decimal precision alone never establishes accuracy; an explicit review basis is required before verification.
         </p>
         {!referencePlaces.length ? (
           <p className="mt-3 text-label text-muted-foreground">No Nepal reference localities have been imported yet.</p>
@@ -338,23 +350,51 @@ export function OperatorLocationReview({
           <ul className="mt-3 divide-y">
             {referencePlaces.map((place) => {
               const key = `${place.placeKey}:${place.revision}`;
+              const eligibleToVerify =
+                !place.isBroadCentroid &&
+                place.verificationStatus !== "verified" &&
+                place.verificationStatus !== "uncertain";
               return (
                 <li key={key} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-label">
                   <div>
                     <p className="font-semibold">
                       {place.locality}
                       {place.nepaliName ? ` (${place.nepaliName})` : ""} · <span className="font-mono text-xs">{place.placeKey}</span>
+                      {place.isPriorityDestination ? " · [Priority destination]" : ""}
                     </p>
                     <p className="text-xs text-muted-foreground">
                       {[place.district, place.province].filter(Boolean).join(", ")} · {place.latitude.toFixed(5)}, {place.longitude.toFixed(5)} ·{" "}
-                      {place.verificationStatus}
+                      {place.verificationStatus} · accuracy basis: {place.accuracyBasis.replaceAll("_", " ")}
                       {place.isBroadCentroid ? " · Broad centroid (ineligible as matching anchor)" : ""}
                     </p>
+                    {place.uncertaintyReason && (
+                      <p className="text-xs text-amber-900">Quarantined: {place.uncertaintyReason}</p>
+                    )}
                   </div>
-                  {!place.isBroadCentroid && place.verificationStatus !== "verified" && (
+                  {eligibleToVerify && (
                     <div className="flex flex-wrap items-center gap-2">
                       <label className="inline-flex items-center gap-1 text-xs">
-                        <span>Precision (m)</span>
+                        <span>Accuracy basis</span>
+                        <select
+                          value={basisByPlace[key] ?? "corroborated_multiple_sources"}
+                          onChange={(e) =>
+                            setBasisByPlace((prev) => ({
+                              ...prev,
+                              [key]: e.target.value as
+                                | "operator_field_verification"
+                                | "official_survey_reference"
+                                | "corroborated_multiple_sources",
+                            }))
+                          }
+                          className="focus-ring min-h-11 rounded border bg-background px-2 py-1"
+                        >
+                          <option value="corroborated_multiple_sources">Corroborated multiple sources</option>
+                          <option value="official_survey_reference">Official survey reference</option>
+                          <option value="operator_field_verification">Operator field verification</option>
+                        </select>
+                      </label>
+                      <label className="inline-flex items-center gap-1 text-xs">
+                        <span>Accuracy (m)</span>
                         <input
                           type="number"
                           min={1}

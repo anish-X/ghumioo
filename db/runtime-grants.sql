@@ -89,14 +89,15 @@ GRANT INSERT (provider_event,notice_id,channel,status) ON marketplace_notice_rec
 GRANT INSERT (organization_id,recipient_id,email_enabled,sms_enabled),
   UPDATE (email_enabled,sms_enabled) ON marketplace_notice_preference TO :"runtime_role";
 -- Row-lock privilege for revalidating immutable maintenance data.
-GRANT UPDATE (provenance, verification_status, precision_metres, is_broad_centroid, verified_at, retired_at, reviewed_by, review_notes)
+GRANT UPDATE (provenance, verification_status, uncertainty_reason, accuracy_basis, is_priority_destination,
+  precision_metres, is_broad_centroid, verified_at, retired_at, reviewed_by, review_notes)
   ON geographic_place TO :"runtime_role";
 GRANT INSERT (branch_id, revision, organization_id, place_key, place_revision, branch_name, business_address,
   latitude, longitude, coordinate_precision_metres, coordinate_source, location_provenance, status,
-  supporting_evidence, validation_summary, submitted_by, submitted_at, created_by)
+  change_type, replaces_location_id, supporting_evidence, validation_summary, submitted_by, submitted_at, created_by)
   ON supplier_operating_location TO :"runtime_role";
 GRANT UPDATE (revision, place_key, place_revision, branch_name, business_address, latitude, longitude,
-  coordinate_precision_metres, coordinate_source, status, supporting_evidence, validation_summary,
+  coordinate_precision_metres, coordinate_source, status, change_type, supporting_evidence, validation_summary,
   submitted_by, submitted_at, approved_at, revoked_at, reviewed_by, reviewed_at, review_notes, updated_at)
   ON supplier_operating_location TO :"runtime_role";
 GRANT INSERT (location_id, category_id, locality_keys, unit_capacity, party_capacity, capabilities, approved_at),

@@ -21,7 +21,7 @@ type AuditResource =
   | { type: "operator"; action: "credential_enrolled" | "credential_revoked" | "strong_authentication" | "last_credential_removal_blocked"; organizationId?: never }
   | { type: "geographic_match"; action: "retried"; organizationId?: never }
   | { type: "geographic_place"; action: "verified" | "rejected" | "retired"; organizationId?: never }
-  | { type: "supplier_operating_location"; action: "created" | "updated" | "submitted" | "under_review" | "approved" | "changes_requested" | "rejected" | "revoked"; organizationId: string }
+  | { type: "supplier_operating_location"; action: "created" | "updated" | "submitted" | "under_review" | "approved" | "changes_requested" | "rejected" | "revoked" | "relocation_declared" | "closed"; organizationId: string }
   | { type: "platform"; action: "directory_read"; organizationId?: never };
 
 export async function audit(

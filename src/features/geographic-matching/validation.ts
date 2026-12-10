@@ -4,6 +4,13 @@ export type GeoJsonGeometry =
   | { type: "Polygon"; coordinates: number[][][] }
   | { type: "MultiPolygon"; coordinates: number[][][][] };
 
+export type AccuracyBasis =
+  | "unknown"
+  | "operator_field_verification"
+  | "official_survey_reference"
+  | "corroborated_multiple_sources"
+  | "synthetic_fixture";
+
 export type LocationValidationSummary = {
   withinNepalEnvelope: boolean;
   withinNepalBoundary: "verified" | "outside" | "unavailable";
@@ -11,7 +18,9 @@ export type LocationValidationSummary = {
   matchedProvince: string | null;
   districtConsistent: "match" | "mismatch" | "unavailable";
   distanceToReferenceMetres: number | null;
+  /** Formatting/decimal resolution only — NOT proof of real-world coordinate accuracy. */
   precisionMetres: number;
+  decimalResolutionMetres: number;
   manualReviewRequired: true;
   flags: string[];
 };
@@ -20,8 +29,9 @@ const MAX_ACCEPTABLE_PRECISION_METRES = 1000;
 const REFERENCE_DISTANCE_WARNING_METRES = 25_000;
 
 /**
- * Estimates worst-case horizontal precision in metres from decimal places at
- * Nepal's latitude (~27.7°N). Returns undefined if the input is invalid.
+ * Estimates formatting resolution in metres from decimal places at Nepal's
+ * latitude (~27.7°N). Decimal precision alone NEVER establishes real-world
+ * geographic accuracy or business presence; it only rejects overly coarse input.
  */
 export function estimatePrecisionFromDecimalInput(latText: string, lonText: string): number | undefined {
   const lat = Number(latText.trim());
@@ -94,11 +104,44 @@ export function pointInGeoJsonGeometry(point: Point, geometry: GeoJsonGeometry):
   return geometry.coordinates.some((polygon) => pointInPolygonRings(point.longitude, point.latitude, polygon));
 }
 
-function normalizeDistrictName(name: string | null | undefined): string {
-  return (name ?? "")
+// Known GeoNames <-> Open Knowledge Nepal LocalBoundaries romanization aliases.
+const districtRomanizationAliases: Record<string, string> = {
+  sindhupalchowk: "sindhupalchok",
+  manag: "manang",
+  dhanusa: "dhanusha",
+  kavrepalanchok: "kabhrepalanchok",
+  chitwan: "chitawan",
+  makwanpur: "makawanpur",
+  terathum: "terhathum",
+  tanahu: "tanahun",
+  kapilvastu: "kapilbastu",
+  nawalpur: "nawalparasie",
+  nawalparasieast: "nawalparasie",
+  parasi: "nawalparasiw",
+  nawalparasiwest: "nawalparasiw",
+  easternrukum: "rukume",
+  rukumeast: "rukume",
+  westernrukum: "rukumw",
+  rukumwest: "rukumw",
+  ilam: "illam",
+};
+
+export function normalizeNepalDistrictName(name: string | null | undefined): string {
+  const cleaned = (name ?? "")
     .toLowerCase()
     .replace(/\bdistrict\b/g, "")
     .replace(/[^a-z0-9]/g, "");
+  return districtRomanizationAliases[cleaned] ?? cleaned;
+}
+
+function districtsMatch(boundaryDistrict: string, referenceDistrict: string): boolean {
+  const a = normalizeNepalDistrictName(boundaryDistrict);
+  const b = normalizeNepalDistrictName(referenceDistrict);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  if (b === "nawalparasi" && (a === "nawalparasie" || a === "nawalparasiw")) return true;
+  if (b === "rukum" && (a === "rukume" || a === "rukumw")) return true;
+  return false;
 }
 
 export function evaluateBranchLocationConsistency(input: {
@@ -129,9 +172,7 @@ export function evaluateBranchLocationConsistency(input: {
 
   let districtConsistent: LocationValidationSummary["districtConsistent"] = "unavailable";
   if (input.matchedBoundary && input.reference.district) {
-    const a = normalizeDistrictName(input.matchedBoundary.districtName);
-    const b = normalizeDistrictName(input.reference.district);
-    if (a && b && (a === b || a.includes(b) || b.includes(a))) {
+    if (districtsMatch(input.matchedBoundary.districtName, input.reference.district)) {
       districtConsistent = "match";
     } else {
       districtConsistent = "mismatch";
@@ -153,6 +194,9 @@ export function evaluateBranchLocationConsistency(input: {
   if (input.reference.verificationStatus !== "verified") {
     flags.push("reference_locality_unverified");
   }
+  if (input.reference.verificationStatus === "uncertain") {
+    flags.push("reference_locality_uncertain");
+  }
   if (input.reference.isBroadCentroid) {
     flags.push("reference_is_broad_centroid");
   }
@@ -165,6 +209,7 @@ export function evaluateBranchLocationConsistency(input: {
     districtConsistent,
     distanceToReferenceMetres,
     precisionMetres: input.precisionMetres,
+    decimalResolutionMetres: input.precisionMetres,
     manualReviewRequired: true,
     flags,
   };

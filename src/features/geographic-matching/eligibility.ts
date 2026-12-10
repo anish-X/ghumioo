@@ -45,3 +45,30 @@ export function operatingScopeEligible(projection: OpportunityProjection, attrib
     return values.every(item => scope.capabilities.includes(`${key}:${item}`));
   });
 }
+
+/**
+ * Selects the nearest eligible branch per organization, then orders
+ * organizations nearest-first with deterministic organization/location tie-breaking.
+ */
+export function rankNearestOrganizationBranches<
+  T extends { organizationId: string; locationId: string; distance: number },
+>(branches: readonly T[]): T[] {
+  const bestByOrg = new Map<string, T>();
+  const sorted = [...branches].sort(
+    (a, b) =>
+      a.distance - b.distance ||
+      a.organizationId.localeCompare(b.organizationId) ||
+      a.locationId.localeCompare(b.locationId),
+  );
+  for (const branch of sorted) {
+    if (!bestByOrg.has(branch.organizationId)) {
+      bestByOrg.set(branch.organizationId, branch);
+    }
+  }
+  return [...bestByOrg.values()].sort(
+    (a, b) =>
+      a.distance - b.distance ||
+      a.organizationId.localeCompare(b.organizationId) ||
+      a.locationId.localeCompare(b.locationId),
+  );
+}

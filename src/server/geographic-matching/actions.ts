@@ -6,6 +6,7 @@ import { FoundationError } from "@/server/auth/authorization";
 import { operatorSecurityLink } from "@/server/auth/return-path";
 import { changeMarketplaceInbox, geographicOperationsPath, retryGeographicMatch, revokeFixtureLocation } from "./workspaces";
 import {
+  closeSupplierBranch,
   reviewReferencePlace,
   reviewSupplierBranch,
   saveSupplierBranchDraft,
@@ -94,14 +95,32 @@ export async function saveSupplierBranchDraftAction(
 
 export async function submitSupplierBranchAction(orgId: string, locationId: string): Promise<AccountFormState> {
   try {
-    await submitSupplierBranch(await headers(), orgId, locationId);
+    const result = await submitSupplierBranch(await headers(), orgId, locationId);
     revalidatePath(`/supplier/${orgId}/operating-locations`);
     revalidatePath(geographicOperationsPath);
-    return { message: "Submitted operating branch for Ghumioo verification." };
+    return {
+      message: result.relocatedFromId
+        ? "Material relocation submitted. Previous branch eligibility has ended immediately while the new location awaits Ghumioo review."
+        : "Submitted operating branch for Ghumioo verification.",
+    };
   } catch (error) {
     return {
       error: true,
       message: error instanceof FoundationError ? error.message : "Operating branch could not be submitted.",
+    };
+  }
+}
+
+export async function closeSupplierBranchAction(orgId: string, locationId: string, reason: string): Promise<AccountFormState> {
+  try {
+    await closeSupplierBranch(await headers(), orgId, { locationId, reason });
+    revalidatePath(`/supplier/${orgId}/operating-locations`);
+    revalidatePath(geographicOperationsPath);
+    return { message: "Operating branch closed. Matching eligibility has been removed while historical records remain preserved." };
+  } catch (error) {
+    return {
+      error: true,
+      message: error instanceof FoundationError ? error.message : "Operating branch could not be closed.",
     };
   }
 }

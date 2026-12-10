@@ -52,6 +52,7 @@ export default async function GeographicFixtureOperations({ searchParams }: Page
           <OperatorLocationReview
             submissions={queue.submissions}
             referencePlaces={queue.referencePlaces}
+            readinessSummary={queue.readinessSummary}
             imports={queue.imports}
           />
         </OperationsPanel>

@@ -7,16 +7,18 @@ import { opportunityCategoryName } from "@/components/opportunities/details";
 import { opportunityCategory, type OpportunityCategory } from "@/features/opportunities/contract";
 import { estimatePrecisionFromDecimalInput, type LocationValidationSummary } from "@/features/geographic-matching/validation";
 import {
+  closeSupplierBranchAction,
   saveSupplierBranchDraftAction,
   searchSupplierReferencePlacesAction,
   submitSupplierBranchAction,
 } from "@/server/geographic-matching/actions";
-import type { LocationEventItem, ReferencePlaceOption } from "@/server/geographic-matching/locations";
+import type { BranchChangeType, LocationEventItem, ReferencePlaceOption } from "@/server/geographic-matching/locations";
 
 export type SupplierLocationItem = {
   id: string;
   branchId: string;
   revision: number;
+  changeType: BranchChangeType;
   branchName: string;
   businessAddress: string;
   placeKey: string;
@@ -91,6 +93,9 @@ export function SupplierLocationsManager({
   const [showForm, setShowForm] = useState(locations.length === 0 && approvedCategories.length > 0);
   const [editingLocationId, setEditingLocationId] = useState<string | undefined>();
   const [reviseBranchId, setReviseBranchId] = useState<string | undefined>();
+  const [changeType, setChangeType] = useState<BranchChangeType>("initial");
+  const [closingLocationId, setClosingLocationId] = useState<string | null>(null);
+  const [closeReason, setCloseReason] = useState("");
 
   const [branchName, setBranchName] = useState("");
   const [businessAddress, setBusinessAddress] = useState("");
@@ -123,6 +128,7 @@ export function SupplierLocationsManager({
   function resetForNewBranch() {
     setEditingLocationId(undefined);
     setReviseBranchId(undefined);
+    setChangeType("initial");
     setBranchName("");
     setBusinessAddress("");
     const first = initialReferencePlaces[0] ?? null;
@@ -138,9 +144,17 @@ export function SupplierLocationsManager({
     setShowForm(true);
   }
 
-  function loadLocationIntoForm(loc: SupplierLocationItem, mode: "edit" | "revise") {
+  function loadLocationIntoForm(loc: SupplierLocationItem, mode: "edit" | "revise", presetChangeType?: BranchChangeType) {
     setEditingLocationId(mode === "edit" ? loc.id : undefined);
     setReviseBranchId(mode === "revise" ? loc.branchId : undefined);
+    setChangeType(
+      presetChangeType ??
+        (mode === "revise"
+          ? loc.status === "approved"
+            ? "non_geographic_correction"
+            : "material_relocation"
+          : loc.changeType),
+    );
     setBranchName(loc.branchName);
     setBusinessAddress(loc.businessAddress);
     const match = placeResults.find((p) => p.placeKey === loc.placeKey) ?? {
@@ -155,7 +169,10 @@ export function SupplierLocationsManager({
       latitude: loc.latitude,
       longitude: loc.longitude,
       isBroadCentroid: false,
+      isPriorityDestination: false,
       verificationStatus: "verified",
+      uncertaintyReason: "",
+      accuracyBasis: "corroborated_multiple_sources" as const,
       provenance: "geonames-cc-by-4",
     };
     setSelectedPlace(match);
@@ -252,6 +269,7 @@ export function SupplierLocationsManager({
       const saved = await saveSupplierBranchDraftAction(organizationId, {
         ...(editingLocationId ? { locationId: editingLocationId } : {}),
         ...(reviseBranchId ? { reviseBranchId } : {}),
+        changeType,
         branchName,
         businessAddress,
         placeKey: selectedPlace.placeKey,
@@ -299,6 +317,19 @@ export function SupplierLocationsManager({
       const result = await submitSupplierBranchAction(organizationId, locationId);
       setFeedback(result);
       if (!result.error) router.refresh();
+    });
+  }
+
+  function handleCloseBranch(locationId: string) {
+    setFeedback(null);
+    startTransition(async () => {
+      const result = await closeSupplierBranchAction(organizationId, locationId, closeReason);
+      setFeedback(result);
+      if (!result.error) {
+        setClosingLocationId(null);
+        setCloseReason("");
+        router.refresh();
+      }
     });
   }
 
@@ -358,6 +389,39 @@ export function SupplierLocationsManager({
               Close
             </button>
           </div>
+
+          {reviseBranchId && (
+            <fieldset className="space-y-2 rounded-lg border bg-muted/20 p-3 text-label">
+              <legend className="font-semibold">Reason for this branch revision</legend>
+              <label className="flex cursor-pointer items-start gap-2">
+                <input
+                  type="radio"
+                  name="branch-change-type"
+                  checked={changeType === "non_geographic_correction"}
+                  onChange={() => setChangeType("non_geographic_correction")}
+                  className="mt-1 size-4"
+                />
+                <span>
+                  <strong>Non-geographic correction</strong> — Update branch name, address wording, notes, or coverage without moving operating coordinates (&le; 100 m). Your current approved location stays eligible until review.
+                </span>
+              </label>
+              <label className="flex cursor-pointer items-start gap-2">
+                <input
+                  type="radio"
+                  name="branch-change-type"
+                  checked={changeType === "material_relocation"}
+                  onChange={() => setChangeType("material_relocation")}
+                  className="mt-1 size-4"
+                />
+                <span>
+                  <strong>Material relocation (effective immediately)</strong> — This branch has moved to new coordinates or a new locality. Submitting ends eligibility at the old coordinates immediately while the replacement awaits review.
+                </span>
+              </label>
+              <p className="text-xs text-muted-foreground">
+                Future-effective scheduled relocations are not enabled yet. Submit a relocation once the move takes effect, or add a separate branch if operating both locations.
+              </p>
+            </fieldset>
+          )}
 
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="space-y-1.5 text-label">
@@ -482,7 +546,9 @@ export function SupplierLocationsManager({
                 </button>
                 <span className="text-xs text-muted-foreground">
                   Source: {coordinateSource.replaceAll("_", " ")}
-                  {estimatedPrecision !== undefined ? ` · Est. precision ≤ ${estimatedPrecision} m` : ""}
+                  {estimatedPrecision !== undefined
+                    ? ` · Input decimal resolution ≤ ${estimatedPrecision} m (formatting precision only; not proof of accuracy)`
+                    : ""}
                 </span>
               </div>
               {geoHelperMessage && <p className="text-xs text-muted-foreground">{geoHelperMessage}</p>}
@@ -707,16 +773,80 @@ export function SupplierLocationsManager({
                     </>
                   )}
                   {canRevise && (
-                    <button
-                      type="button"
-                      onClick={() => loadLocationIntoForm(location, "revise")}
-                      className="focus-ring inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-3 text-label font-semibold"
-                    >
-                      <RotateCcw aria-hidden className="size-3.5" />
-                      Submit new revision
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {location.status === "approved" && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => loadLocationIntoForm(location, "revise", "non_geographic_correction")}
+                            className="focus-ring inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-3 text-label font-semibold"
+                          >
+                            <RotateCcw aria-hidden className="size-3.5" />
+                            Correct details
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => loadLocationIntoForm(location, "revise", "material_relocation")}
+                            className="focus-ring inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-amber-400 bg-amber-50 px-3 text-label font-semibold text-amber-950"
+                          >
+                            Declare relocation
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setClosingLocationId(location.id);
+                              setCloseReason("");
+                            }}
+                            className="focus-ring inline-flex min-h-11 items-center rounded-lg border border-red-300 bg-red-50 px-3 text-label font-semibold text-red-900"
+                          >
+                            Close branch
+                          </button>
+                        </>
+                      )}
+                      {location.status !== "approved" && (
+                        <button
+                          type="button"
+                          onClick={() => loadLocationIntoForm(location, "revise", "material_relocation")}
+                          className="focus-ring inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-3 text-label font-semibold"
+                        >
+                          <RotateCcw aria-hidden className="size-3.5" />
+                          Submit new revision
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
+                {closingLocationId === location.id && (
+                  <div className="space-y-2 rounded-lg border border-red-200 bg-red-50/50 p-3 text-label">
+                    <label className="block space-y-1 text-xs">
+                      <span className="font-semibold text-red-950">Reason for closing this operating branch</span>
+                      <input
+                        type="text"
+                        value={closeReason}
+                        onChange={(e) => setCloseReason(e.target.value)}
+                        placeholder="e.g. Branch permanently closed"
+                        className="focus-ring min-h-11 w-full rounded-lg border bg-background px-3 py-2 text-label"
+                      />
+                    </label>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={isPending}
+                        onClick={() => handleCloseBranch(location.id)}
+                        className="focus-ring inline-flex min-h-11 items-center rounded-lg bg-red-700 px-3 text-xs font-semibold text-white"
+                      >
+                        Confirm branch closure
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setClosingLocationId(null)}
+                        className="focus-ring inline-flex min-h-11 items-center rounded-lg border bg-background px-3 text-xs"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
               </li>
             );
           })}

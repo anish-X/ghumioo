@@ -2,10 +2,12 @@ import "server-only";
 import type { PoolClient } from "pg";
 import { z } from "zod";
 import { opportunityCategory, type OpportunityCategory } from "@/features/opportunities/contract";
+import { geodesicMetres } from "@/features/geographic-matching/geodesic";
 import {
   evaluateBranchLocationConsistency,
   pointInGeoJsonGeometry,
   validateCoordinatePair,
+  type AccuracyBasis,
   type GeoJsonGeometry,
   type LocationValidationSummary,
 } from "@/features/geographic-matching/validation";
@@ -23,6 +25,8 @@ import { unavailable } from "@/server/opportunities/requests";
 import { organizationContext, organizationId, parse } from "@/server/organizations/policy";
 import { geographicMode, geographicVerificationEnabled } from "./policy";
 
+const NON_GEOGRAPHIC_MAX_SHIFT_METRES = 100;
+
 const cleanText = (min: number, max: number) =>
   z.string().trim().min(min).max(max).refine((v) => !v.includes("\0"), "Remove unsupported characters.");
 
@@ -37,9 +41,13 @@ const coverageInputSchema = z.strictObject({
   capabilities: z.array(cleanText(1, 80)).max(30).default([]),
 });
 
+export const branchChangeTypes = ["initial", "non_geographic_correction", "material_relocation"] as const;
+export type BranchChangeType = (typeof branchChangeTypes)[number];
+
 export const branchDraftSchema = z.strictObject({
   locationId: z.uuid().optional(),
   reviseBranchId: z.uuid().optional(),
+  changeType: z.enum(branchChangeTypes).default("initial"),
   branchName: cleanText(2, 120),
   businessAddress: cleanText(3, 300),
   placeKey: z.string().regex(/^[a-z][a-z0-9-]{1,70}$/),
@@ -49,6 +57,11 @@ export const branchDraftSchema = z.strictObject({
   coordinateSource: z.enum(["manual_entry", "map_selection", "browser_geolocation"]),
   supportingEvidence: optionalText(1000),
   coverage: z.array(coverageInputSchema).min(1).max(14),
+});
+
+export const closeBranchSchema = z.strictObject({
+  locationId: z.uuid(),
+  reason: cleanText(3, 300),
 });
 
 export const operatorBranchReviewSchema = z.strictObject({
@@ -62,6 +75,9 @@ export const operatorPlaceReviewSchema = z.strictObject({
   revision: z.number().int().min(1),
   decision: z.enum(["verify", "reject", "retire"]),
   precisionMetres: z.number().finite().positive().max(1000).optional(),
+  accuracyBasis: z
+    .enum(["operator_field_verification", "official_survey_reference", "corroborated_multiple_sources"])
+    .optional(),
   notes: optionalText(1000),
 });
 
@@ -77,8 +93,21 @@ export type ReferencePlaceOption = {
   latitude: number;
   longitude: number;
   isBroadCentroid: boolean;
+  isPriorityDestination: boolean;
   verificationStatus: string;
+  uncertaintyReason: string;
+  accuracyBasis: AccuracyBasis;
   provenance: string;
+};
+
+export type ReferenceReadinessSummary = {
+  imported: number;
+  verified: number;
+  uncertain: number;
+  broadCentroid: number;
+  retired: number;
+  priorityTotal: number;
+  priorityVerified: number;
 };
 
 export type LocationEventItem = {
@@ -167,10 +196,15 @@ export async function searchReferencePlacesInDb(
         place_key AS "placeKey", revision, locality, nepali_name AS "nepaliName",
         district, province, municipality, admin_level AS "adminLevel",
         latitude, longitude, is_broad_centroid AS "isBroadCentroid",
-        verification_status AS "verificationStatus", provenance
+        is_priority_destination AS "isPriorityDestination",
+        verification_status AS "verificationStatus",
+        uncertainty_reason AS "uncertaintyReason",
+        accuracy_basis AS "accuracyBasis",
+        provenance
        FROM geographic_place
       WHERE retired_at IS NULL
         AND provenance <> 'reviewed-synthetic-fixture'
+        AND verification_status <> 'uncertain'
         AND ($1 = '' OR lower(locality) LIKE '%' || $1 || '%'
              OR lower(coalesce(district, '')) LIKE '%' || $1 || '%'
              OR lower(coalesce(province, '')) LIKE '%' || $1 || '%'
@@ -181,7 +215,12 @@ export async function searchReferencePlacesInDb(
       LIMIT $2`,
     [q, Math.min(Math.max(limit, 1), 60)],
   );
-  return rows.sort((a, b) => Number(a.isBroadCentroid) - Number(b.isBroadCentroid) || a.locality.localeCompare(b.locality));
+  return rows.sort(
+    (a, b) =>
+      Number(b.isPriorityDestination) - Number(a.isPriorityDestination) ||
+      Number(a.isBroadCentroid) - Number(b.isBroadCentroid) ||
+      a.locality.localeCompare(b.locality),
+  );
 }
 
 async function supplierApprovedCategories(client: PoolClient, orgId: string): Promise<OpportunityCategory[]> {
@@ -225,6 +264,7 @@ export async function readSupplierLocationsWorkspace(headers: Headers, orgValue:
       id: string;
       branchId: string;
       revision: number;
+      changeType: BranchChangeType;
       branchName: string;
       businessAddress: string;
       placeKey: string;
@@ -255,10 +295,12 @@ export async function readSupplierLocationsWorkspace(headers: Headers, orgValue:
       }[];
       events: LocationEventItem[];
     }>(
-      `SELECT b.id, b.branch_id AS "branchId", b.revision, b.branch_name AS "branchName",
+      `SELECT b.id, b.branch_id AS "branchId", b.revision, b.change_type AS "changeType",
+              b.branch_name AS "branchName",
               b.business_address AS "businessAddress", b.place_key AS "placeKey", b.place_revision AS "placeRevision",
               p.locality, p.nepali_name AS "nepaliName", p.district, p.province,
-              COALESCE(b.latitude, p.latitude) AS latitude, COALESCE(b.longitude, p.longitude) AS longitude,
+              CASE WHEN b.location_provenance = 'reviewed-synthetic-fixture' THEN p.latitude ELSE b.latitude END AS latitude,
+              CASE WHEN b.location_provenance = 'reviewed-synthetic-fixture' THEN p.longitude ELSE b.longitude END AS longitude,
               b.coordinate_precision_metres::float8 AS "coordinatePrecisionMetres",
               b.coordinate_source AS "coordinateSource", b.location_provenance AS "locationProvenance",
               b.status, b.supporting_evidence AS "supportingEvidence",
@@ -328,7 +370,7 @@ export async function saveSupplierBranchDraft(headers: Headers, orgValue: unknow
       }
     }
 
-    // Resolve non-synthetic reference locality.
+    // Resolve non-synthetic, non-uncertain reference locality.
     const { rows: [place] } = await client.query<{
       place_key: string;
       revision: number;
@@ -344,13 +386,15 @@ export async function saveSupplierBranchDraft(headers: Headers, orgValue: unknow
       `SELECT place_key, revision, locality, district, province, latitude, longitude,
               is_broad_centroid, verification_status, provenance
          FROM geographic_place
-        WHERE place_key = $1 AND retired_at IS NULL AND provenance <> 'reviewed-synthetic-fixture'
+        WHERE place_key = $1 AND retired_at IS NULL
+          AND provenance <> 'reviewed-synthetic-fixture'
+          AND verification_status <> 'uncertain'
         ORDER BY revision DESC
         LIMIT 1`,
       [input.placeKey],
     );
     if (!place) {
-      throw new FoundationError("invalid", "Select a valid Nepal reference locality.");
+      throw new FoundationError("invalid", "Select a valid, non-quarantined Nepal reference locality.");
     }
 
     const boundary = await lookupNepalDistrictBoundary(client, coordCheck.point.latitude, coordCheck.point.longitude);
@@ -387,9 +431,11 @@ export async function saveSupplierBranchDraft(headers: Headers, orgValue: unknow
         branch_id: string;
         revision: number;
         status: string;
+        change_type: BranchChangeType;
+        replaces_location_id: string | null;
         location_provenance: string;
       }>(
-        `SELECT id, branch_id, revision, status, location_provenance
+        `SELECT id, branch_id, revision, status, change_type, replaces_location_id, location_provenance
            FROM supplier_operating_location
           WHERE id = $1 AND organization_id = $2
           FOR UPDATE`,
@@ -400,13 +446,32 @@ export async function saveSupplierBranchDraft(headers: Headers, orgValue: unknow
         throw new FoundationError("forbidden", "Synthetic fixture locations cannot be edited.");
       }
       if (!["draft", "changes_requested"].includes(existing.status)) {
-        throw new FoundationError("conflict", "Approved, submitted, or revoked locations cannot be edited in place. Create a new revision instead.");
+        throw new FoundationError(
+          "conflict",
+          "Approved, submitted, or revoked locations cannot be edited in place. Create a new revision instead.",
+        );
+      }
+      const nextChangeType = existing.revision > 1 && input.changeType === "initial" ? existing.change_type : input.changeType;
+      if (nextChangeType === "non_geographic_correction" && existing.replaces_location_id) {
+        const { rows: [prior] } = await client.query<{ place_key: string; latitude: number; longitude: number }>(
+          `SELECT place_key, latitude, longitude FROM supplier_operating_location WHERE id = $1`,
+          [existing.replaces_location_id],
+        );
+        if (prior) {
+          const shift = geodesicMetres({ latitude: prior.latitude, longitude: prior.longitude }, coordCheck.point);
+          if (prior.place_key !== place.place_key || shift === undefined || shift > NON_GEOGRAPHIC_MAX_SHIFT_METRES) {
+            throw new FoundationError(
+              "invalid",
+              "Coordinate or locality changes exceed non-geographic correction limits (100 m). Declare a material relocation instead.",
+            );
+          }
+        }
       }
       await client.query(
         `UPDATE supplier_operating_location
             SET place_key = $2, place_revision = $3, branch_name = $4, business_address = $5,
                 latitude = $6, longitude = $7, coordinate_precision_metres = $8, coordinate_source = $9,
-                supporting_evidence = $10, validation_summary = $11::jsonb, status = 'draft'
+                change_type = $10, supporting_evidence = $11, validation_summary = $12::jsonb, status = 'draft'
           WHERE id = $1`,
         [
           existing.id,
@@ -418,6 +483,7 @@ export async function saveSupplierBranchDraft(headers: Headers, orgValue: unknow
           coordCheck.point.longitude,
           coordCheck.precisionMetres,
           input.coordinateSource,
+          nextChangeType,
           input.supportingEvidence,
           JSON.stringify(validation),
         ],
@@ -432,13 +498,18 @@ export async function saveSupplierBranchDraft(headers: Headers, orgValue: unknow
         id: string;
         branch_id: string;
         revision: number;
+        place_key: string;
+        latitude: number | null;
+        longitude: number | null;
         status: string;
+        approved_at: Date | null;
+        revoked_at: Date | null;
         location_provenance: string;
       }>(
-        `SELECT id, branch_id, revision, status, location_provenance
+        `SELECT id, branch_id, revision, place_key, latitude, longitude, status, approved_at, revoked_at, location_provenance
            FROM supplier_operating_location
           WHERE branch_id = $1 AND organization_id = $2
-          ORDER BY revision DESC
+          ORDER BY revision ASC
           FOR UPDATE`,
         [input.reviseBranchId, orgId],
       );
@@ -449,16 +520,46 @@ export async function saveSupplierBranchDraft(headers: Headers, orgValue: unknow
       if (siblings.some((row) => ["draft", "submitted", "under_review", "changes_requested"].includes(row.status))) {
         throw new FoundationError("conflict", "This branch already has an open draft or submission under review.");
       }
-      const nextRevision = siblings[0]!.revision + 1;
+
+      const activeApproved = siblings.find((row) => row.approved_at !== null && row.revoked_at === null);
+      const effectiveChangeType: BranchChangeType =
+        input.changeType === "initial"
+          ? activeApproved
+            ? "material_relocation"
+            : "initial"
+          : input.changeType;
+
+      if (effectiveChangeType === "non_geographic_correction") {
+        if (!activeApproved || activeApproved.latitude === null || activeApproved.longitude === null) {
+          throw new FoundationError(
+            "invalid",
+            "Non-geographic corrections require an active approved branch revision.",
+          );
+        }
+        const shift = geodesicMetres(
+          { latitude: activeApproved.latitude, longitude: activeApproved.longitude },
+          coordCheck.point,
+        );
+        if (activeApproved.place_key !== place.place_key || shift === undefined || shift > NON_GEOGRAPHIC_MAX_SHIFT_METRES) {
+          throw new FoundationError(
+            "invalid",
+            "Coordinate or locality changes exceed non-geographic correction limits (100 m). Declare a material relocation instead.",
+          );
+        }
+      }
+
+      const nextRevision = siblings[siblings.length - 1]!.revision + 1;
       const { rows: [inserted] } = await client.query<{ id: string; branch_id: string; revision: number }>(
         `INSERT INTO supplier_operating_location (
            branch_id, revision, organization_id, place_key, place_revision,
            branch_name, business_address, latitude, longitude, coordinate_precision_metres,
-           coordinate_source, location_provenance, status, supporting_evidence, validation_summary, created_by
+           coordinate_source, location_provenance, status, change_type, replaces_location_id,
+           supporting_evidence, validation_summary, created_by
          ) VALUES (
            $1, $2, $3, $4, $5,
            $6, $7, $8, $9, $10,
-           $11, 'supplier-submitted-reviewed', 'draft', $12, $13::jsonb, $14
+           $11, 'supplier-submitted-reviewed', 'draft', $12, $13,
+           $14, $15::jsonb, $16
          ) RETURNING id, branch_id, revision`,
         [
           input.reviseBranchId,
@@ -472,6 +573,8 @@ export async function saveSupplierBranchDraft(headers: Headers, orgValue: unknow
           coordCheck.point.longitude,
           coordCheck.precisionMetres,
           input.coordinateSource,
+          effectiveChangeType,
+          activeApproved?.id ?? null,
           input.supportingEvidence,
           JSON.stringify(validation),
           actor.id,
@@ -485,11 +588,13 @@ export async function saveSupplierBranchDraft(headers: Headers, orgValue: unknow
         `INSERT INTO supplier_operating_location (
            revision, organization_id, place_key, place_revision,
            branch_name, business_address, latitude, longitude, coordinate_precision_metres,
-           coordinate_source, location_provenance, status, supporting_evidence, validation_summary, created_by
+           coordinate_source, location_provenance, status, change_type,
+           supporting_evidence, validation_summary, created_by
          ) VALUES (
            1, $1, $2, $3,
            $4, $5, $6, $7, $8,
-           $9, 'supplier-submitted-reviewed', 'draft', $10, $11::jsonb, $12
+           $9, 'supplier-submitted-reviewed', 'draft', 'initial',
+           $10, $11::jsonb, $12
          ) RETURNING id, branch_id, revision`,
         [
           orgId,
@@ -552,21 +657,34 @@ export async function submitSupplierBranch(headers: Headers, orgValue: unknown, 
     if (org.type !== "supplier" || role === "member") throw unavailable();
     const locationId = parse(z.uuid(), locationValue);
 
-    const { rows: [loc] } = await client.query<{
+    const { rows: [targetMeta] } = await client.query<{ branch_id: string }>(
+      `SELECT branch_id FROM supplier_operating_location WHERE id = $1 AND organization_id = $2`,
+      [locationId, orgId],
+    );
+    if (!targetMeta) throw unavailable();
+
+    // Canonical lock order across all revisions of this branch to serialize against operator review/revocation.
+    const { rows: siblings } = await client.query<{
       id: string;
       branch_id: string;
       revision: number;
       status: string;
+      change_type: BranchChangeType;
       location_provenance: string;
       latitude: number | null;
       longitude: number | null;
+      approved_at: Date | null;
+      revoked_at: Date | null;
     }>(
-      `SELECT id, branch_id, revision, status, location_provenance, latitude, longitude
+      `SELECT id, branch_id, revision, status, change_type, location_provenance, latitude, longitude, approved_at, revoked_at
          FROM supplier_operating_location
-        WHERE id = $1 AND organization_id = $2
+        WHERE branch_id = $1 AND organization_id = $2
+        ORDER BY revision ASC
         FOR UPDATE`,
-      [locationId, orgId],
+      [targetMeta.branch_id, orgId],
     );
+
+    const loc = siblings.find((row) => row.id === locationId);
     if (!loc) throw unavailable();
     if (loc.location_provenance === "reviewed-synthetic-fixture") {
       throw new FoundationError("forbidden", "Synthetic fixture locations cannot be submitted.");
@@ -592,6 +710,37 @@ export async function submitSupplierBranch(headers: Headers, orgValue: unknown, 
 
     await assertSessionCurrent();
 
+    // Material relocation policy: declaring a relocation immediately ends geographic
+    // eligibility of the previous approved operating coordinates so outdated coordinates
+    // cannot continue receiving new opportunities while the replacement awaits review.
+    let relocatedFromId: string | null = null;
+    if (loc.change_type === "material_relocation") {
+      for (const sibling of siblings) {
+        if (sibling.id !== loc.id && sibling.approved_at !== null && sibling.revoked_at === null) {
+          relocatedFromId = sibling.id;
+          const note = `Geographic eligibility ended upon material relocation declaration (replacement revision ${loc.revision} pending review).`;
+          await client.query(
+            `UPDATE supplier_operating_location
+                SET revoked_at = clock_timestamp(), status = 'revoked', review_notes = $2
+              WHERE id = $1`,
+            [sibling.id, note],
+          );
+          await client.query(
+            `INSERT INTO supplier_operating_location_event (location_id, branch_id, revision, action, actor_id, actor_role, notes)
+             VALUES ($1, $2, $3, 'relocation_declared', $4, 'supplier', $5)`,
+            [sibling.id, sibling.branch_id, sibling.revision, actor.id, note],
+          );
+          await audit(client, actor, {
+            type: "supplier_operating_location",
+            action: "relocation_declared",
+            id: sibling.id,
+            organizationId: orgId,
+            metadata: { branchId: sibling.branch_id, supersededByRevision: loc.revision },
+          });
+        }
+      }
+    }
+
     await client.query(
       `UPDATE supplier_operating_location
           SET status = 'submitted', submitted_by = $2, submitted_at = clock_timestamp()
@@ -600,18 +749,85 @@ export async function submitSupplierBranch(headers: Headers, orgValue: unknown, 
     );
     await client.query(
       `INSERT INTO supplier_operating_location_event (location_id, branch_id, revision, action, actor_id, actor_role, notes)
-       VALUES ($1, $2, $3, 'submitted', $4, 'supplier', '')`,
-      [loc.id, loc.branch_id, loc.revision, actor.id],
+       VALUES ($1, $2, $3, 'submitted', $4, 'supplier', $5)`,
+      [
+        loc.id,
+        loc.branch_id,
+        loc.revision,
+        actor.id,
+        loc.change_type === "material_relocation"
+          ? "Submitted material relocation for verification."
+          : loc.change_type === "non_geographic_correction"
+            ? "Submitted non-geographic correction; prior approved location remains active until review."
+            : "",
+      ],
     );
     await audit(client, actor, {
       type: "supplier_operating_location",
       action: "submitted",
       id: loc.id,
       organizationId: orgId,
+      metadata: { branchId: loc.branch_id, revision: loc.revision, changeType: loc.change_type },
+    });
+
+    return { locationId: loc.id, status: "submitted" as const, relocatedFromId };
+  });
+}
+
+export async function closeSupplierBranch(headers: Headers, orgValue: unknown, rawInput: unknown) {
+  requireOpportunityOrigin(headers);
+  return withActor(headers, async (client, actor, assertSessionCurrent) => {
+    if (!locationWorkflowEnabled()) throw unavailable();
+    const orgId = organizationId(orgValue);
+    const { org, role } = await organizationContext(client, actor, orgId, "write");
+    if (org.type !== "supplier" || role === "member") throw unavailable();
+    const input = parse(closeBranchSchema, rawInput);
+
+    const { rows: [loc] } = await client.query<{
+      id: string;
+      branch_id: string;
+      revision: number;
+      approved_at: Date | null;
+      revoked_at: Date | null;
+      location_provenance: string;
+    }>(
+      `SELECT id, branch_id, revision, approved_at, revoked_at, location_provenance
+         FROM supplier_operating_location
+        WHERE id = $1 AND organization_id = $2
+        FOR UPDATE`,
+      [input.locationId, orgId],
+    );
+    if (!loc) throw unavailable();
+    if (loc.location_provenance === "reviewed-synthetic-fixture") {
+      throw new FoundationError("forbidden", "Synthetic fixture locations cannot be closed.");
+    }
+    if (loc.approved_at === null || loc.revoked_at !== null) {
+      throw new FoundationError("conflict", "Only active approved operating branches can be closed.");
+    }
+
+    await assertSessionCurrent();
+
+    const note = `Branch closed by supplier: ${input.reason}`;
+    await client.query(
+      `UPDATE supplier_operating_location
+          SET revoked_at = clock_timestamp(), status = 'revoked', review_notes = $2
+        WHERE id = $1`,
+      [loc.id, note],
+    );
+    await client.query(
+      `INSERT INTO supplier_operating_location_event (location_id, branch_id, revision, action, actor_id, actor_role, notes)
+       VALUES ($1, $2, $3, 'closed', $4, 'supplier', $5)`,
+      [loc.id, loc.branch_id, loc.revision, actor.id, note],
+    );
+    await audit(client, actor, {
+      type: "supplier_operating_location",
+      action: "closed",
+      id: loc.id,
+      organizationId: orgId,
       metadata: { branchId: loc.branch_id, revision: loc.revision },
     });
 
-    return { locationId: loc.id, status: "submitted" as const };
+    return { locationId: loc.id, status: "revoked" as const };
   });
 }
 
@@ -623,6 +839,7 @@ export async function readOperatorLocationQueue(headers: Headers) {
       id: string;
       branchId: string;
       revision: number;
+      changeType: BranchChangeType;
       organizationId: string;
       organizationName: string;
       supplierVerification: string;
@@ -653,7 +870,7 @@ export async function readOperatorLocationQueue(headers: Headers) {
       coverage: { category: string; localities: string[]; unitCapacity: number | null; partyCapacity: number | null }[];
       events: LocationEventItem[];
     }>(
-      `SELECT b.id, b.branch_id AS "branchId", b.revision,
+      `SELECT b.id, b.branch_id AS "branchId", b.revision, b.change_type AS "changeType",
               b.organization_id AS "organizationId", o.display_name AS "organizationName",
               sp.verification_status AS "supplierVerification", sp.eligibility_status AS "supplierEligibility",
               b.branch_name AS "branchName", b.business_address AS "businessAddress",
@@ -661,7 +878,8 @@ export async function readOperatorLocationQueue(headers: Headers) {
               p.locality, p.district, p.province,
               p.latitude AS "placeLatitude", p.longitude AS "placeLongitude",
               p.verification_status AS "placeVerificationStatus", p.is_broad_centroid AS "placeIsBroadCentroid",
-              COALESCE(b.latitude, p.latitude) AS latitude, COALESCE(b.longitude, p.longitude) AS longitude,
+              CASE WHEN b.location_provenance = 'reviewed-synthetic-fixture' THEN p.latitude ELSE b.latitude END AS latitude,
+              CASE WHEN b.location_provenance = 'reviewed-synthetic-fixture' THEN p.longitude ELSE b.longitude END AS longitude,
               b.coordinate_precision_metres::float8 AS "coordinatePrecisionMetres",
               b.coordinate_source AS "coordinateSource", b.location_provenance AS "locationProvenance",
               b.status, b.supporting_evidence AS "supportingEvidence",
@@ -703,19 +921,38 @@ export async function readOperatorLocationQueue(headers: Headers) {
         LIMIT 80`,
     );
 
+    const { rows: [readinessRow] } = await client.query<ReferenceReadinessSummary>(
+      `SELECT
+         count(*) FILTER (WHERE verification_status = 'imported' AND retired_at IS NULL)::int AS imported,
+         count(*) FILTER (WHERE verification_status = 'verified' AND verified_at IS NOT NULL AND retired_at IS NULL)::int AS verified,
+         count(*) FILTER (WHERE verification_status = 'uncertain' AND retired_at IS NULL)::int AS uncertain,
+         count(*) FILTER (WHERE is_broad_centroid AND retired_at IS NULL)::int AS "broadCentroid",
+         count(*) FILTER (WHERE retired_at IS NOT NULL OR verification_status = 'retired')::int AS retired,
+         count(*) FILTER (WHERE is_priority_destination AND retired_at IS NULL)::int AS "priorityTotal",
+         count(*) FILTER (WHERE is_priority_destination AND verification_status = 'verified' AND verified_at IS NOT NULL AND retired_at IS NULL)::int AS "priorityVerified"
+       FROM geographic_place
+      WHERE provenance <> 'reviewed-synthetic-fixture'`,
+    );
+
     const { rows: referencePlaces } = await client.query<
       ReferencePlaceOption & { precisionMetres: number | null; verifiedAt: string | null }
     >(
       `SELECT place_key AS "placeKey", revision, locality, nepali_name AS "nepaliName",
               district, province, municipality, admin_level AS "adminLevel",
               latitude, longitude, precision_metres::float8 AS "precisionMetres",
-              is_broad_centroid AS "isBroadCentroid", verification_status AS "verificationStatus",
+              is_broad_centroid AS "isBroadCentroid",
+              is_priority_destination AS "isPriorityDestination",
+              verification_status AS "verificationStatus",
+              uncertainty_reason AS "uncertaintyReason",
+              accuracy_basis AS "accuracyBasis",
               provenance, verified_at AS "verifiedAt"
          FROM geographic_place
         WHERE retired_at IS NULL AND provenance <> 'reviewed-synthetic-fixture'
         ORDER BY
-          CASE verification_status WHEN 'imported' THEN 0 WHEN 'under_review' THEN 1 WHEN 'verified' THEN 2 ELSE 3 END,
-          is_broad_centroid ASC, locality ASC
+          is_priority_destination DESC,
+          CASE verification_status WHEN 'imported' THEN 0 WHEN 'under_review' THEN 1 WHEN 'verified' THEN 2 WHEN 'uncertain' THEN 3 ELSE 4 END,
+          is_broad_centroid ASC,
+          locality ASC
         LIMIT 60`,
     );
 
@@ -738,7 +975,20 @@ export async function readOperatorLocationQueue(headers: Headers) {
         LIMIT 20`,
     );
 
-    return { submissions, referencePlaces, imports };
+    return {
+      submissions,
+      referencePlaces,
+      readinessSummary: readinessRow ?? {
+        imported: 0,
+        verified: 0,
+        uncertain: 0,
+        broadCentroid: 0,
+        retired: 0,
+        priorityTotal: 0,
+        priorityVerified: 0,
+      },
+      imports,
+    };
   });
 }
 
@@ -747,44 +997,41 @@ export async function reviewSupplierBranch(headers: Headers, rawInput: unknown) 
   return withActor(headers, async (client, actor, assertSessionCurrent) => {
     const input = parse(operatorBranchReviewSchema, rawInput);
 
-    // Fetch target organization first so conflict-of-interest checks include targetOrganizationId.
-    const { rows: [target] } = await client.query<{
+    // Fetch target metadata first, then lock all sibling revisions in canonical revision ASC order.
+    const { rows: [targetMeta] } = await client.query<{ branch_id: string; organization_id: string }>(
+      `SELECT branch_id, organization_id FROM supplier_operating_location WHERE id = $1`,
+      [input.locationId],
+    );
+    if (!targetMeta) throw unavailable();
+
+    await requireLocationVerificationOperator(client, actor, "recent", targetMeta.organization_id);
+
+    const { rows: siblings } = await client.query<{
       id: string;
       branch_id: string;
       revision: number;
       organization_id: string;
       place_key: string;
       place_revision: number;
+      latitude: number | null;
+      longitude: number | null;
+      coordinate_precision_metres: number | null;
       status: string;
       location_provenance: string;
       approved_at: Date | null;
       revoked_at: Date | null;
     }>(
       `SELECT id, branch_id, revision, organization_id, place_key, place_revision,
+              latitude, longitude, coordinate_precision_metres::float8 AS coordinate_precision_metres,
               status, location_provenance, approved_at, revoked_at
-         FROM supplier_operating_location
-        WHERE id = $1
-        FOR UPDATE`,
-      [input.locationId],
-    );
-    if (!target) throw unavailable();
-
-    await requireLocationVerificationOperator(client, actor, "recent", target.organization_id);
-
-    // Lock all revisions of the same branch to prevent concurrent review/supersession races.
-    const { rows: siblings } = await client.query<{
-      id: string;
-      revision: number;
-      approved_at: Date | null;
-      revoked_at: Date | null;
-    }>(
-      `SELECT id, revision, approved_at, revoked_at
          FROM supplier_operating_location
         WHERE branch_id = $1
         ORDER BY revision ASC
         FOR UPDATE`,
-      [target.branch_id],
+      [targetMeta.branch_id],
     );
+    const target = siblings.find((row) => row.id === input.locationId);
+    if (!target) throw unavailable();
 
     if (["request_changes", "reject", "revoke"].includes(input.decision) && !input.notes.trim()) {
       throw new FoundationError("invalid", "Provide clear review notes for corrections, rejections, or revocations.");
@@ -820,30 +1067,45 @@ export async function reviewSupplierBranch(headers: Headers, rawInput: unknown) 
       if (!["submitted", "under_review"].includes(target.status)) {
         throw new FoundationError("conflict", "Only submitted or under-review locations can be approved.");
       }
-      // Verify the reference locality is reviewed, non-synthetic (for real branches), and not a broad centroid.
+      if (
+        target.location_provenance !== "reviewed-synthetic-fixture" &&
+        (target.latitude === null ||
+          target.longitude === null ||
+          target.coordinate_precision_metres === null ||
+          target.coordinate_precision_metres <= 0 ||
+          target.coordinate_precision_metres > 1000)
+      ) {
+        throw new FoundationError("invalid", "Real-world operating branches require valid branch coordinates and precision within 1,000 metres.");
+      }
       const { rows: [place] } = await client.query<{
         verified_at: Date | null;
         retired_at: Date | null;
         is_broad_centroid: boolean;
+        verification_status: string;
         provenance: string;
       }>(
-        `SELECT verified_at, retired_at, is_broad_centroid, provenance
+        `SELECT verified_at, retired_at, is_broad_centroid, verification_status, provenance
            FROM geographic_place
           WHERE place_key = $1 AND revision = $2
           FOR SHARE`,
         [target.place_key, target.place_revision],
       );
-      if (!place || place.retired_at !== null || place.verified_at === null || place.is_broad_centroid) {
+      if (
+        !place ||
+        place.retired_at !== null ||
+        place.verified_at === null ||
+        place.verification_status !== "verified" ||
+        place.is_broad_centroid
+      ) {
         throw new FoundationError(
           "conflict",
-          "The linked reference locality must be verified (and not a broad administrative centroid) before approving this branch.",
+          "The linked reference locality must be verified (and not a broad administrative centroid or uncertain record) before approving this branch.",
         );
       }
       if ((place.provenance === "reviewed-synthetic-fixture") !== (target.location_provenance === "reviewed-synthetic-fixture")) {
         throw new FoundationError("conflict", "Synthetic and real-world geographic provenance cannot be mixed.");
       }
 
-      // Revalidate supplier categories against current approved supplier application.
       const approvedCategories = new Set(await supplierApprovedCategories(client, target.organization_id));
       const { rows: scopes } = await client.query<{ category_id: string }>(
         `SELECT category_id FROM supplier_operating_scope WHERE location_id = $1 AND revoked_at IS NULL`,
@@ -961,10 +1223,11 @@ export async function reviewReferencePlace(headers: Headers, rawInput: unknown) 
       place_key: string;
       revision: number;
       provenance: string;
+      verification_status: string;
       is_broad_centroid: boolean;
       retired_at: Date | null;
     }>(
-      `SELECT place_key, revision, provenance, is_broad_centroid, retired_at
+      `SELECT place_key, revision, provenance, verification_status, is_broad_centroid, retired_at
          FROM geographic_place
         WHERE place_key = $1 AND revision = $2
         FOR UPDATE`,
@@ -987,22 +1250,40 @@ export async function reviewReferencePlace(headers: Headers, rawInput: unknown) 
           "Broad administrative centroids cannot be marked as precise matching anchors.",
         );
       }
-      const precision = input.precisionMetres ?? 250;
+      if (place.verification_status === "uncertain") {
+        throw new FoundationError(
+          "conflict",
+          "Uncertain administrative records are quarantined and cannot be verified as matching anchors.",
+        );
+      }
+      if (!input.accuracyBasis) {
+        throw new FoundationError(
+          "invalid",
+          "Document an explicit accuracy review basis before marking a reference locality verified.",
+        );
+      }
+      if (input.precisionMetres === undefined || input.precisionMetres <= 0 || input.precisionMetres > 1000) {
+        throw new FoundationError(
+          "invalid",
+          "Provide a reviewed coordinate accuracy estimate within 1,000 metres.",
+        );
+      }
       await client.query(
         `UPDATE geographic_place
             SET verification_status = 'verified',
                 precision_metres = $3,
+                accuracy_basis = $4,
                 verified_at = clock_timestamp(),
-                reviewed_by = $4,
-                review_notes = $5
+                reviewed_by = $5,
+                review_notes = $6
           WHERE place_key = $1 AND revision = $2`,
-        [place.place_key, place.revision, precision, actor.id, input.notes],
+        [place.place_key, place.revision, input.precisionMetres, input.accuracyBasis, actor.id, input.notes],
       );
       await audit(client, actor, {
         type: "geographic_place",
         action: "verified",
         id: `${place.place_key}@${place.revision}`,
-        metadata: { precisionMetres: precision },
+        metadata: { precisionMetres: input.precisionMetres, accuracyBasis: input.accuracyBasis },
       });
       return { placeKey: place.place_key, revision: place.revision, status: "verified" as const };
     }

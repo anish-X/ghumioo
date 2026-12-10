@@ -11,7 +11,7 @@ import { fixtureAddress, fixturePassword, startFoundation } from "../support/fou
 import { approveFixtureSupplier, fixtureUserId } from "../support/opportunities";
 
 let app: Awaited<ReturnType<typeof startFoundation>>;
-const evidence = resolve("docs/production/phase-6/6.3B1-geographic-verification/evidence");
+const evidence = resolve("docs/production/phase-6/6.3B2A-geographic-integrity/evidence");
 
 const sampleGeonames = [
   "12095450\tGandaki Pradesh\tGandaki Pradesh\tGandaki,गण्डकी प्रदेश\t28.38431\t84.03806\tA\tADM1\tNP\t\t4\t\t\t\t0\t\t0\tAsia/Kathmandu\t2026-12-10",
@@ -68,14 +68,14 @@ test.beforeAll(async () => {
     await app.admin.query(
       `INSERT INTO geographic_place
          (place_key, revision, locality, province, district, municipality, parent_place_key, admin_level,
-          latitude, longitude, precision_metres, provenance, nepali_name, aliases, external_source, external_id,
-          import_id, verification_status, is_broad_centroid, verified_at)
-       VALUES ($1,1,$2,$3,$4,$5,$6,$7,$8,$9,NULL,$10,$11,$12,$13,$14,$15,'imported',$16,NULL)
+          latitude, longitude, precision_metres, accuracy_basis, provenance, nepali_name, aliases, external_source, external_id,
+          import_id, verification_status, uncertainty_reason, is_broad_centroid, is_priority_destination, verified_at)
+       VALUES ($1,1,$2,$3,$4,$5,$6,$7,$8,$9,NULL,'unknown',$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,NULL)
        ON CONFLICT DO NOTHING`,
       [
         p.placeKey, p.locality, p.province, p.district, p.municipality, p.parentPlaceKey, p.adminLevel,
         p.latitude, p.longitude, p.provenance, p.nepaliName, p.aliases, p.externalSource, p.externalId,
-        impGeo!.id, p.isBroadCentroid,
+        impGeo!.id, p.verificationStatus, p.uncertaintyReason, p.isBroadCentroid, p.isPriorityDestination,
       ],
     );
   }
@@ -250,4 +250,20 @@ test("supplier submits operating branch and WebAuthn-verified operator approves 
   await operatorPage.setViewportSize({ width: 390, height: 844 });
   await checkAccessibilityAndOverflow(operatorPage, "04-operator-approved-mobile");
   await operatorContext.close();
+
+  // 3. Supplier returns to verify approved status, relocation controls, and branch closure.
+  const supplierContext2 = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const supplierPage2 = await supplierContext2.newPage();
+  await supplierPage2.setExtraHTTPHeaders(app.headersFor(app.newIp()));
+  await logIn(supplierPage2, supplier.email);
+  await supplierPage2.goto(`${app.baseURL}/supplier/${orgId}/operating-locations`);
+  await expect(supplierPage2.getByText("Verified and approved")).toBeVisible();
+  await expect(supplierPage2.getByRole("button", { name: "Correct details" })).toBeVisible();
+  await expect(supplierPage2.getByRole("button", { name: "Declare relocation" })).toBeVisible();
+  await supplierPage2.getByRole("button", { name: "Close branch" }).click();
+  await supplierPage2.getByLabel(/Reason for closing this operating branch/i).fill("Seasonal closure test");
+  await checkAccessibilityAndOverflow(supplierPage2, "05-supplier-approved-and-close-desktop");
+  await supplierPage2.getByRole("button", { name: "Confirm branch closure" }).click();
+  await expect(supplierPage2.getByText(/Operating branch closed/i)).toBeVisible();
+  await supplierContext2.close();
 });

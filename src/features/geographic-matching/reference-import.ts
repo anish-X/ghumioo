@@ -1,4 +1,5 @@
 import { isNepalPoint } from "./geodesic";
+import { normalizeNepalDistrictName, pointInGeoJsonGeometry, type GeoJsonGeometry } from "./validation";
 
 export type ReferenceAdminLevel =
   | "province"
@@ -24,6 +25,9 @@ export type NormalizedReferencePlace = {
   externalSource: "geonames";
   externalId: string;
   isBroadCentroid: boolean;
+  isPriorityDestination: boolean;
+  verificationStatus: "imported" | "uncertain";
+  uncertaintyReason: string;
   provenance: "geonames-cc-by-4";
 };
 
@@ -36,10 +40,7 @@ export type NormalizedDistrictBoundary = {
   maxLat: number;
   minLon: number;
   maxLon: number;
-  geometry: {
-    type: "Polygon" | "MultiPolygon";
-    coordinates: number[][][] | number[][][][];
-  };
+  geometry: GeoJsonGeometry;
 };
 
 // Preserves stable Ghumioo canonical destination identifiers while recording
@@ -61,6 +62,22 @@ export const canonicalGeonamesMap: Record<
   "7910868": { placeKey: "lakeside", adminLevel: "area", isBroadCentroid: false, parentPlaceKey: "pokhara" },
   "12095494": { placeKey: "mustang", adminLevel: "district", isBroadCentroid: true },
 };
+
+// Proposed initial operator verification priorities (NOT preapproved coordinates;
+// all remain imported/unverified with unknown accuracy until authorized review).
+export const operationalPriorityGeonamesIds = new Set<string>([
+  "1283240", // Kathmandu
+  "1282898", // Pokhara
+  "1283617", // Bhaktapur
+  "1282931", // Lalitpur (Patan)
+  "1283613", // Bharatpur
+  "7934056", // Sauraha (Chitwan / Ratnanagar)
+  "1283562", // Butwal
+  "1283460", // Dharan
+  "1283329", // Itahari
+  "1283582", // Biratnagar
+  "7953886", // Birtamod (Jhapa)
+]);
 
 const DEVANAGARI_RE = /[\u0900-\u097F]/;
 const LATIN_ALIAS_RE = /^[A-Za-z0-9\s.'-]{2,60}$/;
@@ -145,27 +162,46 @@ function parseGeonamesLine(line: string): RawGeonamesRow | null {
   };
 }
 
+function districtsAgree(assignedDistrict: string, polygonDistrict: string): boolean {
+  const a = normalizeNepalDistrictName(assignedDistrict);
+  const b = normalizeNepalDistrictName(polygonDistrict);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  // GeoNames leaves split districts Nawalparasi & Rukum unsplit in ADM2 name while OKNP splits _E/_W.
+  if (a === "nawalparasi" && (b === "nawalparasie" || b === "nawalparasiw")) return true;
+  if (a === "rukum" && (b === "rukume" || b === "rukumw")) return true;
+  return false;
+}
+
 /**
  * Deterministically parses GeoNames NP.txt into normalized Nepal administrative
- * hierarchy (provinces, districts, municipalities) plus major populated places
- * and canonical Ghumioo destination anchors. Never fabricates coordinates,
- * precision estimates, or verification timestamps.
+ * hierarchy (provinces, districts, municipalities), operational priority destinations,
+ * major populated places, and canonical Ghumioo destination anchors.
+ *
+ * - Never fabricates coordinates, accuracy estimates, or approval timestamps.
+ * - Never deletes source records arbitrarily to force a 753 local-level total.
+ * - Explicitly quarantines duplicate (district, name) ADM3 records and ADM3
+ *   coordinates that fall outside their assigned district polygon as `uncertain`.
  */
 export function parseGeonamesNepalText(
   text: string,
-  options?: { minPopulatedPlacePopulation?: number },
+  options?: {
+    minPopulatedPlacePopulation?: number;
+    boundaries?: readonly NormalizedDistrictBoundary[];
+  },
 ): NormalizedReferencePlace[] {
   const minPop = options?.minPopulatedPlacePopulation ?? 1000;
+  const boundaries = options?.boundaries ?? [];
   const rows: RawGeonamesRow[] = [];
   for (const line of text.split(/\r?\n/)) {
     const parsed = parseGeonamesLine(line);
     if (parsed) rows.push(parsed);
   }
 
-  // First pass: resolve province (ADM1), district (ADM2), and municipality (ADM3) lookup maps.
   const provinceByCode = new Map<string, { name: string; placeKey: string }>();
   const districtById = new Map<string, { name: string; placeKey: string; provinceCode: string }>();
   const municipalityById = new Map<string, { name: string; placeKey: string }>();
+  const adm3NameCounts = new Map<string, number>();
 
   for (const row of rows) {
     if (row.featureClass === "A" && row.featureCode === "ADM1" && row.admin1) {
@@ -186,6 +222,8 @@ export function parseGeonamesNepalText(
       const canonical = canonicalGeonamesMap[row.id];
       const placeKey = canonical?.placeKey ?? `np-m-${slugifyPlacePart(row.ascii, 36)}-${row.id}`;
       municipalityById.set(row.id, { name: row.ascii, placeKey });
+      const dupKey = `${row.admin2}::${row.ascii.trim().toLowerCase()}`;
+      adm3NameCounts.set(dupKey, (adm3NameCounts.get(dupKey) ?? 0) + 1);
     }
   }
 
@@ -194,6 +232,7 @@ export function parseGeonamesNepalText(
 
   for (const row of rows) {
     const canonical = canonicalGeonamesMap[row.id];
+    const isPriority = operationalPriorityGeonamesIds.has(row.id);
     const isAdm1 = row.featureClass === "A" && row.featureCode === "ADM1";
     const isAdm2 = row.featureClass === "A" && row.featureCode === "ADM2";
     const isAdm3 = row.featureClass === "A" && row.featureCode === "ADM3";
@@ -202,7 +241,7 @@ export function parseGeonamesNepalText(
       (["PPLC", "PPLA", "PPLA2", "PPLA3"].includes(row.featureCode) ||
         (row.featureCode === "PPL" && row.population >= minPop));
 
-    if (!canonical && !isAdm1 && !isAdm2 && !isAdm3 && !isMajorPopulated) continue;
+    if (!canonical && !isPriority && !isAdm1 && !isAdm2 && !isAdm3 && !isMajorPopulated) continue;
 
     const province = provinceByCode.get(row.admin1) ?? null;
     const district = districtById.get(row.admin2) ?? null;
@@ -246,6 +285,35 @@ export function parseGeonamesNepalText(
     if (seenKeys.has(placeKey)) continue;
     seenKeys.add(placeKey);
 
+    // Objective administrative discrepancy quarantine (never arbitrarily deleting records).
+    const uncertaintyReasons: string[] = [];
+    if (isAdm3) {
+      const dupKey = `${row.admin2}::${row.ascii.trim().toLowerCase()}`;
+      if ((adm3NameCounts.get(dupKey) ?? 0) > 1) {
+        uncertaintyReasons.push(
+          `Duplicate GeoNames ADM3 name "${row.ascii}" in ${district?.name ?? "district"} (GeoNames ID ${row.id}).`,
+        );
+      }
+      if (boundaries.length > 0 && district?.name) {
+        const hit = boundaries.find(
+          (b) =>
+            row.latitude >= b.minLat &&
+            row.latitude <= b.maxLat &&
+            row.longitude >= b.minLon &&
+            row.longitude <= b.maxLon &&
+            pointInGeoJsonGeometry({ latitude: row.latitude, longitude: row.longitude }, b.geometry),
+        );
+        if (!hit) {
+          uncertaintyReasons.push(`ADM3 centroid falls outside verified Nepal district polygons.`);
+        } else if (!districtsAgree(district.name, hit.districtName)) {
+          uncertaintyReasons.push(
+            `Assigned to ${district.name} in GeoNames but centroid falls inside ${hit.districtName} boundary polygon.`,
+          );
+        }
+      }
+    }
+
+    const verificationStatus: "imported" | "uncertain" = uncertaintyReasons.length > 0 ? "uncertain" : "imported";
     const { nepaliName, aliases } = extractNames(row.alternates, row.ascii, row.name);
     results.push({
       placeKey,
@@ -262,6 +330,9 @@ export function parseGeonamesNepalText(
       externalSource: "geonames",
       externalId: row.id,
       isBroadCentroid,
+      isPriorityDestination: isPriority,
+      verificationStatus,
+      uncertaintyReason: uncertaintyReasons.join(" ").slice(0, 500),
       provenance: "geonames-cc-by-4",
     });
   }
@@ -312,6 +383,7 @@ export function parseOknpDistrictGeoJson(rawJson: string): NormalizedDistrictBou
 
     const districtName = rawDistrict
       .toLowerCase()
+      .replace(/_/g, " ")
       .replace(/\b\w/g, (ch) => ch.toUpperCase());
     const districtKey = `np-boundary-${slugifyPlacePart(rawDistrict, 45)}`;
     if (seen.has(districtKey)) continue;
@@ -332,10 +404,9 @@ export function parseOknpDistrictGeoJson(rawJson: string): NormalizedDistrictBou
       provinceName,
       stateCode,
       ...bounds,
-      geometry: {
-        type: geomType,
-        coordinates: coords as number[][][] | number[][][][],
-      },
+      geometry: geomType === "Polygon"
+        ? { type: "Polygon", coordinates: coords as number[][][] }
+        : { type: "MultiPolygon", coordinates: coords as number[][][][] },
     });
   }
 

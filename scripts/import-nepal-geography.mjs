@@ -44,7 +44,6 @@ if (scope === "--test" && !/^\/[a-z0-9_]+_test$/i.test(target.pathname)) {
   throw new Error("Test geographic import requires a dedicated loopback _test database.");
 }
 
-// Lightweight inline parser mirroring src/features/geographic-matching/reference-import.ts
 const canonicalGeonamesMap = {
   "1282898": { placeKey: "pokhara", adminLevel: "locality", isBroadCentroid: false },
   "1283240": { placeKey: "kathmandu", adminLevel: "locality", isBroadCentroid: false },
@@ -59,6 +58,45 @@ const canonicalGeonamesMap = {
   "7910868": { placeKey: "lakeside", adminLevel: "area", isBroadCentroid: false, parentPlaceKey: "pokhara" },
   "12095494": { placeKey: "mustang", adminLevel: "district", isBroadCentroid: true },
 };
+
+const operationalPriorityGeonamesIds = new Set([
+  "1283240", "1282898", "1283617", "1282931", "1283613", "7934056",
+  "1283562", "1283460", "1283329", "1283582", "7953886",
+]);
+
+const districtAliases = {
+  sindhupalchowk: "sindhupalchok", manag: "manang", dhanusa: "dhanusha",
+  kavrepalanchok: "kabhrepalanchok", chitwan: "chitawan", makwanpur: "makawanpur",
+  terathum: "terhathum", tanahu: "tanahun", kapilvastu: "kapilbastu",
+  nawalpur: "nawalparasie", nawalparasieast: "nawalparasie", parasi: "nawalparasiw",
+  nawalparasiwest: "nawalparasiw", easternrukum: "rukume", rukumeast: "rukume",
+  westernrukum: "rukumw", rukumwest: "rukumw", ilam: "illam",
+};
+
+function normDistrict(s) {
+  const c = (s || "").toLowerCase().replace(/\bdistrict\b/g, "").replace(/[^a-z0-9]/g, "");
+  return districtAliases[c] || c;
+}
+function districtsAgree(assigned, poly) {
+  const a = normDistrict(assigned), b = normDistrict(poly);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  if (a === "nawalparasi" && (b === "nawalparasie" || b === "nawalparasiw")) return true;
+  if (a === "rukum" && (b === "rukume" || b === "rukumw")) return true;
+  return false;
+}
+function inRing(lon, lat, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if ((yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+function inGeom(lon, lat, geom) {
+  const polys = geom.type === "Polygon" ? [geom.coordinates] : geom.coordinates;
+  return polys.some((rings) => inRing(lon, lat, rings[0]) && rings.slice(1).every((h) => !inRing(lon, lat, h)));
+}
 
 const DEVANAGARI_RE = /[\u0900-\u097F]/;
 const LATIN_ALIAS_RE = /^[A-Za-z0-9\s.'-]{2,60}$/;
@@ -80,67 +118,6 @@ function extractNames(rawAlternates, primaryName, asciiName) {
   return { nepaliName, aliases: [...aliases] };
 }
 
-function parseGeonames(text) {
-  const rows = [];
-  for (const line of text.split(/\r?\n/)) {
-    if (!line || line.startsWith("#")) continue;
-    const c = line.split("\t");
-    if (c.length < 15 || c[8]?.trim() !== "NP") continue;
-    const lat = Number(c[4]), lon = Number(c[5]);
-    if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < 26 || lat > 31 || lon < 80 || lon > 89) continue;
-    const id = c[0]?.trim(), name = (c[1] ?? "").trim(), ascii = (c[2] ?? "").trim() || name;
-    if (!id || !name) continue;
-    rows.push({ id, name, ascii, alternates: c[3] ?? "", latitude: lat, longitude: lon, fc: c[6]?.trim(), fcode: c[7]?.trim(), a1: c[10]?.trim(), a2: c[11]?.trim(), a3: c[12]?.trim(), pop: Number(c[14] ?? 0) || 0 });
-  }
-  const pMap = new Map(), dMap = new Map(), mMap = new Map();
-  for (const r of rows) {
-    if (r.fc === "A" && r.fcode === "ADM1" && r.a1) pMap.set(r.a1, { name: r.ascii, placeKey: canonicalGeonamesMap[r.id]?.placeKey ?? `np-p${slugify(r.a1, 8)}-${slugify(r.ascii, 36)}` });
-  }
-  for (const r of rows) {
-    if (r.fc === "A" && r.fcode === "ADM2") dMap.set(r.id, { name: r.ascii, placeKey: canonicalGeonamesMap[r.id]?.placeKey ?? `np-d${slugify(r.a1 || "0", 6)}-${slugify(r.ascii, 36)}` });
-  }
-  for (const r of rows) {
-    if (r.fc === "A" && r.fcode === "ADM3") mMap.set(r.id, { name: r.ascii, placeKey: canonicalGeonamesMap[r.id]?.placeKey ?? `np-m-${slugify(r.ascii, 36)}-${r.id}` });
-  }
-  const results = [];
-  const seen = new Set();
-  for (const r of rows) {
-    const canon = canonicalGeonamesMap[r.id];
-    const isAdm1 = r.fc === "A" && r.fcode === "ADM1";
-    const isAdm2 = r.fc === "A" && r.fcode === "ADM2";
-    const isAdm3 = r.fc === "A" && r.fcode === "ADM3";
-    const isPop = r.fc === "P" && (["PPLC", "PPLA", "PPLA2", "PPLA3"].includes(r.fcode) || (r.fcode === "PPL" && r.pop >= 1000));
-    if (!canon && !isAdm1 && !isAdm2 && !isAdm3 && !isPop) continue;
-    const prov = pMap.get(r.a1) ?? null, dist = dMap.get(r.a2) ?? null, mun = mMap.get(r.a3) ?? null;
-    let adminLevel, isBroadCentroid, placeKey, parentPlaceKey = null;
-    if (canon) {
-      ({ adminLevel, isBroadCentroid, placeKey } = canon);
-      parentPlaceKey = canon.parentPlaceKey ?? mun?.placeKey ?? dist?.placeKey ?? prov?.placeKey ?? null;
-    } else if (isAdm1) {
-      adminLevel = "province"; isBroadCentroid = true; placeKey = prov?.placeKey ?? `np-p-${slugify(r.ascii, 36)}-${r.id}`;
-    } else if (isAdm2) {
-      adminLevel = "district"; isBroadCentroid = true; placeKey = dist?.placeKey ?? `np-d-${slugify(r.ascii, 36)}-${r.id}`; parentPlaceKey = prov?.placeKey ?? null;
-    } else if (isAdm3) {
-      adminLevel = "municipality"; isBroadCentroid = true; placeKey = mun?.placeKey ?? `np-m-${slugify(r.ascii, 36)}-${r.id}`; parentPlaceKey = dist?.placeKey ?? prov?.placeKey ?? null;
-    } else {
-      adminLevel = "locality"; isBroadCentroid = false; placeKey = `np-l-${slugify(r.ascii, 36)}-${r.id}`; parentPlaceKey = mun?.placeKey ?? dist?.placeKey ?? prov?.placeKey ?? null;
-    }
-    if (placeKey.length > 70) placeKey = `${placeKey.slice(0, 56).replace(/-+$/g, "")}-${r.id.slice(-10)}`;
-    if (seen.has(placeKey)) continue;
-    seen.add(placeKey);
-    const { nepaliName, aliases } = extractNames(r.alternates, r.ascii, r.name);
-    results.push({
-      placeKey, locality: r.ascii.slice(0, 100), province: prov?.name ?? null,
-      district: isAdm1 ? null : (isAdm2 ? r.ascii : dist?.name ?? null),
-      municipality: isAdm1 || isAdm2 ? null : (isAdm3 ? r.ascii : mun?.name ?? null),
-      parentPlaceKey: parentPlaceKey === placeKey ? null : parentPlaceKey,
-      adminLevel, latitude: r.latitude, longitude: r.longitude, nepaliName, aliases,
-      externalSource: "geonames", externalId: r.id, isBroadCentroid, provenance: "geonames-cc-by-4",
-    });
-  }
-  return results.sort((a, b) => a.placeKey.localeCompare(b.placeKey));
-}
-
 function parseBoundaries(raw) {
   const gj = JSON.parse(raw);
   if (gj?.type !== "FeatureCollection" || !Array.isArray(gj.features)) throw new Error("Invalid district GeoJSON.");
@@ -150,7 +127,7 @@ function parseBoundaries(raw) {
     const rawD = f.properties?.DISTRICT?.trim(), pr = f.properties?.PR_NAME?.trim(), sc = Number(f.properties?.STATE_CODE);
     const gt = f.geometry?.type;
     if (!rawD || !pr || !Number.isInteger(sc) || sc < 1 || sc > 7 || (gt !== "Polygon" && gt !== "MultiPolygon")) continue;
-    const districtName = rawD.toLowerCase().replace(/\b\w/g, (ch) => ch.toUpperCase());
+    const districtName = rawD.toLowerCase().replace(/_/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase());
     const districtKey = `np-boundary-${slugify(rawD, 45)}`;
     if (seen.has(districtKey)) continue;
     seen.add(districtKey);
@@ -170,97 +147,224 @@ function parseBoundaries(raw) {
   return results.sort((a, b) => a.districtKey.localeCompare(b.districtKey));
 }
 
+function parseGeonames(text, boundaries = []) {
+  const rows = [];
+  for (const line of text.split(/\r?\n/)) {
+    if (!line || line.startsWith("#")) continue;
+    const c = line.split("\t");
+    if (c.length < 15 || c[8]?.trim() !== "NP") continue;
+    const lat = Number(c[4]), lon = Number(c[5]);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < 26 || lat > 31 || lon < 80 || lon > 89) continue;
+    const id = c[0]?.trim(), name = (c[1] ?? "").trim(), ascii = (c[2] ?? "").trim() || name;
+    if (!id || !name) continue;
+    rows.push({ id, name, ascii, alternates: c[3] ?? "", latitude: lat, longitude: lon, fc: c[6]?.trim(), fcode: c[7]?.trim(), a1: c[10]?.trim(), a2: c[11]?.trim(), a3: c[12]?.trim(), pop: Number(c[14] ?? 0) || 0 });
+  }
+  const pMap = new Map(), dMap = new Map(), mMap = new Map(), adm3Counts = new Map();
+  for (const r of rows) {
+    if (r.fc === "A" && r.fcode === "ADM1" && r.a1) pMap.set(r.a1, { name: r.ascii, placeKey: canonicalGeonamesMap[r.id]?.placeKey ?? `np-p${slugify(r.a1, 8)}-${slugify(r.ascii, 36)}` });
+  }
+  for (const r of rows) {
+    if (r.fc === "A" && r.fcode === "ADM2") dMap.set(r.id, { name: r.ascii, placeKey: canonicalGeonamesMap[r.id]?.placeKey ?? `np-d${slugify(r.a1 || "0", 6)}-${slugify(r.ascii, 36)}` });
+  }
+  for (const r of rows) {
+    if (r.fc === "A" && r.fcode === "ADM3") {
+      mMap.set(r.id, { name: r.ascii, placeKey: canonicalGeonamesMap[r.id]?.placeKey ?? `np-m-${slugify(r.ascii, 36)}-${r.id}` });
+      const dk = `${r.a2}::${r.ascii.trim().toLowerCase()}`;
+      adm3Counts.set(dk, (adm3Counts.get(dk) || 0) + 1);
+    }
+  }
+  const results = [];
+  const seen = new Set();
+  for (const r of rows) {
+    const canon = canonicalGeonamesMap[r.id];
+    const isPriority = operationalPriorityGeonamesIds.has(r.id);
+    const isAdm1 = r.fc === "A" && r.fcode === "ADM1";
+    const isAdm2 = r.fc === "A" && r.fcode === "ADM2";
+    const isAdm3 = r.fc === "A" && r.fcode === "ADM3";
+    const isPop = r.fc === "P" && (["PPLC", "PPLA", "PPLA2", "PPLA3"].includes(r.fcode) || (r.fcode === "PPL" && r.pop >= 1000));
+    if (!canon && !isPriority && !isAdm1 && !isAdm2 && !isAdm3 && !isPop) continue;
+    const prov = pMap.get(r.a1) ?? null, dist = dMap.get(r.a2) ?? null, mun = mMap.get(r.a3) ?? null;
+    let adminLevel, isBroadCentroid, placeKey, parentPlaceKey = null;
+    if (canon) {
+      ({ adminLevel, isBroadCentroid, placeKey } = canon);
+      parentPlaceKey = canon.parentPlaceKey ?? mun?.placeKey ?? dist?.placeKey ?? prov?.placeKey ?? null;
+    } else if (isAdm1) {
+      adminLevel = "province"; isBroadCentroid = true; placeKey = prov?.placeKey ?? `np-p-${slugify(r.ascii, 36)}-${r.id}`;
+    } else if (isAdm2) {
+      adminLevel = "district"; isBroadCentroid = true; placeKey = dist?.placeKey ?? `np-d-${slugify(r.ascii, 36)}-${r.id}`; parentPlaceKey = prov?.placeKey ?? null;
+    } else if (isAdm3) {
+      adminLevel = "municipality"; isBroadCentroid = true; placeKey = mun?.placeKey ?? `np-m-${slugify(r.ascii, 36)}-${r.id}`; parentPlaceKey = dist?.placeKey ?? prov?.placeKey ?? null;
+    } else {
+      adminLevel = "locality"; isBroadCentroid = false; placeKey = `np-l-${slugify(r.ascii, 36)}-${r.id}`; parentPlaceKey = mun?.placeKey ?? dist?.placeKey ?? prov?.placeKey ?? null;
+    }
+    if (placeKey.length > 70) placeKey = `${placeKey.slice(0, 56).replace(/-+$/g, "")}-${r.id.slice(-10)}`;
+    if (seen.has(placeKey)) continue;
+    seen.add(placeKey);
+
+    const reasons = [];
+    if (isAdm3) {
+      const dk = `${r.a2}::${r.ascii.trim().toLowerCase()}`;
+      if ((adm3Counts.get(dk) || 0) > 1) {
+        reasons.push(`Duplicate GeoNames ADM3 name "${r.ascii}" in ${dist?.name ?? "district"} (GeoNames ID ${r.id}).`);
+      }
+      if (boundaries.length > 0 && dist?.name) {
+        const hit = boundaries.find((b) => r.latitude >= b.minLat && r.latitude <= b.maxLat && r.longitude >= b.minLon && r.longitude <= b.maxLon && inGeom(r.longitude, r.latitude, b.geometry));
+        if (!hit) reasons.push("ADM3 centroid falls outside verified Nepal district polygons.");
+        else if (!districtsAgree(dist.name, hit.districtName)) reasons.push(`Assigned to ${dist.name} in GeoNames but centroid falls inside ${hit.districtName} boundary polygon.`);
+      }
+    }
+    const verificationStatus = reasons.length > 0 ? "uncertain" : "imported";
+    const { nepaliName, aliases } = extractNames(r.alternates, r.ascii, r.name);
+    results.push({
+      placeKey, locality: r.ascii.slice(0, 100), province: prov?.name ?? null,
+      district: isAdm1 ? null : (isAdm2 ? r.ascii : dist?.name ?? null),
+      municipality: isAdm1 || isAdm2 ? null : (isAdm3 ? r.ascii : mun?.name ?? null),
+      parentPlaceKey: parentPlaceKey === placeKey ? null : parentPlaceKey,
+      adminLevel, latitude: r.latitude, longitude: r.longitude, nepaliName, aliases,
+      externalSource: "geonames", externalId: r.id, isBroadCentroid,
+      isPriorityDestination: isPriority, verificationStatus, uncertaintyReason: reasons.join(" ").slice(0, 500),
+      provenance: "geonames-cc-by-4",
+    });
+  }
+  return results.sort((a, b) => a.placeKey.localeCompare(b.placeKey));
+}
+
+function sameArr(a, b) {
+  return Array.isArray(a) && a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
 const client = new Client({ connectionString });
 await client.connect();
 try {
   await client.query("BEGIN");
+  let loadedBoundaries = [];
+  if (boundariesPath) {
+    const buf = readFileSync(boundariesPath);
+    const checksum = createHash("sha256").update(buf).digest("hex");
+    loadedBoundaries = parseBoundaries(buf.toString("utf8"));
+    let impId;
+    const { rows: [exImp] } = await client.query(
+      `SELECT id FROM geographic_reference_import WHERE source_name = $1 AND checksum_sha256 = $2`,
+      ["Open Knowledge Nepal LocalBoundaries (Districts)", checksum],
+    );
+    if (exImp) {
+      impId = exImp.id;
+    } else {
+      const { rows: [imp] } = await client.query(
+        `INSERT INTO geographic_reference_import
+           (source_name, source_url, dataset_version, retrieved_at, license, attribution, checksum_sha256, crs, coverage_notes, record_count)
+         VALUES ($1, $2, $3, clock_timestamp(), $4, $5, $6, $7, $8, $9) RETURNING id`,
+        [
+          "Open Knowledge Nepal LocalBoundaries (Districts)",
+          "https://localboundries.oknp.org/",
+          datasetVersion,
+          "Creative Commons Attribution 4.0 International (CC BY 4.0)",
+          "Open Knowledge Nepal LocalBoundaries (https://localboundries.oknp.org), licensed under CC BY 4.0",
+          checksum,
+          "WGS84 (urn:ogc:def:crs:OGC:1.3:CRS84)",
+          "77 Nepal district polygons dissolved from local-level administrative boundaries for point-in-polygon validation.",
+          loadedBoundaries.length,
+        ],
+      );
+      impId = imp.id;
+    }
+    let inserted = 0, updated = 0, unchanged = 0;
+    for (const b of loadedBoundaries) {
+      const { rows: [ex] } = await client.query(`SELECT import_id FROM geographic_admin_boundary WHERE district_key = $1`, [b.districtKey]);
+      if (ex) {
+        if (ex.import_id === impId) { unchanged++; continue; }
+        await client.query(
+          `UPDATE geographic_admin_boundary SET district_name=$2, province_name=$3, state_code=$4, min_lat=$5, max_lat=$6, min_lon=$7, max_lon=$8, geometry=$9::jsonb, import_id=$10, imported_at=clock_timestamp() WHERE district_key=$1`,
+          [b.districtKey, b.districtName, b.provinceName, b.stateCode, b.minLat, b.maxLat, b.minLon, b.maxLon, JSON.stringify(b.geometry), impId],
+        );
+        updated++;
+      } else {
+        await client.query(
+          `INSERT INTO geographic_admin_boundary (district_key, district_name, province_name, state_code, min_lat, max_lat, min_lon, max_lon, geometry, import_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10)`,
+          [b.districtKey, b.districtName, b.provinceName, b.stateCode, b.minLat, b.maxLat, b.minLon, b.maxLon, JSON.stringify(b.geometry), impId],
+        );
+        inserted++;
+      }
+    }
+    console.log(JSON.stringify({ dataset: "oknp-localboundaries-districts", checksum, total: loadedBoundaries.length, inserted, updated, unchanged }));
+  }
+
   if (geonamesPath) {
     const buf = readFileSync(geonamesPath);
     const checksum = createHash("sha256").update(buf).digest("hex");
-    const places = parseGeonames(buf.toString("utf8"));
-    const { rows: [imp] } = await client.query(
-      `INSERT INTO geographic_reference_import
-         (source_name, source_url, dataset_version, retrieved_at, license, attribution, checksum_sha256, crs, coverage_notes, record_count)
-       VALUES ($1, $2, $3, clock_timestamp(), $4, $5, $6, $7, $8, $9)
-       ON CONFLICT (source_name, checksum_sha256) DO UPDATE
-         SET dataset_version = excluded.dataset_version, record_count = excluded.record_count
-       RETURNING id`,
-      [
-        "GeoNames Nepal Gazetteer (NP.txt)",
-        "https://download.geonames.org/export/dump/NP.zip",
-        datasetVersion,
-        "Creative Commons Attribution 4.0 International (CC BY 4.0)",
-        "GeoNames (https://www.geonames.org), licensed under CC BY 4.0",
-        checksum,
-        "WGS84 (EPSG:4326)",
-        "7 provinces, 77 districts, 754 local levels, major populated places and canonical Ghumioo destination references. Imported unverified with unknown source precision.",
-        places.length,
-      ],
+    const places = parseGeonames(buf.toString("utf8"), loadedBoundaries);
+    let impId;
+    const { rows: [exImp] } = await client.query(
+      `SELECT id FROM geographic_reference_import WHERE source_name = $1 AND checksum_sha256 = $2`,
+      ["GeoNames Nepal Gazetteer (NP.txt)", checksum],
     );
-    let inserted = 0, updated = 0, skipped = 0;
+    if (exImp) {
+      impId = exImp.id;
+    } else {
+      const { rows: [imp] } = await client.query(
+        `INSERT INTO geographic_reference_import
+           (source_name, source_url, dataset_version, retrieved_at, license, attribution, checksum_sha256, crs, coverage_notes, record_count)
+         VALUES ($1, $2, $3, clock_timestamp(), $4, $5, $6, $7, $8, $9) RETURNING id`,
+        [
+          "GeoNames Nepal Gazetteer (NP.txt)",
+          "https://download.geonames.org/export/dump/NP.zip",
+          datasetVersion,
+          "Creative Commons Attribution 4.0 International (CC BY 4.0)",
+          "GeoNames (https://www.geonames.org), licensed under CC BY 4.0",
+          checksum,
+          "WGS84 (EPSG:4326)",
+          "7 provinces, 77 districts, 754 local levels (with duplicate/misplaced records quarantined as uncertain), priority destinations, major localities and canonical anchors. Imported unverified with unknown accuracy.",
+          places.length,
+        ],
+      );
+      impId = imp.id;
+    }
+    let inserted = 0, updated = 0, unchanged = 0, skipped = 0, quarantined = 0;
     for (const p of places) {
+      if (p.verificationStatus === "uncertain") quarantined++;
       const { rows: [ex] } = await client.query(
-        `SELECT revision, provenance, verification_status, verified_at FROM geographic_place WHERE place_key = $1 ORDER BY revision DESC LIMIT 1`,
+        `SELECT revision, locality, province, district, municipality, parent_place_key, admin_level, latitude, longitude,
+                nepali_name, aliases, external_source, external_id, is_broad_centroid, is_priority_destination,
+                provenance, verification_status, uncertainty_reason, verified_at, retired_at
+           FROM geographic_place WHERE place_key = $1 ORDER BY revision DESC LIMIT 1`,
         [p.placeKey],
       );
       if (ex) {
-        if (ex.provenance === p.provenance && ex.verified_at === null && ex.verification_status === "imported") {
-          await client.query(
-            `UPDATE geographic_place SET locality=$3, province=$4, district=$5, municipality=$6, parent_place_key=$7, admin_level=$8,
-               latitude=$9, longitude=$10, nepali_name=$11, aliases=$12, external_source=$13, external_id=$14, import_id=$15, is_broad_centroid=$16
-             WHERE place_key=$1 AND revision=$2`,
-            [p.placeKey, ex.revision, p.locality, p.province, p.district, p.municipality, p.parentPlaceKey, p.adminLevel, p.latitude, p.longitude, p.nepaliName, p.aliases, p.externalSource, p.externalId, imp.id, p.isBroadCentroid],
-          );
-          updated++;
-        } else skipped++;
+        const mutable = ex.provenance === p.provenance && ex.verified_at === null && ex.retired_at === null &&
+          (ex.verification_status === "imported" || ex.verification_status === "uncertain");
+        if (!mutable) { skipped++; continue; }
+        const identical = ex.locality === p.locality && ex.province === p.province && ex.district === p.district &&
+          ex.municipality === p.municipality && ex.parent_place_key === p.parentPlaceKey && ex.admin_level === p.adminLevel &&
+          ex.latitude === p.latitude && ex.longitude === p.longitude && ex.nepali_name === p.nepaliName &&
+          sameArr(ex.aliases, p.aliases) && ex.external_source === p.externalSource && ex.external_id === p.externalId &&
+          ex.is_broad_centroid === p.isBroadCentroid && ex.is_priority_destination === p.isPriorityDestination &&
+          ex.verification_status === p.verificationStatus && ex.uncertainty_reason === p.uncertaintyReason;
+        if (identical) { unchanged++; continue; }
+        await client.query(
+          `UPDATE geographic_place SET locality=$3, province=$4, district=$5, municipality=$6, parent_place_key=$7, admin_level=$8,
+             latitude=$9, longitude=$10, nepali_name=$11, aliases=$12, external_source=$13, external_id=$14, import_id=$15,
+             is_broad_centroid=$16, is_priority_destination=$17, verification_status=$18, uncertainty_reason=$19
+           WHERE place_key=$1 AND revision=$2`,
+          [p.placeKey, ex.revision, p.locality, p.province, p.district, p.municipality, p.parentPlaceKey, p.adminLevel,
+            p.latitude, p.longitude, p.nepaliName, p.aliases, p.externalSource, p.externalId, impId,
+            p.isBroadCentroid, p.isPriorityDestination, p.verificationStatus, p.uncertaintyReason],
+        );
+        updated++;
         continue;
       }
       await client.query(
         `INSERT INTO geographic_place (place_key, revision, locality, province, district, municipality, parent_place_key, admin_level,
-           latitude, longitude, precision_metres, provenance, nepali_name, aliases, external_source, external_id, import_id, verification_status, is_broad_centroid, verified_at)
-         VALUES ($1, 1, $2, $3, $4, $5, $6, $7, $8, $9, NULL, $10, $11, $12, $13, $14, $15, 'imported', $16, NULL)`,
-        [p.placeKey, p.locality, p.province, p.district, p.municipality, p.parentPlaceKey, p.adminLevel, p.latitude, p.longitude, p.provenance, p.nepaliName, p.aliases, p.externalSource, p.externalId, imp.id, p.isBroadCentroid],
+           latitude, longitude, precision_metres, accuracy_basis, provenance, nepali_name, aliases, external_source, external_id,
+           import_id, verification_status, uncertainty_reason, is_broad_centroid, is_priority_destination, verified_at)
+         VALUES ($1, 1, $2, $3, $4, $5, $6, $7, $8, $9, NULL, 'unknown', $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, NULL)`,
+        [p.placeKey, p.locality, p.province, p.district, p.municipality, p.parentPlaceKey, p.adminLevel, p.latitude, p.longitude,
+          p.provenance, p.nepaliName, p.aliases, p.externalSource, p.externalId, impId, p.verificationStatus, p.uncertaintyReason,
+          p.isBroadCentroid, p.isPriorityDestination],
       );
       inserted++;
     }
-    console.log(JSON.stringify({ dataset: "geonames", checksum, total: places.length, inserted, updated, skipped }));
-  }
-
-  if (boundariesPath) {
-    const buf = readFileSync(boundariesPath);
-    const checksum = createHash("sha256").update(buf).digest("hex");
-    const boundaries = parseBoundaries(buf.toString("utf8"));
-    const { rows: [imp] } = await client.query(
-      `INSERT INTO geographic_reference_import
-         (source_name, source_url, dataset_version, retrieved_at, license, attribution, checksum_sha256, crs, coverage_notes, record_count)
-       VALUES ($1, $2, $3, clock_timestamp(), $4, $5, $6, $7, $8, $9)
-       ON CONFLICT (source_name, checksum_sha256) DO UPDATE
-         SET dataset_version = excluded.dataset_version, record_count = excluded.record_count
-       RETURNING id`,
-      [
-        "Open Knowledge Nepal LocalBoundaries (Districts)",
-        "https://localboundries.oknp.org/",
-        datasetVersion,
-        "Creative Commons Attribution 4.0 International (CC BY 4.0)",
-        "Open Knowledge Nepal LocalBoundaries (https://localboundries.oknp.org), licensed under CC BY 4.0",
-        checksum,
-        "WGS84 (urn:ogc:def:crs:OGC:1.3:CRS84)",
-        "77 Nepal district polygons dissolved from local-level administrative boundaries for point-in-polygon validation.",
-        boundaries.length,
-      ],
-    );
-    for (const b of boundaries) {
-      await client.query(
-        `INSERT INTO geographic_admin_boundary (district_key, district_name, province_name, state_code, min_lat, max_lat, min_lon, max_lon, geometry, import_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10)
-         ON CONFLICT (district_key) DO UPDATE
-           SET district_name=excluded.district_name, province_name=excluded.province_name, state_code=excluded.state_code,
-               min_lat=excluded.min_lat, max_lat=excluded.max_lat, min_lon=excluded.min_lon, max_lon=excluded.max_lon,
-               geometry=excluded.geometry, import_id=excluded.import_id, imported_at=clock_timestamp()`,
-        [b.districtKey, b.districtName, b.provinceName, b.stateCode, b.minLat, b.maxLat, b.minLon, b.maxLon, JSON.stringify(b.geometry), imp.id],
-      );
-    }
-    console.log(JSON.stringify({ dataset: "oknp-localboundaries-districts", checksum, total: boundaries.length }));
+    console.log(JSON.stringify({ dataset: "geonames", checksum, total: places.length, inserted, updated, unchanged, skipped, quarantined }));
   }
   await client.query("COMMIT");
 } catch (error) {
