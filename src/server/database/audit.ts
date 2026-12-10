@@ -20,6 +20,8 @@ type AuditResource =
   | { type: "negotiation"; action: "opened" | "message_sent" | "ended" | "permission_withdrawn"; organizationId: string }
   | { type: "operator"; action: "credential_enrolled" | "credential_revoked" | "strong_authentication" | "last_credential_removal_blocked"; organizationId?: never }
   | { type: "geographic_match"; action: "retried"; organizationId?: never }
+  | { type: "geographic_place"; action: "verified" | "rejected" | "retired"; organizationId?: never }
+  | { type: "supplier_operating_location"; action: "created" | "updated" | "submitted" | "under_review" | "approved" | "changes_requested" | "rejected" | "revoked"; organizationId: string }
   | { type: "platform"; action: "directory_read"; organizationId?: never };
 
 export async function audit(

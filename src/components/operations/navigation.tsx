@@ -20,9 +20,12 @@ const menu = [
   { href: `${base}/activity`, label: "Audit and activity", icon: Clock3, group: "Platform" },
 ];
 
-export function OperationsNavigation({ checkout, geographic, quotationMode, platform }: {
+export function OperationsNavigation({ checkout, geographic, locationVerification, quotationMode, platform }: {
   checkout: boolean;
-  geographic: boolean; quotationMode: "management" | "legacy" | "hidden"; platform: boolean;
+  geographic: boolean;
+  locationVerification?: boolean;
+  quotationMode: "management" | "legacy" | "hidden";
+  platform: boolean;
 }) {
   const quotationPath = `${base}/quotations`;
   const items = menu.filter(item => {
@@ -30,7 +33,9 @@ export function OperationsNavigation({ checkout, geographic, quotationMode, plat
     if (item.href === quotationPath) return quotationMode !== "hidden";
     return platform;
   }).map(item => {
-    if (geographic && item.href === matchingPath) return { ...item, href: `${base}/geographic-matching`, label: "Geographic matching" };
+    if ((geographic || locationVerification) && item.href === matchingPath) {
+      return { ...item, href: `${base}/geographic-matching`, label: geographic ? "Geographic matching" : "Location verification" };
+    }
     if (quotationMode === "management" && item.href === quotationPath) return { ...item, label: "Quotation management" };
     return item;
   });

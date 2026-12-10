@@ -4,36 +4,70 @@ import type { OpportunityCategory } from "@/features/opportunities/contract";
 import { distanceWithinRadius, geodesicMetres, geographicBox, radiusMetres, type Point } from "@/features/geographic-matching/geodesic";
 import type { OperatingScope } from "@/features/geographic-matching/eligibility";
 
-export type Place = Point & { key: string; revision: number };
-export type Branch = OperatingScope & Point & { locationId: string; organizationId: string };
+export type Place = Point & { key: string; revision: number; provenance?: string };
+export type Branch = OperatingScope & Point & { locationId: string; organizationId: string; provenance?: string };
 
-export async function verifiedPlace(client: PoolClient, key: string | null, cutoff: Date) {
+export async function verifiedPlace(
+  client: PoolClient,
+  key: string | null,
+  cutoff: Date,
+  options?: { provenanceMode?: "any" | "real_world" | "synthetic" },
+) {
   if (!key) return;
+  const mode = options?.provenanceMode ?? "any";
+  const provenanceClause =
+    mode === "real_world"
+      ? `AND provenance <> 'reviewed-synthetic-fixture'`
+      : mode === "synthetic"
+        ? `AND provenance = 'reviewed-synthetic-fixture'`
+        : "";
   const { rows: [place] } = await client.query<Place>(
-    `SELECT place_key AS key, revision,latitude,longitude FROM geographic_place
-     WHERE place_key = $1 AND verified_at <= $2 AND retired_at IS NULL`, [key, cutoff],
+    `SELECT place_key AS key, revision, latitude, longitude, provenance
+       FROM geographic_place
+      WHERE place_key = $1
+        AND verified_at IS NOT NULL
+        AND verified_at <= $2
+        AND retired_at IS NULL
+        AND verification_status = 'verified'
+        AND NOT is_broad_centroid
+        AND precision_metres IS NOT NULL
+        AND precision_metres <= 1000
+        ${provenanceClause}`,
+    [key, cutoff],
   );
   return place;
 }
 
 export const branchProjection = `b.id AS "locationId", b.organization_id AS "organizationId",
-  p.latitude,p.longitude,s.locality_keys AS localities,s.unit_capacity AS "unitCapacity",
-  s.party_capacity AS "partyCapacity",s.capabilities`;
+  COALESCE(b.latitude, p.latitude) AS latitude, COALESCE(b.longitude, p.longitude) AS longitude,
+  b.location_provenance AS provenance, s.locality_keys AS localities, s.unit_capacity AS "unitCapacity",
+  s.party_capacity AS "partyCapacity", s.capabilities`;
 
 export const branchJoin = `FROM geographic_place p
   JOIN supplier_operating_location b ON (b.place_key,b.place_revision) = (p.place_key,p.revision)
   JOIN supplier_operating_scope s ON s.location_id = b.id`;
 
 export const branchActive = `p.verified_at IS NOT NULL AND p.retired_at IS NULL
-  AND b.approved_at IS NOT NULL AND b.revoked_at IS NULL AND s.revoked_at IS NULL`;
+  AND p.verification_status = 'verified' AND NOT p.is_broad_centroid
+  AND b.approved_at IS NOT NULL AND b.revoked_at IS NULL AND b.status = 'approved'
+  AND s.revoked_at IS NULL
+  AND (p.provenance = 'reviewed-synthetic-fixture') = (b.location_provenance = 'reviewed-synthetic-fixture')`;
 
-export function nearbyBranchQuery(native: boolean) {
+export function nearbyBranchQuery(native: boolean, syntheticOnly?: boolean) {
+  const latExpr = `COALESCE(b.latitude, p.latitude)`;
+  const lonExpr = `COALESCE(b.longitude, p.longitude)`;
   const nearby = native
-    ? `ST_DWithin(ST_SetSRID(ST_MakePoint(p.longitude,p.latitude),4326)::geography,
+    ? `ST_DWithin(ST_SetSRID(ST_MakePoint(${lonExpr}, ${latExpr}),4326)::geography,
         ST_SetSRID(ST_MakePoint($3,$4),4326)::geography,$5,true)`
-    : `p.latitude BETWEEN $3 AND $4 AND p.longitude BETWEEN $5 AND $6`;
+    : `${latExpr} BETWEEN $3 AND $4 AND ${lonExpr} BETWEEN $5 AND $6`;
+  const provenanceFilter =
+    syntheticOnly === true
+      ? `AND b.location_provenance = 'reviewed-synthetic-fixture'`
+      : syntheticOnly === false
+        ? `AND b.location_provenance <> 'reviewed-synthetic-fixture'`
+        : "";
   return `SELECT ${branchProjection} ${branchJoin}
-    WHERE s.category_id = $1 AND ${branchActive}
+    WHERE s.category_id = $1 AND ${branchActive} ${provenanceFilter}
       AND p.verified_at <= $2 AND b.approved_at <= $2 AND s.approved_at <= $2
       AND ${nearby} ORDER BY b.organization_id,b.id`;
 }
@@ -43,8 +77,9 @@ export async function nearbyBranches(client: PoolClient, anchor: Place, category
     "SELECT to_regclass('geographic_place_spheroid') IS NOT NULL AS spatial",
   );
   const native = backend?.spatial === true;
+  const syntheticOnly = anchor.provenance === undefined ? undefined : anchor.provenance === "reviewed-synthetic-fixture";
   const bounds = native ? [anchor.longitude, anchor.latitude, radiusMetres + 0.0001] : geographicBox(anchor);
-  const { rows } = await client.query<Branch>(nearbyBranchQuery(native), [category, cutoff, ...bounds]);
+  const { rows } = await client.query<Branch>(nearbyBranchQuery(native, syntheticOnly), [category, cutoff, ...bounds]);
   return rows.flatMap(branch => {
     const distance = distanceWithinRadius(geodesicMetres(anchor, branch));
     return distance === undefined ? [] : [{ ...branch, distance }];

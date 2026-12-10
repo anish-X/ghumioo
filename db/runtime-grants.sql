@@ -88,11 +88,24 @@ GRANT INSERT (notice_id,channel,state),
 GRANT INSERT (provider_event,notice_id,channel,status) ON marketplace_notice_receipt TO :"runtime_role";
 GRANT INSERT (organization_id,recipient_id,email_enabled,sms_enabled),
   UPDATE (email_enabled,sms_enabled) ON marketplace_notice_preference TO :"runtime_role";
--- Row-lock privilege for revalidating immutable maintenance data. The runtime
--- cannot update the coordinates or any approval, revocation or scope fields.
-GRANT UPDATE (provenance) ON geographic_place TO :"runtime_role";
-GRANT UPDATE (revision,revoked_at) ON supplier_operating_location TO :"runtime_role";
-GRANT UPDATE (approved_at) ON supplier_operating_scope TO :"runtime_role";
+-- Row-lock privilege for revalidating immutable maintenance data.
+GRANT UPDATE (provenance, verification_status, precision_metres, is_broad_centroid, verified_at, retired_at, reviewed_by, review_notes)
+  ON geographic_place TO :"runtime_role";
+GRANT INSERT (branch_id, revision, organization_id, place_key, place_revision, branch_name, business_address,
+  latitude, longitude, coordinate_precision_metres, coordinate_source, location_provenance, status,
+  supporting_evidence, validation_summary, submitted_by, submitted_at, created_by)
+  ON supplier_operating_location TO :"runtime_role";
+GRANT UPDATE (revision, place_key, place_revision, branch_name, business_address, latitude, longitude,
+  coordinate_precision_metres, coordinate_source, status, supporting_evidence, validation_summary,
+  submitted_by, submitted_at, approved_at, revoked_at, reviewed_by, reviewed_at, review_notes, updated_at)
+  ON supplier_operating_location TO :"runtime_role";
+GRANT INSERT (location_id, category_id, locality_keys, unit_capacity, party_capacity, capabilities, approved_at),
+  UPDATE (approved_at, revoked_at),
+  DELETE ON supplier_operating_scope TO :"runtime_role";
+GRANT SELECT ON geographic_reference_import, geographic_admin_boundary, geographic_location_operator TO :"runtime_role";
+GRANT SELECT, INSERT (location_id, branch_id, revision, action, actor_id, actor_role, notes)
+  ON supplier_operating_location_event TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION lock_geographic_location_operator(text) TO :"runtime_role";
 
 GRANT INSERT (submission_auth_generation, submission_membership_generation) ON supplier_quotation_revision TO :"runtime_role";
 GRANT SELECT ON quotation_fixture_staff, quotation_publication_event TO :"runtime_role";

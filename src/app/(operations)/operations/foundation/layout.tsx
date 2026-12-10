@@ -6,7 +6,8 @@ import { SignOutButton } from "@/components/accounts/session-controls";
 import { PrivateLink } from "@/components/authenticated/private-link";
 import { WorkspaceColumns, WorkspaceHeader, workspaceLink } from "@/components/authenticated/workspace-shell";
 import { OperationsNavigation } from "@/components/operations/navigation";
-import { geographicMode } from "@/server/geographic-matching/policy";
+import { geographicMode, geographicVerificationEnabled } from "@/server/geographic-matching/policy";
+import { hasLocationVerificationOperator } from "@/server/geographic-matching/locations";
 import { hasGeographicOperator } from "@/server/geographic-matching/workspaces";
 import { FoundationError, hasPlatformAccess, withActor } from "@/server/auth/authorization";
 import { operatorEnvironment } from "@/server/auth/operator-environment";
@@ -25,7 +26,9 @@ export default async function OperationsLayout({ children }: { children: ReactNo
     const quotations = Boolean(await quotationStaff(client, actor.id));
     const checkout = await checkoutStaff(client, actor.id);
     if (!platform && !quotations && !checkout) return null;
-    return { name: actor.name, platform, quotations, checkout, geographic: platform && Boolean(geographicMode()) && await hasGeographicOperator(client, actor.id) };
+    const geographic = platform && Boolean(geographicMode()) && await hasGeographicOperator(client, actor.id);
+    const locationVerification = platform && (geographicVerificationEnabled() || Boolean(geographicMode())) && await hasLocationVerificationOperator(client, actor.id);
+    return { name: actor.name, platform, quotations, checkout, geographic, locationVerification };
   }).catch((error: unknown) => {
     if (error instanceof FoundationError && (error.code === "unauthenticated" || error.code === "forbidden")) return null;
     throw error;
@@ -48,7 +51,7 @@ export default async function OperationsLayout({ children }: { children: ReactNo
           <p className="wrap-anywhere text-label font-semibold">{operator.name}</p>
           <p className="mt-0.5 text-xs text-white/85">{operator.platform ? "Platform administrator" : operator.quotations ? "Quotation staff" : "Payment order reviewer"}</p>
         </div>
-        <OperationsNavigation checkout={operator.checkout} geographic={operator.geographic} quotationMode={operator.quotations ? "management"
+        <OperationsNavigation checkout={operator.checkout} geographic={operator.geographic} locationVerification={operator.locationVerification} quotationMode={operator.quotations ? "management"
           : automaticQuotationPublicationEnabled() ? "hidden" : "legacy"} platform={operator.platform} />
     </>}>
       {children}

@@ -4,7 +4,7 @@ import { Building2, ChevronsUpDown } from "lucide-react";
 import { PrivateLink } from "@/components/authenticated/private-link";
 import { WorkspaceColumns, workspaceLink } from "@/components/authenticated/workspace-shell";
 import { WorkspaceNav } from "@/components/supplier-onboarding/workspace-nav";
-import { geographicMode } from "@/server/geographic-matching/policy";
+import { geographicMode, geographicVerificationEnabled } from "@/server/geographic-matching/policy";
 import { FoundationError } from "@/server/auth/authorization";
 import { listSupplierWorkspaces } from "@/server/supplier-onboarding/workspaces";
 
@@ -31,7 +31,7 @@ export default async function SupplierOrganizationLayout({ children, params }: {
           <ChevronsUpDown aria-hidden className="size-3.5 shrink-0" />
         </PrivateLink>
       </div>
-      <WorkspaceNav id={id} canViewOpportunities={current.role !== "member"} geographic={Boolean(geographicMode())} />
+      <WorkspaceNav id={id} canViewOpportunities={current.role !== "member"} geographic={Boolean(geographicMode())} locations={geographicVerificationEnabled()} />
     </>}>
       {children}
     </WorkspaceColumns>

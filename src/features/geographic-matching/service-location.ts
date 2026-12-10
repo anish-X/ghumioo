@@ -30,3 +30,39 @@ export function serviceGeography(location: unknown, stops: unknown) {
   const destinations = anchor && otherPlaces?.every(item => item !== undefined) ? [...new Set([anchor, ...otherPlaces])] : [];
   return { anchor, destinations };
 }
+
+export type CustomerMatchingAnchorResult = {
+  scope: "package" | "independent";
+  anchorKey: string | null;
+  eligible: boolean;
+  reason?: "custom_or_unknown_location" | "unverified_reference_location";
+};
+
+/**
+ * Resolves the matching anchor for a customer service line while preserving
+ * all 15 approved combinations of Hotels & Stays, Transport, Bus Rentals, and
+ * Tours & Experiences. Any combination containing Tours & Experiences routes as
+ * one complete agency-managed package anchored at the overall trip starting
+ * location. Unknown, custom, retired, or unverified localities never silently
+ * produce matching-ready coordinates.
+ */
+export function resolveCustomerMatchingAnchor(input: {
+  selectedCategories: readonly OpportunityCategory[];
+  tripStartingLocation: unknown;
+  serviceMatchingLocation: unknown;
+  verifiedPlaceKeys: ReadonlySet<string>;
+}): CustomerMatchingAnchorResult {
+  const includesTours = input.selectedCategories.includes("tours-experiences");
+  const scope = includesTours ? "package" : "independent";
+  const rawPlace = includesTours ? input.tripStartingLocation : input.serviceMatchingLocation;
+  const parsed = draftPlaceSchema.safeParse(rawPlace).data;
+  const candidateKey = parsed && !parsed.custom ? getDestination(parsed.known)?.id ?? null : null;
+
+  if (!candidateKey) {
+    return { scope, anchorKey: null, eligible: false, reason: "custom_or_unknown_location" };
+  }
+  if (!input.verifiedPlaceKeys.has(candidateKey)) {
+    return { scope, anchorKey: candidateKey, eligible: false, reason: "unverified_reference_location" };
+  }
+  return { scope, anchorKey: candidateKey, eligible: true };
+}
