@@ -76,6 +76,11 @@ beforeAll(async () => {
        ON CONFLICT DO NOTHING`,[place, key === "cross-district" ? "Other district" : "Kathmandu",latitude,longitude],
     );
   }
+  await app.admin.query(
+    `UPDATE marketplace_notice_delivery
+        SET state = 'suppressed', reason = 'scope_closed', lease_token = NULL, lease_until = NULL
+      WHERE state IN ('queued', 'retry', 'sending')`,
+  );
   await branch(serving, "nearby");
   await branch(serving, "exact-origin");
   await branch(boundary, "on-limit");
@@ -612,7 +617,8 @@ test("issues persisted opportunities nearest-first across batches, equal distanc
   const coverage = [route];
   await app.admin.query(
     `INSERT INTO geographic_place(place_key,revision,locality,province,district,latitude,longitude,precision_metres,provenance,verified_at)
-     VALUES ($1,1,'Synthetic ordering anchor','Bagmati','Bhaktapur',$2,$3,1,'reviewed-synthetic-fixture',statement_timestamp())`,
+     VALUES ($1,1,'Synthetic ordering anchor','Bagmati','Bhaktapur',$2,$3,1,'reviewed-synthetic-fixture',statement_timestamp())
+     ON CONFLICT (place_key, revision) DO NOTHING`,
     [route, originPoint.latitude, originPoint.longitude],
   );
   const ranked = await Promise.all([
@@ -705,7 +711,8 @@ test("unverified locations need review and cancelling a queued request suppresse
   const traveller = await identity("Unverified locality traveller");
   const insertPlace = (key: string, latitude: number) => app.admin.query(
     `INSERT INTO geographic_place(place_key,revision,locality,province,district,latitude,longitude,precision_metres,provenance)
-     VALUES ($1,1,'Unverified synthetic fixture','Gandaki','Tanahun',$2,85,1,'reviewed-synthetic-fixture')`, [key, latitude],
+     VALUES ($1,1,'Unverified synthetic fixture','Gandaki','Tanahun',$2,85,1,'reviewed-synthetic-fixture')
+     ON CONFLICT (place_key, revision) DO NOTHING`, [key, latitude],
   );
   await expect(insertPlace("invalid-fixture", 32)).rejects.toMatchObject({ code: "23514" });
   await insertPlace("bandipur", 28);

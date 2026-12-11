@@ -154,3 +154,36 @@ GRANT INSERT (request_id,request_revision,opportunity_id,version,customer_id)
   ON consumer_package_reconfirmation, consumer_package_acceptance TO :"runtime_role";
 GRANT INSERT (opportunity_id,version,outcome,schedules,actor_id)
   ON consumer_package_reconfirmation_response TO :"runtime_role";
+
+-- Phase 6.3B.3A durable asynchronous supplier notification infrastructure (least privilege).
+GRANT SELECT ON supplier_notification_contact, supplier_notification_control TO :"runtime_role";
+-- Row-lock privilege for FOR SHARE contact verification without granting contact-field mutation.
+GRANT UPDATE (updated_at) ON supplier_notification_contact TO :"runtime_role";
+GRANT SELECT ON supplier_notification_intent TO :"runtime_role";
+GRANT INSERT (opportunity_id, organization_id, match_job_id, match_policy, event_type, correlation_id, delivery_mode)
+  ON supplier_notification_intent TO :"runtime_role";
+GRANT UPDATE (ingested_at) ON supplier_notification_intent TO :"runtime_role";
+GRANT SELECT ON supplier_notification_job TO :"runtime_role";
+GRANT INSERT (opportunity_id, organization_id, recipient_id, channel, purpose, match_policy, template_key,
+  recipient_generation, membership_generation, idempotency_key, correlation_id, state, max_attempts,
+  next_attempt_at, expires_at, suppression_reason, terminal_outcome, terminal_at, delivery_mode)
+  ON supplier_notification_job TO :"runtime_role";
+GRANT UPDATE (state, attempt_count, max_attempts, fencing_token, claim_token, claimed_by, claimed_at, lease_expires_at,
+  last_dispatch_started_at, next_attempt_at, provider_name, provider_ref, accepted_at, last_failure_code,
+  suppression_reason, terminal_outcome, terminal_at, updated_at)
+  ON supplier_notification_job TO :"runtime_role";
+GRANT SELECT ON supplier_notification_attempt TO :"runtime_role";
+GRANT INSERT (job_id, attempt_number, fencing_token, worker_id, channel, provider_name, simulated,
+  idempotency_key, correlation_id, outcome, failure_code, provider_ref, retry_after_seconds,
+  duration_ms, started_at, completed_at)
+  ON supplier_notification_attempt TO :"runtime_role";
+GRANT UPDATE (outcome, failure_code, provider_ref, retry_after_seconds, duration_ms, completed_at)
+  ON supplier_notification_attempt TO :"runtime_role";
+GRANT SELECT, INSERT, UPDATE ON supplier_notification_rate_window TO :"runtime_role";
+GRANT SELECT, INSERT, UPDATE ON supplier_notification_worker_heartbeat TO :"runtime_role";
+-- Stage 1 simulated Resend idempotency ledger (isolated _test databases only; append-only).
+GRANT SELECT ON supplier_notification_sim_ledger TO :"runtime_role";
+GRANT INSERT (provider_name, idempotency_key, notification_id, correlation_id, provider_ref, simulated,
+  dispatch_count, content_preview_length, accepted_at, updated_at)
+  ON supplier_notification_sim_ledger TO :"runtime_role";
+GRANT UPDATE (dispatch_count, updated_at) ON supplier_notification_sim_ledger TO :"runtime_role";

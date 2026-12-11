@@ -31,7 +31,11 @@
     "test:bidding:integration": "node --env-file-if-exists=.env.database.local node_modules/vitest/vitest.mjs run --config vitest.integration.config.mts tests/integration/travel-requests.test.ts",
     "test:bidding:browser": "node --env-file-if-exists=.env.database.local node_modules/@playwright/test/cli.js test --config playwright.foundation.config.ts --workers=1 travel-requests.spec.ts",
     "test:supplier:integration": "node --env-file-if-exists=.env.database.local node_modules/vitest/vitest.mjs run --config vitest.integration.config.mts tests/integration/supplier-onboarding.test.ts",
-    "test:supplier:browser": "node --env-file-if-exists=.env.database.local node_modules/@playwright/test/cli.js test --config playwright.foundation.config.ts --workers=1 supplier-onboarding.spec.ts"
+    "test:supplier:browser": "node --env-file-if-exists=.env.database.local node_modules/@playwright/test/cli.js test --config playwright.foundation.config.ts --workers=1 supplier-onboarding.spec.ts",
+    "notifications:worker": "node --env-file-if-exists=.env.database.local --import ./scripts/register-ts-alias.mjs scripts/notification-worker.mjs",
+    "notifications:inspect": "node --env-file-if-exists=.env.database.local --import ./scripts/register-ts-alias.mjs scripts/notification-inspect.mjs",
+    "notifications:walkthrough": "node --env-file-if-exists=.env.database.local --import ./scripts/register-ts-alias.mjs scripts/notification-walkthrough.mjs",
+    "notifications:bench": "node --env-file-if-exists=.env.database.local --import ./scripts/register-ts-alias.mjs scripts/notification-burst-bench.mjs"
   },
   "engines": {
     "node": "^22.13.0 || ^24.0.0 || >=26.0.0"

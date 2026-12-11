@@ -117,7 +117,12 @@ export async function packageSupplier(client: PoolClient, actorId: string, orgId
 }
 
 export async function lockLivePackage(client: PoolClient, org: Organization, id: string) {
-  if (!packageMatchingEnabled() || org.type !== "supplier" || org.status !== "active") throw unavailable();
+  if (!packageMatchingEnabled()) throw unavailable();
+  return lockLivePackageGrant(client, org, id);
+}
+
+export async function lockLivePackageGrant(client: PoolClient, org: Organization, id: string) {
+  if (org.type !== "supplier" || org.status !== "active") throw unavailable();
   // Follow matching and request changes: organization, request, owner, grant and consent.
   const { rows: [target] } = await client.query<{ requestId: string }>(
     `SELECT q.id AS "requestId" FROM supplier_opportunity g JOIN travel_request q ON q.id=g.request_id

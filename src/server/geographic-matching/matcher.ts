@@ -354,20 +354,33 @@ async function processCandidate(job: Job, candidate: Candidate) {
       await mark("skipped");
       return true;
     }
-    const { rows: [grant] } = await client.query<{ id: string; expires_at: Date }>(
+    const { rows: [grant] } = await client.query<{ id: string; created_at: Date; expires_at: Date }>(
       `INSERT INTO supplier_opportunity (organization_id,request_id,revision,category_id,application_id,application_revision,
            policy_version,projection,issuer,match_job_id,operating_location_id,match_anchor,created_at,expires_at)
        SELECT $1,$2,$3,$4,$5,$6,$7,$8,'geographic_worker',$9,$10,'service',statement_timestamp(),
          LEAST(c.expires_at, $11, statement_timestamp() + interval '7 days')
        FROM travel_opportunity_consent c WHERE (c.request_id,c.revision,c.policy_version) = ($2,$3,$7)
          AND c.withdrawn_at IS NULL AND c.expires_at > statement_timestamp()
-       ON CONFLICT (organization_id,service_line_id) DO NOTHING RETURNING id, expires_at`,
+       ON CONFLICT (organization_id,service_line_id) DO NOTHING RETURNING id, created_at, expires_at`,
       [org.id, job.request_id, job.request_revision, job.category_id, match.applicationId, match.applicationRevision,
         job.consent_policy, live.kind === "package" ? { kind: "package" } : live.projection, job.id, candidate.locationId, job.deadline],
     );
     // Real-world matching never dispatches legacy synchronous fixture notifications.
-    // Phase 6.3B.3A will consume durable `supplier_opportunity` rows asynchronously.
-    if (grant && live.kind === "line" && !realWorld) {
+    // Phase 6.3B.3A persists a durable transactional intent row alongside the committed
+    // opportunity (zero network calls) ONLY when the opportunity meets the active
+    // historical cutoff in supplier_notification_control.
+    if (grant && realWorld) {
+      await client.query(
+        `INSERT INTO supplier_notification_intent (opportunity_id, organization_id, match_job_id, match_policy, delivery_mode)
+         SELECT $1, $2, $3, $4, 'local_simulated'
+           FROM supplier_notification_control ctrl
+          WHERE ctrl.pipeline_key = 'real_world_supplier_opportunity_v1'
+            AND ctrl.delivery_mode = 'local_simulated'
+            AND $5 >= ctrl.eligible_from
+         ON CONFLICT (opportunity_id) DO NOTHING`,
+        [grant.id, org.id, job.id, job.policy, grant.created_at],
+      );
+    } else if (grant && live.kind === "line" && !realWorld) {
       await enqueueMarketplaceNotice(client, grant.id, org.id, grant.expires_at);
     }
     await mark(grant ? "issued" : "skipped");

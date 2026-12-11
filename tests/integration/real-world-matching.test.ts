@@ -404,7 +404,7 @@ beforeAll(async () => {
       temporarilyRetiredPlaces.push({ key: row.place_key, revision: row.revision });
     }
     const { rows: [r] } = await app.admin.query<{ next: number }>(
-      `SELECT coalesce(max(revision), 0) + 1 AS next FROM geographic_place WHERE place_key = $1`,
+      `SELECT GREATEST(coalesce(max(revision), 0) + 1, 2)::int AS next FROM geographic_place WHERE place_key = $1`,
       [key],
     );
     createdPlaces.push({ key, revision: r!.next });
