@@ -9,7 +9,7 @@ import { fixtureAcceptanceEnabled, readTripReview } from "@/server/quotations/ac
 import { SelectionSummary } from "@/components/quotations/customer-selection";
 import { ConfirmRequestChange } from "@/components/travel-requests/confirm-change";
 import { MatchingProgress } from "@/components/travel-requests/matching-progress";
-import { geographicMode } from "@/server/geographic-matching/policy";
+import { activeMatchingRuntime } from "@/server/geographic-matching/policy";
 import { readMatchProgress } from "@/server/geographic-matching/workspaces";
 import { RequestSummary } from "@/components/travel-requests/request-summary";
 import { Button } from "@/components/ui/button";
@@ -37,7 +37,7 @@ export default async function TravelRequestPage({ params }: PageProps<"/account/
   const requestHeaders = await headers();
   const path = `${requestsPath}/${id}`;
   const { draft, status, revision, source, sourceListingId, replacementRevision, updatedAt } = await protectedPage(readTravelRequest(requestHeaders, id), path);
-  const geographic = geographicMode();
+  const geographic = activeMatchingRuntime()?.mode;
   const canShareServices = draft.services.some(line => supportsConsumerQuotation(line.category));
   const sharing = status === "submitted" && testOpportunityAccessEnabled()
     ? await protectedPage(readOpportunityConsent(requestHeaders, id), path) : null;

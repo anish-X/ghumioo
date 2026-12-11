@@ -5,7 +5,7 @@ import { RequestEditor } from "@/components/travel-requests/request-editor";
 import { SourceNotice } from "@/components/travel-requests/source-notice";
 import { transportClock } from "@/features/catalogue/transport/search";
 import { requestsPath } from "@/features/travel-requests/planning";
-import { geographicMode } from "@/server/geographic-matching/policy";
+import { activeMatchingRuntime } from "@/server/geographic-matching/policy";
 import { protectedPage } from "@/server/auth/protected-page";
 import { readReplacementDraft } from "@/server/travel-requests/requests";
 import { submissionEnabled } from "@/server/travel-requests/submission";
@@ -19,7 +19,7 @@ export default async function ReplacementRequestPage({ params }: PageProps<"/acc
     <AccountPanel title="Edit replacement request" intro="Your submitted request stays active while you work on this private draft.">
       {request.source === "bus-rentals" && <SourceNotice listingId={request.sourceListingId} />}
       <RequestEditor key={request.baseRevision} id={id} initial={request.draft} version={request.revision}
-        replacementBase={request.baseRevision} today={transportClock().date} canSubmit={submissionEnabled()} serviceMatching={Boolean(geographicMode())} />
+        replacementBase={request.baseRevision} today={transportClock().date} canSubmit={submissionEnabled()} serviceMatching={Boolean(activeMatchingRuntime())} />
     </AccountPanel>
   );
 }

@@ -1,23 +1,30 @@
 import "server-only";
-import { consumerQuotationCategories } from "@/config/category-capabilities";
+import { consumerQuotationCategories, supportsConsumerQuotation } from "@/config/category-capabilities";
 import type { PoolClient } from "pg";
 import { z } from "zod";
+import { isRealWorldMatchingPolicy, isRetryableMatchingPolicy } from "@/features/geographic-matching/policy";
 import { FoundationError, requirePlatformAccess, requireUnconflictedOperator, withActor, type Actor } from "@/server/auth/authorization";
 import { audit } from "@/server/database/audit";
 import { requireOpportunityOrigin } from "@/server/opportunities/policy";
-import { requestScope, unavailable } from "@/server/opportunities/requests";
+import { lockRequestOwner, requestScope, unavailable } from "@/server/opportunities/requests";
 import { organizationContext, organizationId, parse } from "@/server/organizations/policy";
 import { readEligibleOpportunityRows } from "@/server/opportunities/supplier";
-import { geographicMode } from "./policy";
+import { activeMatchingRuntime, geographicMode } from "./policy";
 
 export const geographicOperationsPath = "/operations/foundation/geographic-matching";
 
 export async function hasGeographicOperator(client: PoolClient, userId: string) {
-  const { rowCount } = await client.query(
-    `SELECT 1 FROM geographic_fixture_operator a JOIN "user" u ON u.id = a.user_id
-     WHERE a.user_id = $1 AND a.auth_generation = u.decision_auth_generation`, [userId],
+  const { rows: [loc] } = await client.query<{ gen: number | null }>(
+    `SELECT lock_geographic_location_operator($1) AS gen`,
+    [userId],
   );
-  return Boolean(rowCount);
+  if (loc?.gen !== null && loc?.gen !== undefined) return true;
+  if (!geographicMode()) return false;
+  const { rows: [fix] } = await client.query<{ gen: number | null }>(
+    `SELECT lock_geographic_fixture_operator($1) AS gen`,
+    [userId],
+  );
+  return fix?.gen !== null && fix?.gen !== undefined;
 }
 
 export async function requireGeographicOperator(client: PoolClient, userId: string) {
@@ -26,7 +33,8 @@ export async function requireGeographicOperator(client: PoolClient, userId: stri
 
 export async function readGeographicOperations(headers: Headers, run?: string) {
   return withActor(headers, async (client, actor) => {
-    if (!geographicMode()) throw unavailable();
+    const runtime = activeMatchingRuntime();
+    if (!runtime) throw unavailable();
     await requireGeographicOperator(client, actor.id);
     await requirePlatformAccess(client, actor);
     await requireUnconflictedOperator(client, actor);
@@ -63,26 +71,181 @@ export async function readGeographicOperations(headers: Headers, run?: string) {
        FROM supplier_operating_location b JOIN geographic_place p ON (p.place_key,p.revision) = (b.place_key,b.place_revision)
        ORDER BY p.locality,b.revision,b.id LIMIT 50`,
     );
-    return { jobs, delivery, coverage, locations, mode: geographicMode() };
+    return { jobs, delivery, coverage, locations, mode: runtime.mode, kind: runtime.kind };
   });
 }
 
 export function retryGeographicMatch(headers: Headers, value: unknown) {
   requireOpportunityOrigin(headers);
-  return withActor(headers, async (client, actor) => {
-    const mode = geographicMode();
-    if (!mode) throw unavailable();
-    await requireGeographicOperator(client, actor.id);
-    await requirePlatformAccess(client, actor);
+  return withActor(headers, async (client, actor, assertSessionCurrent) => {
+    const runtime = activeMatchingRuntime();
+    if (!runtime) throw unavailable();
+    await requirePlatformAccess(client, actor, { assurance: "recent" });
     await requireUnconflictedOperator(client, actor);
+
+    // Transaction-level FOR SHARE lock on the applicable geographic operator permission
+    // BEFORE touching or probing the target job row.
+    const { rows: [locOp] } = await client.query<{ gen: number | null }>(
+      `SELECT lock_geographic_location_operator($1) AS gen`,
+      [actor.id],
+    );
+    let authorizedOperator = locOp?.gen !== null && locOp?.gen !== undefined;
+    if (!authorizedOperator && runtime.kind === "fixture") {
+      const { rows: [fixOp] } = await client.query<{ gen: number | null }>(
+        `SELECT lock_geographic_fixture_operator($1) AS gen`,
+        [actor.id],
+      );
+      authorizedOperator = fixOp?.gen !== null && fixOp?.gen !== undefined;
+    }
+    if (!authorizedOperator) {
+      throw new FoundationError("forbidden", "Geographic operator permission is required.");
+    }
+
     const id = parse(z.uuid(), value);
+    const { rows: [job] } = await client.query<{
+      id: string;
+      request_id: string;
+      request_revision: number;
+      category_id: string;
+      consent_policy: string;
+      owner_generation: number;
+      mode: string;
+      policy: string;
+      status: string;
+      deadline: Date;
+      anchor_key: string | null;
+      anchor_revision: number | null;
+      lease_token: string | null;
+      lease_until: Date | null;
+      lease_active: boolean;
+      deadline_open: boolean;
+    }>(
+      `SELECT id, request_id, request_revision, category_id, consent_policy, owner_generation,
+              mode, policy, status, deadline, anchor_key, anchor_revision, lease_token, lease_until,
+              (lease_token IS NOT NULL AND lease_until > statement_timestamp()) AS lease_active,
+              (deadline > statement_timestamp()) AS deadline_open
+         FROM geographic_match_job
+        WHERE id = $1
+        FOR UPDATE`,
+      [id],
+    );
+    if (!job) throw new FoundationError("conflict", "This job is no longer eligible for retry.");
+
+    const jobIsRealWorld = isRealWorldMatchingPolicy(job.policy);
+    if (
+      !isRetryableMatchingPolicy(job.policy) ||
+      job.mode !== runtime.mode ||
+      !runtime.leasablePolicies.includes(job.policy as (typeof runtime.leasablePolicies)[number]) ||
+      (jobIsRealWorld && runtime.kind !== "real_world") ||
+      (!jobIsRealWorld && runtime.kind !== "fixture") ||
+      !supportsConsumerQuotation(job.category_id)
+    ) {
+      throw new FoundationError("conflict", "This job is no longer eligible for retry.");
+    }
+
+    if (jobIsRealWorld && (locOp?.gen === null || locOp?.gen === undefined)) {
+      throw new FoundationError("forbidden", "Geographic location operator permission is required for real-world retry.");
+    }
+
+    if (job.status !== "failed" || job.lease_token !== null || job.lease_active || !job.deadline_open) {
+      throw new FoundationError("conflict", "This job is no longer eligible for retry.");
+    }
+
+    // Conflict-of-interest checks: operator cannot own the travel request or belong
+    // to any organization in the candidate cohort.
+    const selfRequest = await client.query(
+      `SELECT 1 FROM travel_request WHERE id = $1 AND customer_id = $2`,
+      [job.request_id, actor.id],
+    );
+    if (selfRequest.rowCount) {
+      throw new FoundationError("forbidden", "Operators cannot retry matching for their own travel requests.");
+    }
+    const candidateConflict = await client.query(
+      `SELECT 1 FROM geographic_match_candidate c
+         JOIN organization_membership m ON m.organization_id = c.organization_id
+        WHERE c.job_id = $1 AND m.user_id = $2
+        LIMIT 1`,
+      [job.id, actor.id],
+    );
+    if (candidateConflict.rowCount) {
+      throw new FoundationError("forbidden", "Operators cannot retry matching involving an associated supplier organization.");
+    }
+
+    // Revalidate request revision, owner authorization generation, and consent under FOR SHARE locks.
+    await requestScope(client, job.request_id, "share");
+    const ownerGeneration = await lockRequestOwner(client, job.request_id).catch((error: unknown) => {
+      if (error instanceof FoundationError && error.code === "missing") return null;
+      throw error;
+    });
+    await client.query(
+      `SELECT 1 FROM travel_opportunity_consent
+        WHERE request_id = $1 AND revision = $2 AND policy_version = $3
+        FOR SHARE`,
+      [job.request_id, job.request_revision, job.consent_policy],
+    );
+    const request = await requestScope(client, job.request_id, false);
+    if (
+      request.status !== "submitted" ||
+      !request.open ||
+      request.revision !== job.request_revision ||
+      request.policy !== job.consent_policy ||
+      request.consent !== "granted" ||
+      ownerGeneration !== job.owner_generation
+    ) {
+      throw new FoundationError("conflict", "This job is no longer eligible for retry.");
+    }
+
+    // Revalidate the bound geographic anchor revision so retry never reintroduces revoked/retired eligibility.
+    if (job.anchor_key !== null && job.anchor_revision !== null) {
+      const provenanceClause = jobIsRealWorld
+        ? `AND provenance <> 'reviewed-synthetic-fixture' AND accuracy_basis <> 'unknown'`
+        : `AND provenance = 'reviewed-synthetic-fixture'`;
+      const anchorCheck = await client.query(
+        `SELECT 1 FROM geographic_place
+          WHERE place_key = $1
+            AND revision = $2
+            AND verified_at IS NOT NULL
+            AND retired_at IS NULL
+            AND verification_status = 'verified'
+            AND NOT is_broad_centroid
+            AND precision_metres IS NOT NULL
+            AND precision_metres > 0
+            AND precision_metres <= 1000
+            ${provenanceClause}
+          FOR SHARE`,
+        [job.anchor_key, job.anchor_revision],
+      );
+      if (!anchorCheck.rowCount) {
+        throw new FoundationError("conflict", "The bound geographic anchor is no longer eligible for retry.");
+      }
+    }
+
+    await assertSessionCurrent();
+
+    // Preserves already-issued and skipped candidates; only resets the failed job row to queued.
     const { rowCount } = await client.query(
-      `UPDATE geographic_match_job SET status = 'queued',reason = NULL,attempts = 0,next_attempt_at = statement_timestamp()
-       WHERE id = $1 AND mode = $2 AND policy = 'service-50000-wgs84-fixture-v2'
-         AND category_id = ANY($3::text[]) AND status = 'failed' AND deadline > statement_timestamp()`, [id, mode, consumerQuotationCategories],
+      `UPDATE geographic_match_job
+          SET status = 'queued', reason = NULL, attempts = 0, next_attempt_at = statement_timestamp()
+        WHERE id = $1
+          AND mode = $2
+          AND status = 'failed'
+          AND lease_token IS NULL
+          AND (lease_until IS NULL OR lease_until <= statement_timestamp())
+          AND deadline > statement_timestamp()`,
+      [id, runtime.mode],
     );
     if (!rowCount) throw new FoundationError("conflict", "This job is no longer eligible for retry.");
-    await audit(client, actor, { type: "geographic_match", action: "retried", id });
+
+    await audit(client, actor, {
+      type: "geographic_match",
+      action: "retried",
+      id,
+      metadata: {
+        policy: job.policy,
+        requestId: job.request_id,
+        revision: job.request_revision,
+      },
+    });
   });
 }
 

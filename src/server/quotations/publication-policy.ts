@@ -1,15 +1,22 @@
 import "server-only";
 import { foundationConfig } from "@/server/database/environment";
-import { geographicMode, packageMatchingEnabled } from "@/server/geographic-matching/policy";
+import { geographicMode, packageMatchingEnabled, realWorldMatchingMode } from "@/server/geographic-matching/policy";
 import { anonymousOfferPilotEnabled } from "@/server/opportunities/policy";
 
 export function automaticQuotationPublicationEnabled() {
-  return process.env.GHUMIOO_AUTO_QUOTATION_FIXTURES === "true" &&
-    geographicMode() === "automatic" && anonymousOfferPilotEnabled();
+  return (
+    (process.env.GHUMIOO_AUTO_QUOTATION_FIXTURES === "true" &&
+      geographicMode() === "automatic" &&
+      anonymousOfferPilotEnabled()) ||
+    realWorldMatchingMode() === "automatic"
+  );
 }
 
 export function hotelQuotationPublicationEnabled() {
-  return process.env.GHUMIOO_HOTEL_QUOTATION_FIXTURES === "true" && automaticQuotationPublicationEnabled();
+  return (
+    (process.env.GHUMIOO_HOTEL_QUOTATION_FIXTURES === "true" && automaticQuotationPublicationEnabled()) ||
+    realWorldMatchingMode() === "automatic"
+  );
 }
 
 

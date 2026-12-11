@@ -2,7 +2,7 @@ import "server-only";
 import { submissionIssue, type RequestDraft } from "@/features/travel-requests/draft";
 import { consumerRoutingPolicy } from "@/features/travel-requests/routing-policy";
 import { foundationConfig } from "@/server/database/environment";
-import { geographicMode } from "@/server/geographic-matching/policy";
+import { activeMatchingRuntime } from "@/server/geographic-matching/policy";
 
 export function submissionEnabled() {
   return process.env.TRAVEL_REQUEST_SUBMISSION_ENABLED === "true" ||
@@ -10,7 +10,7 @@ export function submissionEnabled() {
 }
 
 export function requestSubmissionIssue(draft: RequestDraft) {
-  const issue = submissionIssue(draft, Boolean(geographicMode()));
+  const issue = submissionIssue(draft, Boolean(activeMatchingRuntime()));
   if (issue || foundationConfig()?.local) return issue;
 
   const routing = consumerRoutingPolicy(draft.services.map(line => line.category));

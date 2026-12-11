@@ -25,7 +25,7 @@ export async function retryFixtureJob(id: string): Promise<AccountFormState> {
       error: true,
       message: error instanceof FoundationError ? error.message : "Retry could not be queued.",
       ...(error instanceof FoundationError && error.code === "operator_mfa"
-        ? { reverifyHref: operatorSecurityLink(geographicOperationsPath, error.reason ?? "required") }
+        ? { reverifyHref: operatorSecurityLink(geographicOperationsPath, error.reason ?? "recent") }
         : {}),
     };
   }

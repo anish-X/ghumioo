@@ -73,7 +73,7 @@ GRANT INSERT (request_id, customer_id, request_revision, category_id, change_num
 
 GRANT SELECT ON geographic_place, supplier_operating_location, supplier_operating_scope, live_geographic_grant,
   geographic_match_job, geographic_match_candidate, geographic_fixture_operator TO :"runtime_role";
-GRANT INSERT (request_id,request_revision,category_id,service_line_id,consent_policy,owner_generation,mode,deadline,policy)
+GRANT INSERT (request_id,request_revision,category_id,service_line_id,consent_policy,owner_generation,mode,deadline,policy,anchor_key,anchor_revision)
   ON geographic_match_job TO :"runtime_role";
 GRANT INSERT (match_anchor) ON supplier_opportunity TO :"runtime_role";
 GRANT UPDATE (status,reason,attempts,next_attempt_at,lease_token,lease_until,cohort_at,
@@ -107,6 +107,7 @@ GRANT SELECT ON geographic_reference_import, geographic_admin_boundary, geograph
 GRANT SELECT, INSERT (location_id, branch_id, revision, action, actor_id, actor_role, notes)
   ON supplier_operating_location_event TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION lock_geographic_location_operator(text) TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION lock_geographic_fixture_operator(text) TO :"runtime_role";
 
 GRANT INSERT (submission_auth_generation, submission_membership_generation) ON supplier_quotation_revision TO :"runtime_role";
 GRANT SELECT ON quotation_fixture_staff, quotation_publication_event TO :"runtime_role";

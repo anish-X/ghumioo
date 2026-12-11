@@ -6,7 +6,7 @@ import { RequestEditor } from "@/components/travel-requests/request-editor";
 import { SourceNotice } from "@/components/travel-requests/source-notice";
 import { transportClock } from "@/features/catalogue/transport/search";
 import { requestsPath } from "@/features/travel-requests/planning";
-import { geographicMode } from "@/server/geographic-matching/policy";
+import { activeMatchingRuntime } from "@/server/geographic-matching/policy";
 import { protectedPage } from "@/server/auth/protected-page";
 import { readTravelRequest } from "@/server/travel-requests/requests";
 import { submissionEnabled } from "@/server/travel-requests/submission";
@@ -21,7 +21,7 @@ export default async function EditRequestPage({ params }: PageProps<"/account/tr
   return (
     <AccountPanel title="Plan your trip" intro="Save your progress to pick up where you left off.">
       {request.source === "bus-rentals" && <SourceNotice listingId={request.sourceListingId} />}
-      <RequestEditor id={id} initial={request.draft} version={request.revision} today={transportClock().date} canSubmit={submissionEnabled()} serviceMatching={Boolean(geographicMode())} />
+      <RequestEditor id={id} initial={request.draft} version={request.revision} today={transportClock().date} canSubmit={submissionEnabled()} serviceMatching={Boolean(activeMatchingRuntime())} />
     </AccountPanel>
   );
 }

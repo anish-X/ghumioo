@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { getDestination } from "@/config/destinations";
 import { matchingPath, matchingReasons } from "@/features/opportunities/contract";
 import { serviceContracts } from "@/features/service-scope/contract";
-import { geographicMode } from "@/server/geographic-matching/policy";
+import { activeMatchingRuntime } from "@/server/geographic-matching/policy";
 import { protectedPage } from "@/server/auth/protected-page";
 import { grantTestOpportunity, revokeTestOpportunity } from "@/server/opportunities/actions";
 import { reviewMatchingRequest } from "@/server/opportunities/operations";
@@ -31,7 +31,7 @@ export default async function ReviewMatching({ params, searchParams }: PageProps
     category, offset: start, historyOffset: historyStart, search, eligibility,
   }), path);
   const selected = result.category;
-  const geographic = geographicMode();
+  const geographic = activeMatchingRuntime()?.mode;
   const filters = { category: selected, q: search, eligibility };
   const candidateUrl = (page: number) => queueHref(path, { ...filters, offset: page, history: historyStart }) + "#candidate-title";
   const historyUrl = (page: number) => queueHref(path, { ...filters, offset: start, history: page }) + "#grant-history";

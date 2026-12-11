@@ -1,7 +1,7 @@
 import "server-only";
 import { requirePlatformAccess, withActor } from "@/server/auth/authorization";
 import { testOpportunityAccessEnabled } from "@/server/opportunities/policy";
-import { geographicMode } from "@/server/geographic-matching/policy";
+import { activeMatchingRuntime } from "@/server/geographic-matching/policy";
 import { hasGeographicOperator } from "@/server/geographic-matching/workspaces";
 import { quotationQueueCounts } from "@/server/quotations/oversight";
 
@@ -28,7 +28,7 @@ export function operationsOverview(headers: Headers) {
       `SELECT (SELECT count(*)::int FROM travel_request WHERE status = 'submitted') AS submitted,
          (SELECT count(*)::int FROM supplier_opportunity) AS issued`,
     );
-    const geographic = Boolean(geographicMode()) && await hasGeographicOperator(client, actor.id);
+    const geographic = Boolean(activeMatchingRuntime()) && await hasGeographicOperator(client, actor.id);
     const matchAttention = geographic ? (await client.query<{ count: number }>(
       `SELECT count(*)::int FROM geographic_match_job j
         JOIN travel_request r ON (r.id, r.revision) = (j.request_id, j.request_revision)

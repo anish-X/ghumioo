@@ -2,13 +2,14 @@ import "server-only";
 import type { PoolClient } from "pg";
 import { z } from "zod";
 import { getDestination } from "@/config/destinations";
+import { isRealWorldMatchingPolicy } from "@/features/geographic-matching/policy";
 import { operatingScopeEligible } from "@/features/geographic-matching/eligibility";
 import { distanceWithinRadius, geodesicMetres } from "@/features/geographic-matching/geodesic";
 import { packageOpportunityPolicy } from "@/features/opportunities/contract";
 import { attributesIssue } from "@/features/service-scope/contract";
 import { draftPlaceSchema } from "@/features/travel-requests/draft";
 import { withActor } from "@/server/auth/authorization";
-import { branchActive, branchJoin, branchProjection, lockGrantGeography, verifiedPlace, type Branch, type Place } from "@/server/geographic-matching/geography";
+import { branchActive, branchJoin, branchProjection, lockGrantGeography, verifiedPlace, type Branch, type Place, type ProvenanceMode } from "@/server/geographic-matching/geography";
 import { packageMatchingEnabled } from "@/server/geographic-matching/policy";
 import { lockOrganization, organizationId, parse, type Organization } from "@/server/organizations/policy";
 import { supplierMatch } from "./matching";
@@ -59,22 +60,36 @@ function packageBranchEligible(service: PackageScope["services"][number], branch
   });
 }
 
-export async function packageProviderMatch(client: PoolClient, scope: PackageScope,
-  candidate: { organizationId: string; locationId: string }, anchor: Place, cutoff: Date, lock: boolean) {
+export async function packageProviderMatch(
+  client: PoolClient,
+  scope: PackageScope,
+  candidate: { organizationId: string; locationId: string },
+  anchor: Place,
+  cutoff: Date,
+  lock: boolean,
+  provenanceMode: ProvenanceMode = "any",
+) {
   const categories = scope.services.map(line => line.category);
   const { rows: [review] } = await client.query<{ applicationId: string; applicationRevision: number }>(
     `SELECT p.application_id AS "applicationId",p.application_revision AS "applicationRevision"
      FROM consumer_package_provider p JOIN organization o ON o.id=p.organization_id
      JOIN supplier_application a ON (a.id,a.organization_id)=(p.application_id,p.organization_id)
      JOIN supplier_application_event e ON (e.application_id,e.version,e.revision)=(a.id,a.version,p.application_revision) AND e.action='approve'
-     WHERE p.organization_id=$1 AND o.type='supplier' AND o.status='active'
-       AND p.approved_at<=$2 AND p.revoked_at IS NULL AND p.categories @> $3::text[]`,
+     WHERE p.organization_id=$1 AND o.type='supplier' AND o.status='active' AND a.status='approved'
+       AND p.approved_at<=$2 AND p.revoked_at IS NULL AND p.categories @> $3::text[]
+     ${lock ? "FOR SHARE OF a" : ""}`,
     [candidate.organizationId,cutoff,categories],
   );
   if (!review) return;
+  const provenanceClause =
+    provenanceMode === "real_world"
+      ? `AND b.location_provenance <> 'reviewed-synthetic-fixture' AND p.provenance <> 'reviewed-synthetic-fixture'`
+      : provenanceMode === "synthetic"
+        ? `AND b.location_provenance = 'reviewed-synthetic-fixture' AND p.provenance = 'reviewed-synthetic-fixture'`
+        : "";
   const { rows: branches } = await client.query<Branch & {category: string}>(
     `SELECT ${branchProjection},s.category_id AS category ${branchJoin}
-     WHERE (b.id,b.organization_id)=($1,$2) AND ${branchActive}
+     WHERE (b.id,b.organization_id)=($1,$2) AND ${branchActive} ${provenanceClause}
        AND s.category_id=ANY($3::text[]) AND p.verified_at<=$4 AND b.approved_at<=$4 AND s.approved_at<=$4
      ORDER BY s.category_id ${lock ? "FOR SHARE OF p,b,s" : ""}`,
     [candidate.locationId,candidate.organizationId,categories,cutoff],
@@ -122,13 +137,14 @@ export async function lockLivePackage(client: PoolClient, org: Organization, id:
   const request = await requestScope(client,target.requestId,false);
   const { rows: [grant] } = await client.query<{
     locationId: string; applicationId: string; applicationRevision: number; expiresAt: Date; cutoff: Date;
-    anchorKey: string; anchorRevision: number; sharedAt: Date;
+    anchorKey: string; anchorRevision: number; sharedAt: Date; matchPolicy: string;
   }>(
     `SELECT g.operating_location_id AS "locationId",g.application_id AS "applicationId",g.application_revision AS "applicationRevision",
        LEAST(g.expires_at,c.expires_at,j.deadline,
          (SELECT min(consumer_line_deadline(q.updated_at,r.departure_date,l.service_schedule))
           FROM travel_request_service l WHERE (l.request_id,l.revision)=(q.id,q.revision))) AS "expiresAt",
-       j.cohort_at AS cutoff,j.anchor_key AS "anchorKey",j.anchor_revision AS "anchorRevision",g.created_at AS "sharedAt"
+       j.cohort_at AS cutoff,j.anchor_key AS "anchorKey",j.anchor_revision AS "anchorRevision",g.created_at AS "sharedAt",
+       j.policy AS "matchPolicy"
      FROM supplier_opportunity g JOIN travel_request q ON (q.id,q.revision)=(g.request_id,g.revision)
      JOIN travel_request_revision r ON (r.request_id,r.revision)=(q.id,q.revision)
      JOIN "user" owner_account ON owner_account.id=q.customer_id
@@ -141,9 +157,10 @@ export async function lockLivePackage(client: PoolClient, org: Organization, id:
   );
   if (!grant || !request.open || request.consent !== "granted" || !await lockGrantGeography(client,id)) throw unavailable();
   const scope = await packageScope(client,target.requestId,request);
-  const anchor = await verifiedPlace(client,grant.anchorKey,grant.cutoff);
+  const provenanceMode: ProvenanceMode = isRealWorldMatchingPolicy(grant.matchPolicy) ? "real_world" : "synthetic";
+  const anchor = await verifiedPlace(client,grant.anchorKey,grant.cutoff,{ provenanceMode, revision: grant.anchorRevision });
   if (!scope || !anchor || anchor.key !== scope.start || anchor.revision !== grant.anchorRevision) throw unavailable();
-  const match = await packageProviderMatch(client,scope,{ organizationId: org.id, locationId: grant.locationId },anchor,grant.cutoff,true);
+  const match = await packageProviderMatch(client,scope,{ organizationId: org.id, locationId: grant.locationId },anchor,grant.cutoff,true,provenanceMode);
   const { rows: [clock] } = await client.query<{ now: Date }>("SELECT clock_timestamp() AS now");
   if (!match || match.applicationId !== grant.applicationId || match.applicationRevision !== grant.applicationRevision ||
       !clock || grant.expiresAt <= clock.now) throw unavailable();

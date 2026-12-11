@@ -4,7 +4,7 @@ import type { PoolClient } from "pg";
 import { z } from "zod";
 import { opportunityCategory, opportunityPolicies, testOpportunityPolicy, type OpportunityCategory } from "@/features/opportunities/contract";
 import { requireGeographicOperator } from "@/server/geographic-matching/workspaces";
-import { geographicMode } from "@/server/geographic-matching/policy";
+import { activeMatchingRuntime } from "@/server/geographic-matching/policy";
 import { limitAccountOperation } from "@/server/accounts/operation-limit";
 import { FoundationError, requirePlatformAccess, requireUnconflictedOperator, withActor } from "@/server/auth/authorization";
 import { audit } from "@/server/database/audit";
@@ -159,7 +159,7 @@ export function createOpportunityGrant(headers: Headers, input: unknown) {
     const line = (await requestLines(client, requestId, request)).find((service) => service.category === category);
     if (!line?.projection) throw new FoundationError("invalid", "This service cannot be shared under the current policy.");
     const geographic = await client.query("SELECT 1 FROM geographic_match_job WHERE service_line_id = $1", [line.id]);
-    if (geographicMode() || geographic.rowCount || request.policy !== testOpportunityPolicy) throw new FoundationError("forbidden", "This scope uses geographic jobs. Review or retry the match instead.");
+    if (activeMatchingRuntime() || geographic.rowCount || request.policy !== testOpportunityPolicy) throw new FoundationError("forbidden", "This scope uses geographic jobs. Review or retry the match instead.");
     const match = await supplierMatch(client, org.id, line);
     if (!match?.eligible || !match.applicationId || !match.applicationRevision) {
       throw new FoundationError("forbidden", "This organization does not qualify for the selected service.");

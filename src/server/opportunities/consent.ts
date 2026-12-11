@@ -6,15 +6,16 @@ import { opportunityConsentPolicies, packageOpportunityPolicy, serviceOpportunit
 import { consumerRoutingPolicy } from "@/features/travel-requests/routing-policy";
 import { limitAccountOperation } from "@/server/accounts/operation-limit";
 import { FoundationError, withActor } from "@/server/auth/authorization";
+import { resolveAndLockRealWorldRequestAnchors } from "@/server/geographic-matching/anchors";
 import { enqueueGeographicMatch } from "@/server/geographic-matching/matcher";
-import { geographicMode, packageMatchingEnabled } from "@/server/geographic-matching/policy";
+import { activeMatchingRuntime, packageMatchingEnabled, realWorldMatchingMode } from "@/server/geographic-matching/policy";
 import { audit } from "@/server/database/audit";
 import { parse } from "@/server/organizations/policy";
 import { requireOpportunityOrigin, requireTestOpportunityAccess } from "./policy";
 import { opportunityRevision, requestLines, requestScope } from "./requests";
 
 async function activeConsentPolicy(client: PoolClient, id: string, revision: number) {
-  if (!geographicMode()) return testOpportunityPolicy;
+  if (!activeMatchingRuntime()) return testOpportunityPolicy;
   if (packageMatchingEnabled()) {
     const { rows } = await client.query<{ category_id: string }>(
       "SELECT category_id FROM travel_request_service WHERE (request_id,revision)=($1,$2)", [id,revision],
@@ -63,13 +64,21 @@ export function changeOpportunityConsent(headers: Headers, input: unknown) {
 
     if (decision === "agree") {
       await limitAccountOperation(client, actor.id, "opportunity_consent", 8, "Too many consent changes. Try again in a minute.");
+      const realWorldAnchors = realWorldMatchingMode()
+        ? await resolveAndLockRealWorldRequestAnchors(client, id, revision)
+        : undefined;
+      if (realWorldAnchors && realWorldAnchors.consentPolicy !== policy) {
+        throw new FoundationError("conflict", "The sharing terms changed. Reload to review them.");
+      }
       const { rowCount } = await client.query(
         `INSERT INTO travel_opportunity_consent (request_id, revision, policy_version, granted_by, granted_at, expires_at)
          SELECT $1, $2, $3, $4, statement_timestamp(), $5::timestamptz WHERE $5 > statement_timestamp()`,
         [id, revision, policy, actor.id, current.deadline],
       );
       if (!rowCount) throw new FoundationError("conflict", "Consent is no longer available for this revision.");
-      if (policy !== testOpportunityPolicy) await enqueueGeographicMatch(client, id, revision, policy, current.deadline, actor.id);
+      if (policy !== testOpportunityPolicy) {
+        await enqueueGeographicMatch(client, id, revision, policy, current.deadline, actor.id, realWorldAnchors);
+      }
     } else {
       await client.query(
         `UPDATE travel_opportunity_consent SET withdrawn_at = clock_timestamp()

@@ -7,12 +7,13 @@ import { MutationForm } from "@/components/accounts/mutation-form";
 import { OperatorLocationReview } from "@/components/geographic-matching/operator-location-review";
 import { opportunityCategoryName } from "@/components/opportunities/details";
 import { OperationsPage, OperationsPanel } from "@/components/operations/layout";
+import { isPackageMatchingPolicy, isRetryableMatchingPolicy, isServiceMatchingPolicy } from "@/features/geographic-matching/policy";
 import { opportunityCategory } from "@/features/opportunities/contract";
 import { serviceLocationLabels } from "@/features/geographic-matching/service-location";
 import { protectedPage } from "@/server/auth/protected-page";
 import { retryFixtureJob, revokeGeographicLocation } from "@/server/geographic-matching/actions";
 import { readOperatorLocationQueue } from "@/server/geographic-matching/locations";
-import { geographicMode } from "@/server/geographic-matching/policy";
+import { activeMatchingRuntime } from "@/server/geographic-matching/policy";
 import { geographicOperationsPath, readGeographicOperations } from "@/server/geographic-matching/workspaces";
 
 const readable = (value: string) => value.replaceAll("_", " ");
@@ -21,11 +22,11 @@ export default async function GeographicFixtureOperations({ searchParams }: Page
   const [{ run }, requestHeaders] = await Promise.all([searchParams, headers()]);
   if (run !== undefined && !z.uuid().safeParse(run).success) notFound();
   const id = typeof run === "string" ? run : undefined;
-  const fixtureMatchingActive = Boolean(geographicMode());
+  const matchingActive = Boolean(activeMatchingRuntime());
 
   const [queue, fixtureOps] = await Promise.all([
     protectedPage(readOperatorLocationQueue(requestHeaders), geographicOperationsPath),
-    fixtureMatchingActive
+    matchingActive
       ? readGeographicOperations(requestHeaders, id).catch(() => null)
       : Promise.resolve(null),
   ]);
@@ -100,22 +101,25 @@ export default async function GeographicFixtureOperations({ searchParams }: Page
               <ul className="divide-y">
                 {fixtureOps.jobs.map((job) => {
                   const category = opportunityCategory.safeParse(job.category).data;
-                  const servicePolicy = job.policy === "service-50000-wgs84-fixture-v2";
+                  const servicePolicy = isServiceMatchingPolicy(job.policy);
+                  const packagePolicy = isPackageMatchingPolicy(job.policy);
+                  const serviceAnchor = servicePolicy || packagePolicy;
+                  const retryable = isRetryableMatchingPolicy(job.policy);
                   return (
                     <li key={job.id} className="space-y-2 py-3">
                       <h3 className="font-semibold">
                         {category ? opportunityCategoryName(category) : "Requested service"} · {readable(job.status)}
                       </h3>
                       <p className="text-label text-muted-foreground">
-                        Run {job.id.slice(0, 8)} · {job.mode}
+                        Run {job.id.slice(0, 8)} · {job.mode} · {job.policy}
                       </p>
                       <p className="text-label">
-                        {servicePolicy && category ? serviceLocationLabels[category] : "Historical trip origin"} · {job.locality ?? "Unresolved"}
+                        {packagePolicy ? "Trip starting location" : servicePolicy && category ? serviceLocationLabels[category] : "Historical trip origin"} · {job.locality ?? "Unresolved"}
                       </p>
                       <p className="text-label">
-                        {servicePolicy ? job.service : job.origin} eligible suppliers · {job.issued} issued
+                        {serviceAnchor ? job.service : job.origin} eligible suppliers · {job.issued} issued
                         {id && <> · {job.skipped} skipped after revalidation</>}
-                        {!servicePolicy && <> · {job.alternate} historical shadow candidates</>}
+                        {!serviceAnchor && <> · {job.alternate} historical shadow candidates</>}
                       </p>
                       {job.reason && <p className="text-label">{readable(job.reason)}</p>}
                       {!id && (
@@ -128,7 +132,7 @@ export default async function GeographicFixtureOperations({ searchParams }: Page
                           View match run details
                         </Link>
                       )}
-                      {job.status === "failed" && servicePolicy && (
+                      {job.status === "failed" && retryable && (
                         <MutationForm action={retryFixtureJob.bind(null, job.id)} label="Retry match" />
                       )}
                     </li>

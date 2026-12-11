@@ -1,16 +1,64 @@
 import "server-only";
+import {
+  evaluateFixtureMatchingGate,
+  evaluateRealWorldMatchingGate,
+  fixturePackageMatchingPolicy,
+  fixtureServiceMatchingPolicy,
+  legacyFixtureMatchingPolicy,
+  realWorldPackageMatchingPolicy,
+  realWorldServiceMatchingPolicy,
+  type GeographicMatchingMode,
+  type GeographicMatchingPolicy,
+} from "@/features/geographic-matching/policy";
 import { foundationConfig } from "@/server/database/environment";
 import { testOpportunityAccessEnabled } from "@/server/opportunities/policy";
 
-export function geographicMode() {
-  const mode = process.env.GHUMIOO_GEO_FIXTURES;
-  if (mode !== "automatic" && mode !== "shadow") return;
-  const config = foundationConfig();
-  if (!config?.local || !testOpportunityAccessEnabled()) return;
-  const loopback = new Set(["127.0.0.1", "localhost", "[::1]"]);
-  if (!loopback.has(config.database.hostname) || !loopback.has(config.smtp.hostname) ||
-      config.smtp.protocol !== "smtp:" || config.smtp.username || config.smtp.password) return;
-  return mode;
+export type ActiveMatchingRuntime = {
+  mode: GeographicMatchingMode;
+  kind: "real_world" | "fixture";
+  packageEnabled: boolean;
+  servicePolicy: typeof realWorldServiceMatchingPolicy | typeof fixtureServiceMatchingPolicy;
+  packagePolicy: typeof realWorldPackageMatchingPolicy | typeof fixturePackageMatchingPolicy;
+  leasablePolicies: readonly GeographicMatchingPolicy[];
+};
+
+export function geographicMode(): GeographicMatchingMode | undefined {
+  return evaluateFixtureMatchingGate(process.env, foundationConfig(), testOpportunityAccessEnabled());
+}
+
+export function realWorldMatchingMode(): GeographicMatchingMode | undefined {
+  return evaluateRealWorldMatchingGate(process.env, foundationConfig(), testOpportunityAccessEnabled());
+}
+
+export function activeMatchingRuntime(): ActiveMatchingRuntime | undefined {
+  const realWorld = realWorldMatchingMode();
+  if (realWorld) {
+    return {
+      mode: realWorld,
+      kind: "real_world",
+      packageEnabled: true,
+      servicePolicy: realWorldServiceMatchingPolicy,
+      packagePolicy: realWorldPackageMatchingPolicy,
+      leasablePolicies: [realWorldServiceMatchingPolicy, realWorldPackageMatchingPolicy],
+    };
+  }
+  const fixture = geographicMode();
+  if (fixture) {
+    const packageEnabled = process.env.GHUMIOO_PACKAGE_FIXTURES === "true";
+    return {
+      mode: fixture,
+      kind: "fixture",
+      packageEnabled,
+      servicePolicy: fixtureServiceMatchingPolicy,
+      packagePolicy: fixturePackageMatchingPolicy,
+      leasablePolicies: [
+        legacyFixtureMatchingPolicy,
+        fixtureServiceMatchingPolicy,
+        ...(packageEnabled ? [fixturePackageMatchingPolicy] : []),
+      ],
+    };
+  }
+  return undefined;
 }
 
 export function fixtureBatchSize() {
@@ -19,7 +67,7 @@ export function fixtureBatchSize() {
 }
 
 export function packageMatchingEnabled() {
-  return process.env.GHUMIOO_PACKAGE_FIXTURES === "true" && Boolean(geographicMode());
+  return Boolean(activeMatchingRuntime()?.packageEnabled);
 }
 
 /**

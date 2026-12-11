@@ -105,6 +105,6 @@ export function projectRequestLine(line: RequestLineInput, request: RequestProje
       ...(schedule.dates?.mode === "flexible" ? { durationDays: schedule.dates.durationDays } : {}),
     } } : {}),
   }).data;
-  return { id: line.line_id, category, party, matchingLocation: service?.anchor, quantity: line.quantity, required: line.required, destinations, projection,
+  return { id: line.line_id, category, party, matchingLocation: service?.anchor, rawMatchingLocation: line.matching_location, quantity: line.quantity, required: line.required, destinations, projection,
     attributes: attributes ?? {} };
 }

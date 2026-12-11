@@ -6,7 +6,7 @@ import { SignOutButton } from "@/components/accounts/session-controls";
 import { PrivateLink } from "@/components/authenticated/private-link";
 import { WorkspaceColumns, WorkspaceHeader, workspaceLink } from "@/components/authenticated/workspace-shell";
 import { OperationsNavigation } from "@/components/operations/navigation";
-import { geographicMode, geographicVerificationEnabled } from "@/server/geographic-matching/policy";
+import { activeMatchingRuntime, geographicVerificationEnabled } from "@/server/geographic-matching/policy";
 import { hasLocationVerificationOperator } from "@/server/geographic-matching/locations";
 import { hasGeographicOperator } from "@/server/geographic-matching/workspaces";
 import { FoundationError, hasPlatformAccess, withActor } from "@/server/auth/authorization";
@@ -26,8 +26,8 @@ export default async function OperationsLayout({ children }: { children: ReactNo
     const quotations = Boolean(await quotationStaff(client, actor.id));
     const checkout = await checkoutStaff(client, actor.id);
     if (!platform && !quotations && !checkout) return null;
-    const geographic = platform && Boolean(geographicMode()) && await hasGeographicOperator(client, actor.id);
-    const locationVerification = platform && (geographicVerificationEnabled() || Boolean(geographicMode())) && await hasLocationVerificationOperator(client, actor.id);
+    const geographic = platform && Boolean(activeMatchingRuntime()) && await hasGeographicOperator(client, actor.id);
+    const locationVerification = platform && (geographicVerificationEnabled() || Boolean(activeMatchingRuntime())) && await hasLocationVerificationOperator(client, actor.id);
     return { name: actor.name, platform, quotations, checkout, geographic, locationVerification };
   }).catch((error: unknown) => {
     if (error instanceof FoundationError && (error.code === "unauthenticated" || error.code === "forbidden")) return null;

@@ -9,7 +9,11 @@ import { requestStatusLabels } from "@/features/travel-requests/planning";
 import { limitAccountOperation } from "@/server/accounts/operation-limit";
 import { audit } from "@/server/database/audit";
 import { FoundationError, withActor } from "@/server/auth/authorization";
+import { resolveAndLockRealWorldRequestAnchors } from "@/server/geographic-matching/anchors";
+import { enqueueGeographicMatch } from "@/server/geographic-matching/matcher";
+import { realWorldMatchingMode } from "@/server/geographic-matching/policy";
 import { customerQuotationComparisonEnabled, requireOpportunityOrigin } from "@/server/opportunities/policy";
+import { requestScope } from "@/server/opportunities/requests";
 import { planningSeed } from "./seed";
 import { requestSubmissionIssue, submissionEnabled } from "./submission";
 
@@ -203,6 +207,42 @@ export async function saveTravelRequest(headers: Headers, id: string, value: unk
   });
 }
 
+async function persistRealWorldSubmission(
+  client: PoolClient,
+  actor: Parameters<typeof audit>[1],
+  requestId: string,
+  revision: number,
+  anchors: Awaited<ReturnType<typeof resolveAndLockRealWorldRequestAnchors>>,
+) {
+  const submitted = await requestScope(client, requestId, false, actor.id);
+  if (!submitted.open) {
+    throw new FoundationError("conflict", "This request deadline is no longer open for submission.");
+  }
+  const { rowCount } = await client.query(
+    `INSERT INTO travel_opportunity_consent (request_id, revision, policy_version, granted_by, granted_at, expires_at)
+     SELECT $1, $2, $3, $4, statement_timestamp(), $5::timestamptz WHERE $5 > statement_timestamp()`,
+    [requestId, revision, anchors.consentPolicy, actor.id, submitted.deadline],
+  );
+  if (!rowCount) {
+    throw new FoundationError("conflict", "Consent could not be recorded for this submitted revision.");
+  }
+  await enqueueGeographicMatch(
+    client,
+    requestId,
+    revision,
+    anchors.consentPolicy,
+    submitted.deadline,
+    actor.id,
+    anchors,
+  );
+  await audit(client, actor, {
+    type: "opportunity_consent",
+    action: "granted",
+    id: requestId,
+    metadata: { revision, policy: anchors.consentPolicy },
+  });
+}
+
 export function transitionTravelRequest(headers: Headers, id: string, operation: unknown, expected: unknown) {
   return withActor(headers, async (client, actor) => {
     const request = await ownedRequest(client, actor.id, id, true);
@@ -214,13 +254,20 @@ export function transitionTravelRequest(headers: Headers, id: string, operation:
     if (request.status === "cancelled" || (action === "submit" && request.status !== "draft")) {
       throw new FoundationError("conflict", "This request cannot change to that status.");
     }
+    let realWorldAnchors: Awaited<ReturnType<typeof resolveAndLockRealWorldRequestAnchors>> | undefined;
     if (action === "submit") {
       if (!submissionEnabled()) throw new FoundationError("forbidden", "Request submission is currently closed.");
       const issue = requestSubmissionIssue(await readDraft(client, request));
       if (issue) throw new FoundationError("invalid", issue);
+      if (realWorldMatchingMode()) {
+        realWorldAnchors = await resolveAndLockRealWorldRequestAnchors(client, request.id, request.revision);
+      }
       await limitAccountOperation(client, actor.id, "travel_request_submit", 4, "Too many changes. Try again in a minute.");
     }
     await client.query("UPDATE travel_request SET status = $2, updated_at = clock_timestamp() WHERE id = $1", [request.id, next]);
+    if (action === "submit" && realWorldAnchors) {
+      await persistRealWorldSubmission(client, actor, request.id, request.revision, realWorldAnchors);
+    }
     if (action === "cancel" && request.status === "submitted") {
       await client.query("DELETE FROM travel_request_replacement WHERE request_id = $1", [request.id]);
     }
@@ -294,10 +341,16 @@ export async function changeReplacementDraft(headers: Headers, id: unknown, valu
       if (!submissionEnabled()) throw new FoundationError("forbidden", "Request submission is currently closed.");
       const issue = requestSubmissionIssue(parse(draftSchema, await readDraft(client, current)));
       if (issue) throw new FoundationError("invalid", issue);
+      const realWorldAnchors = realWorldMatchingMode()
+        ? await resolveAndLockRealWorldRequestAnchors(client, request.id, current.revision)
+        : undefined;
       await limitAccountOperation(client, actor.id, "travel_request_submit", 4, "Too many changes. Try again in a minute.");
       // Consent, grants, offers and preferences are tied to the former active revision.
       // Switching the pointer closes all of them in the same commit.
       await client.query("UPDATE travel_request SET revision = $2, updated_at = clock_timestamp() WHERE id = $1", [request.id, current.revision]);
+      if (realWorldAnchors) {
+        await persistRealWorldSubmission(client, actor, request.id, current.revision, realWorldAnchors);
+      }
     }
     await client.query("DELETE FROM travel_request_replacement WHERE request_id = $1", [request.id]);
     await audit(client, actor, {

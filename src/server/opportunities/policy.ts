@@ -1,4 +1,5 @@
 import "server-only";
+import { evaluateRealWorldMatchingGate } from "@/features/geographic-matching/policy";
 import { FoundationError } from "@/server/auth/authorization";
 import { foundationConfig } from "@/server/database/environment";
 
@@ -17,8 +18,11 @@ export function customerQuotationComparisonEnabled() {
 }
 
 export function anonymousOfferPilotEnabled() {
-  return customerQuotationComparisonEnabled() ||
-    (process.env.GHUMIOO_ANONYMOUS_OFFER_FIXTURES === "true" && testOpportunityAccessEnabled());
+  if (customerQuotationComparisonEnabled()) return true;
+  const access = testOpportunityAccessEnabled();
+  if (!access) return false;
+  if (process.env.GHUMIOO_ANONYMOUS_OFFER_FIXTURES === "true") return true;
+  return evaluateRealWorldMatchingGate(process.env, foundationConfig(), access) === "automatic";
 }
 
 export function requireTestOpportunityAccess() {

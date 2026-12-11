@@ -1,5 +1,6 @@
 import "server-only";
 import type { PoolClient } from "pg";
+import { isRealWorldMatchingPolicy, realWorldMatchingPolicies } from "@/features/geographic-matching/policy";
 import { FoundationError } from "@/server/auth/authorization";
 import { transaction } from "@/server/database/connection";
 import { foundationConfig } from "@/server/database/environment";
@@ -44,10 +45,14 @@ export async function leaseMarketplaceDelivery() {
          lease_until = statement_timestamp() + interval '30 seconds'
        FROM (SELECT d.notice_id,d.channel FROM marketplace_notice_delivery d
          JOIN marketplace_notice n ON n.id = d.notice_id JOIN supplier_opportunity g ON g.id = n.opportunity_id
-         WHERE consumer_quote_category(g.category_id) AND d.state IN ('queued','retry') AND due_at <= statement_timestamp()
+         LEFT JOIN geographic_match_job j ON j.id = g.match_job_id
+         WHERE consumer_quote_category(g.category_id)
+           AND (j.policy IS NULL OR NOT (j.policy = ANY($1::text[])))
+           AND d.state IN ('queued','retry') AND due_at <= statement_timestamp()
          ORDER BY due_at,notice_id,channel LIMIT 1 FOR UPDATE OF d SKIP LOCKED) due
        WHERE (d.notice_id,d.channel) = (due.notice_id,due.channel)
        RETURNING d.notice_id,d.channel,d.lease_token,d.attempts`,
+      [realWorldMatchingPolicies],
     );
     return delivery;
   });
@@ -95,9 +100,11 @@ async function submitFixtureNotice(delivery: Delivery, email: string) {
 export async function dispatchMarketplaceDelivery(delivery: Delivery) {
   if (geographicMode() !== "automatic") return;
   return transaction(async client => {
-    const { rows: [job] } = await client.query<{ organization_id: string; opportunity_id: string; recipient_id: string }>(
-      `SELECT n.organization_id,n.opportunity_id,n.recipient_id FROM marketplace_notice_delivery d
+    const { rows: [job] } = await client.query<{ organization_id: string; opportunity_id: string; recipient_id: string; match_policy: string | null }>(
+      `SELECT n.organization_id,n.opportunity_id,n.recipient_id,j.policy AS match_policy FROM marketplace_notice_delivery d
        JOIN marketplace_notice n ON n.id = d.notice_id
+       JOIN supplier_opportunity g ON g.id = n.opportunity_id
+       LEFT JOIN geographic_match_job j ON j.id = g.match_job_id
        WHERE (d.notice_id,d.channel,d.lease_token,d.state) = ($1,$2,$3,'sending')
          AND d.lease_until > statement_timestamp() FOR UPDATE OF d`,
       [delivery.notice_id, delivery.channel, delivery.lease_token],
@@ -111,6 +118,7 @@ export async function dispatchMarketplaceDelivery(delivery: Delivery) {
        WHERE (notice_id,channel,lease_token) = ($1,$2,$3)`,
       [delivery.notice_id, delivery.channel, delivery.lease_token, state, reason, ref, Number(attempt)],
     );
+    if (job.match_policy && isRealWorldMatchingPolicy(job.match_policy)) return save("suppressed", "scope_closed");
     const org = await lockOrganization(client, job.organization_id, "read");
     const grant = await lockLiveOpportunity(client, org, job.opportunity_id).catch((error: unknown) => {
       if (error instanceof FoundationError && error.code === "missing") return null;
@@ -171,8 +179,12 @@ export async function runMarketplaceDelivery() {
   const { rows } = await transaction(client => client.query<{ notice_id: string }>(
     `SELECT d.notice_id FROM marketplace_notice_delivery d JOIN marketplace_notice n ON n.id=d.notice_id
      JOIN supplier_opportunity g ON g.id=n.opportunity_id
-     WHERE consumer_quote_category(g.category_id) AND d.channel = 'sms' AND d.state = 'accepted'
+     LEFT JOIN geographic_match_job j ON j.id=g.match_job_id
+     WHERE consumer_quote_category(g.category_id)
+       AND (j.policy IS NULL OR NOT (j.policy = ANY($1::text[])))
+       AND d.channel = 'sms' AND d.state = 'accepted'
      AND accepted_at <= statement_timestamp() - interval '1 second' ORDER BY accepted_at,notice_id LIMIT 10`,
+    [realWorldMatchingPolicies],
   ));
   for (const { notice_id } of rows) await applyFixtureSmsReceipt(notice_id, `fixture-delivered:${notice_id}`, "delivered");
 }

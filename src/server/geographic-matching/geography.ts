@@ -14,12 +14,17 @@ import { rankNearestOrganizationBranches, type OperatingScope } from "@/features
 export type Place = Point & { key: string; revision: number; provenance?: string };
 export type Branch = OperatingScope & Point & { locationId: string; organizationId: string; provenance?: string };
 export type RankedBranch = Branch & { distance: number };
+export type ProvenanceMode = "any" | "real_world" | "synthetic";
 
 export async function verifiedPlace(
   client: PoolClient,
   key: string | null,
   cutoff: Date,
-  options?: { provenanceMode?: "any" | "real_world" | "synthetic" },
+  options?: {
+    provenanceMode?: ProvenanceMode;
+    revision?: number | null;
+    lock?: boolean;
+  },
 ) {
   if (!key) return;
   const mode = options?.provenanceMode ?? "any";
@@ -29,6 +34,13 @@ export async function verifiedPlace(
       : mode === "synthetic"
         ? `AND provenance = 'reviewed-synthetic-fixture'`
         : "";
+  const params: unknown[] = [key, cutoff];
+  let revisionClause = "";
+  if (options?.revision !== undefined && options.revision !== null) {
+    params.push(options.revision);
+    revisionClause = `AND revision = $${params.length}`;
+  }
+  const lockClause = options?.lock ? "FOR SHARE" : "";
   const { rows: [place] } = await client.query<Place>(
     `SELECT place_key AS key, revision, latitude, longitude, provenance
        FROM geographic_place
@@ -41,8 +53,10 @@ export async function verifiedPlace(
         AND precision_metres IS NOT NULL
         AND precision_metres > 0
         AND precision_metres <= 1000
-        ${provenanceClause}`,
-    [key, cutoff],
+        ${provenanceClause}
+        ${revisionClause}
+        ${lockClause}`,
+    params,
   );
   if (!place || !isNepalPoint(place)) return;
   return place;
@@ -63,6 +77,7 @@ export const branchJoin = `FROM geographic_place p
 
 export const branchActive = `p.verified_at IS NOT NULL AND p.retired_at IS NULL
   AND p.verification_status = 'verified' AND NOT p.is_broad_centroid
+  AND (p.provenance = 'reviewed-synthetic-fixture' OR p.accuracy_basis <> 'unknown')
   AND b.approved_at IS NOT NULL AND b.revoked_at IS NULL AND b.status = 'approved'
   AND s.revoked_at IS NULL
   AND (p.provenance = 'reviewed-synthetic-fixture') = (b.location_provenance = 'reviewed-synthetic-fixture')
@@ -115,15 +130,31 @@ export async function nearbyBranches(
   anchor: Place,
   category: OpportunityCategory,
   cutoff: Date,
+  options?: {
+    provenanceMode?: "real_world" | "synthetic";
+    /** Native PostGIS stays disabled for real-world matching unless explicitly opted in after parity verification. */
+    allowNativePostGis?: boolean;
+  },
 ): Promise<RankedBranch[]> {
   if (!isNepalPoint(anchor)) return [];
-  const syntheticOnly = anchor.provenance === undefined || anchor.provenance === "reviewed-synthetic-fixture";
-  const spatialIndex = syntheticOnly ? "geographic_place_spheroid" : "supplier_operating_location_spheroid";
-  const { rows: [backend] } = await client.query<{ spatial: boolean }>(
-    `SELECT to_regclass($1) IS NOT NULL AS spatial`,
-    [spatialIndex],
-  );
-  const native = backend?.spatial === true;
+  const anchorIsSynthetic = anchor.provenance === undefined || anchor.provenance === "reviewed-synthetic-fixture";
+  if (options?.provenanceMode === "real_world" && anchorIsSynthetic) return [];
+  if (options?.provenanceMode === "synthetic" && !anchorIsSynthetic) return [];
+  const syntheticOnly = options?.provenanceMode ? options.provenanceMode === "synthetic" : anchorIsSynthetic;
+
+  let native = false;
+  if (syntheticOnly) {
+    const { rows: [backend] } = await client.query<{ spatial: boolean }>(
+      `SELECT to_regclass('geographic_place_spheroid') IS NOT NULL AS spatial`,
+    );
+    native = backend?.spatial === true;
+  } else if (options?.allowNativePostGis === true) {
+    const { rows: [backend] } = await client.query<{ spatial: boolean }>(
+      `SELECT to_regclass('supplier_operating_location_spheroid') IS NOT NULL AS spatial`,
+    );
+    native = backend?.spatial === true;
+  }
+
   const bounds = native ? [anchor.longitude, anchor.latitude, radiusMetres + 0.0001] : geographicBox(anchor);
   const { rows } = await client.query<Branch>(nearbyBranchQuery(native, syntheticOnly), [category, cutoff, ...bounds]);
   return rows.flatMap((branch) => {
@@ -144,15 +175,32 @@ export async function nearestEligibleOrganizations(
   anchor: Place,
   category: OpportunityCategory,
   cutoff: Date,
+  options?: {
+    provenanceMode?: "real_world" | "synthetic";
+    allowNativePostGis?: boolean;
+  },
 ): Promise<RankedBranch[]> {
-  const candidates = await nearbyBranches(client, anchor, category, cutoff);
+  const candidates = await nearbyBranches(client, anchor, category, cutoff, options);
   return rankNearestOrganizationBranches(candidates);
 }
 
-export async function lockCurrentBranch(client: PoolClient, id: string, category: OpportunityCategory) {
+export async function lockCurrentBranch(
+  client: PoolClient,
+  id: string,
+  category: OpportunityCategory,
+  options?: { provenanceMode?: ProvenanceMode },
+) {
+  const mode = options?.provenanceMode ?? "any";
+  const provenanceClause =
+    mode === "real_world"
+      ? `AND b.location_provenance <> 'reviewed-synthetic-fixture' AND p.provenance <> 'reviewed-synthetic-fixture'`
+      : mode === "synthetic"
+        ? `AND b.location_provenance = 'reviewed-synthetic-fixture' AND p.provenance = 'reviewed-synthetic-fixture'`
+        : "";
   const { rows: [branch] } = await client.query<Branch>(
     `SELECT ${branchProjection} ${branchJoin} WHERE b.id = $1 AND s.category_id = $2
-      AND ${branchActive} FOR SHARE OF p,b,s`, [id, category],
+      AND ${branchActive} ${provenanceClause} FOR SHARE OF p,b,s`,
+    [id, category],
   );
   if (!branch || !Number.isFinite(branch.latitude) || !Number.isFinite(branch.longitude) || !isNepalPoint(branch)) {
     return;
@@ -185,7 +233,9 @@ export async function lockGrantedLocations(client: PoolClient, grants: string[])
      JOIN supplier_operating_scope s ON (s.location_id,s.category_id) = (b.id,g.category_id)
      WHERE g.id = ANY($1::uuid[])
        AND a.retired_at IS NULL AND a.verified_at IS NOT NULL AND a.verification_status = 'verified' AND NOT a.is_broad_centroid
+       AND (a.provenance = 'reviewed-synthetic-fixture' OR a.accuracy_basis <> 'unknown')
        AND (a.provenance = 'reviewed-synthetic-fixture') = (p.provenance = 'reviewed-synthetic-fixture')
+       AND (j.policy IN ('service-50000-wgs84-real-v1', 'package-50000-wgs84-real-v1')) = (a.provenance <> 'reviewed-synthetic-fixture')
        AND ${branchActive}
      ORDER BY a.place_key,a.revision,b.id,p.place_key,p.revision,s.category_id
      FOR SHARE OF a,b,p,s`, [grants],

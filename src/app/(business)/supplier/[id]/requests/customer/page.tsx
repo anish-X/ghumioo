@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { accountRobots } from "@/components/accounts/account-layout";
 import { SupplierActivityQueue } from "@/components/supplier-onboarding/activity-queue";
 import { opportunitiesPath } from "@/features/opportunities/contract";
-import { geographicMode } from "@/server/geographic-matching/policy";
+import { activeMatchingRuntime } from "@/server/geographic-matching/policy";
 import { protectedPage } from "@/server/auth/protected-page";
 import { readSupplierActivity } from "@/server/opportunities/supplier";
 
@@ -19,7 +19,7 @@ export default async function Opportunities({ params, searchParams }: PageProps<
       <p className="text-label text-muted-foreground">Review shared trip requests and prepare quotations for the services you can provide.</p>
     </header>
     {available
-      ? <SupplierActivityQueue organizationId={id} rows={rows} query={query} mode="opportunities" path={path} now={checkedAt} geographic={Boolean(geographicMode())} />
+      ? <SupplierActivityQueue organizationId={id} rows={rows} query={query} mode="opportunities" path={path} now={checkedAt} geographic={Boolean(activeMatchingRuntime())} />
       : <div className="rounded-xl border bg-card p-4">
         <h2 className="text-card-title font-title">Opportunity sharing is unavailable</h2>
         <p className="mt-1 text-label text-muted-foreground">This environment keeps traveller request sharing closed.</p>
