@@ -294,6 +294,11 @@ export async function revalidateNotificationPreDispatch(
   }
 
   // 7. Resolve and verify destination securely from authoritative tables at dispatch time.
+  // Preserves canonical acyclic lock order:
+  //   supplier_notification_job -> organization -> organization_membership -> "user" ->
+  //   user_contact -> supplier_notification_contact -> supplier_sms_recipient_consent ->
+  //   supplier_notification_org_settings -> supplier_opportunity_sms_reservation ->
+  //   marketplace_notice_preference.
   let destination: string;
   if (job.channel === "email") {
     if (!recipient.email_verified || !recipient.email) {
@@ -304,29 +309,131 @@ export async function revalidateNotificationPreDispatch(
     }
     destination = recipient.email;
   } else {
+    // 7a. Lock authoritative personal mobile ownership in user_contact.
+    const { rows: [userContact] } = await client.query<{
+      phone_e164: string | null;
+      phone_verified_at: Date | null;
+      phone_verification_generation: number;
+    }>(
+      `SELECT phone_e164, phone_verified_at, phone_verification_generation
+         FROM user_contact
+        WHERE user_id = $1
+        FOR SHARE`,
+      [job.recipientId],
+    );
+    if (!userContact || !userContact.phone_e164 || userContact.phone_verified_at === null) {
+      return { decision: "suppress", reason: "unverified_destination" };
+    }
+
+    // 7b. Lock supplier_notification_contact and verify personal-account link & current generation.
     const { rows: [contact] } = await client.query<{
       sms_phone_e164: string | null;
       sms_verified_at: Date | null;
       sms_verification_generation: number;
+      personal_contact_source: string;
+      personal_phone_verification_generation: number | null;
     }>(
-      `SELECT sms_phone_e164, sms_verified_at, sms_verification_generation
+      `SELECT sms_phone_e164, sms_verified_at, sms_verification_generation,
+              personal_contact_source, personal_phone_verification_generation
          FROM supplier_notification_contact
         WHERE user_id = $1
         FOR SHARE`,
       [job.recipientId],
     );
-    if (
-      !contact ||
-      !contact.sms_phone_e164 ||
-      contact.sms_verified_at === null ||
-      contact.sms_verification_generation !== recipient.user_generation
-    ) {
+    if (!contact || !contact.sms_phone_e164 || contact.sms_verified_at === null) {
       return { decision: "suppress", reason: "unverified_destination" };
     }
-    if (!isSyntheticTestPhoneE164(contact.sms_phone_e164)) {
+    if (
+      contact.personal_contact_source === "personal_account" &&
+      (contact.personal_phone_verification_generation !== userContact.phone_verification_generation ||
+        contact.sms_phone_e164 !== userContact.phone_e164)
+    ) {
+      return { decision: "suppress", reason: "recipient_phone_generation_stale" };
+    }
+    if (contact.sms_verification_generation !== recipient.user_generation) {
+      return { decision: "suppress", reason: "recipient_ineligible" };
+    }
+    if (contact.sms_phone_e164 !== userContact.phone_e164) {
+      return { decision: "suppress", reason: "recipient_phone_generation_stale" };
+    }
+
+    // 7c. Verify explicit organization-scoped recipient SMS consent and current generations.
+    const { rows: [consent] } = await client.query<{
+      status: string;
+      phone_verification_generation: number;
+      auth_generation: number;
+      membership_generation: number;
+    }>(
+      `SELECT status, phone_verification_generation, auth_generation, membership_generation
+         FROM supplier_sms_recipient_consent
+        WHERE organization_id = $1 AND user_id = $2
+        FOR SHARE`,
+      [job.organizationId, job.recipientId],
+    );
+    if (!consent || consent.status !== "authorized") {
+      return { decision: "suppress", reason: "recipient_sms_consent_missing" };
+    }
+    if (consent.phone_verification_generation !== userContact.phone_verification_generation) {
+      return { decision: "suppress", reason: "recipient_phone_generation_stale" };
+    }
+    if (
+      consent.auth_generation !== recipient.user_generation ||
+      consent.membership_generation !== recipient.membership_generation
+    ) {
+      return { decision: "suppress", reason: "recipient_ineligible" };
+    }
+
+    // 7d. Verify organization-level SMS enablement and current single primary recipient designation.
+    const { rows: [orgSettings] } = await client.query<{
+      sms_enabled: boolean;
+      primary_sms_recipient_id: string | null;
+    }>(
+      `SELECT sms_enabled, primary_sms_recipient_id
+         FROM supplier_notification_org_settings
+        WHERE organization_id = $1
+        FOR SHARE`,
+      [job.organizationId],
+    );
+    if (!orgSettings || !orgSettings.sms_enabled) {
+      return { decision: "suppress", reason: "organization_sms_disabled" };
+    }
+    if (!orgSettings.primary_sms_recipient_id) {
+      return { decision: "suppress", reason: "no_primary_sms_recipient" };
+    }
+    if (orgSettings.primary_sms_recipient_id !== job.recipientId) {
+      return { decision: "suppress", reason: "not_primary_sms_recipient" };
+    }
+
+    // 7e. Verify authoritative organization-opportunity SMS reservation matches this exact job & recipient.
+    const { rows: [reservation] } = await client.query<{
+      recipient_id: string;
+      job_id: string | null;
+      phone_verification_generation: number;
+    }>(
+      `SELECT recipient_id, job_id, phone_verification_generation
+         FROM supplier_opportunity_sms_reservation
+        WHERE opportunity_id = $1 AND organization_id = $2
+        FOR SHARE`,
+      [job.opportunityId, job.organizationId],
+    );
+    if (
+      !reservation ||
+      reservation.recipient_id !== job.recipientId ||
+      (reservation.job_id !== null && reservation.job_id !== job.id)
+    ) {
+      return { decision: "suppress", reason: "organization_sms_reservation_mismatch" };
+    }
+    if (
+      reservation.phone_verification_generation > 0 &&
+      reservation.phone_verification_generation !== userContact.phone_verification_generation
+    ) {
+      return { decision: "suppress", reason: "recipient_phone_generation_stale" };
+    }
+
+    if (!isSyntheticTestPhoneE164(userContact.phone_e164)) {
       return { decision: "suppress", reason: "unsafe_recipient_domain" };
     }
-    destination = contact.sms_phone_e164;
+    destination = userContact.phone_e164;
   }
 
   // 9. Recipient channel notification preferences (serialized with preference writes).

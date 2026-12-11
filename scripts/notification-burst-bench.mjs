@@ -39,6 +39,7 @@ const simEnv = {
   GHUMIOO_REAL_WORLD_MATCHING_TEST: "automatic",
   GHUMIOO_NOTIFICATION_WORKER_LOCAL_SIMULATION: "true",
   GHUMIOO_NOTIFICATION_PROVIDER: "simulated",
+  GHUMIOO_NOTIFICATION_QUIET_HOURS_ENABLED: "false",
   // Raise local synthetic rate limits for burst throughput measurement while keeping global window writes active.
   GHUMIOO_NOTIFICATION_GLOBAL_EMAIL_PER_MIN: "100000",
   GHUMIOO_NOTIFICATION_GLOBAL_SMS_PER_MIN: "100000",
@@ -112,8 +113,16 @@ async function seedFixtureBase(placeRev, supplierCount) {
       [userId, `Bench Supplier ${i}`, `bench-${runTag}-sup-${i}@supplier.test`],
     );
     await admin.query(
-      `INSERT INTO supplier_notification_contact (user_id, sms_phone_e164, sms_verified_at, sms_verification_generation)
-       SELECT id, $2, clock_timestamp(), decision_auth_generation FROM "user" WHERE id = $1`,
+      `INSERT INTO user_contact (user_id, phone_e164, phone_country, phone_verified_at, phone_verification_generation, phone_provenance)
+       VALUES ($1, $2, 'NP', clock_timestamp(), 1, 'fixture')`,
+      [userId, phone],
+    );
+    await admin.query(
+      `INSERT INTO supplier_notification_contact (
+         user_id, sms_phone_e164, sms_verified_at, sms_verification_generation,
+         personal_contact_source, personal_phone_verification_generation
+       )
+       SELECT id, $2, clock_timestamp(), decision_auth_generation, 'personal_account', 1 FROM "user" WHERE id = $1`,
       [userId, phone],
     );
     const orgId = randomUUID();
@@ -132,6 +141,22 @@ async function seedFixtureBase(placeRev, supplierCount) {
       );
       await client.query(
         `INSERT INTO organization_membership (organization_id, user_id, role, status) VALUES ($1, $2, 'owner', 'active')`,
+        [orgId, userId],
+      );
+      await client.query(
+        `INSERT INTO supplier_sms_recipient_consent (
+           organization_id, user_id, status, authorized_at, phone_verification_generation,
+           auth_generation, membership_generation, consent_generation
+         )
+         VALUES ($1, $2, 'authorized', clock_timestamp(), 1, 0, 0, 1)`,
+        [orgId, userId],
+      );
+      await client.query(
+        `INSERT INTO supplier_notification_org_settings (
+           organization_id, sms_enabled, primary_sms_recipient_id, designation_generation,
+           designated_at, designated_by, updated_by
+         )
+         VALUES ($1, true, $2, 1, clock_timestamp(), $2, $2)`,
         [orgId, userId],
       );
       await client.query(

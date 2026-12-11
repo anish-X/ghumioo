@@ -18,8 +18,6 @@ export function WorkspaceNav({ id, canViewOpportunities, geographic, locations }
     ...(canViewOpportunities ? [
       { label: "Opportunities", href: opportunitiesPath(id), icon: Inbox, group: "Sales" },
       { label: "Quotations", href: supplierQuotationsPath(id), icon: FileText, group: "Sales" },
-    ] : []),
-    ...(canViewOpportunities && geographic ? [
       { label: "Notifications", href: `${path}/notifications`, icon: Bell, group: "Sales" },
     ] : []),
     ...(canViewOpportunities && (geographic || locations) ? [

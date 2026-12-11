@@ -1,5 +1,6 @@
 import { Pool, type PoolClient } from "pg";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { allowAuthAttempt } from "@/server/auth/limiter";
 import { database, transaction, UnknownCommitOutcomeError } from "@/server/database/connection";
 import { postgresInterruption } from "../support/postgres-interruption";
 import { isolatedTestDatabase } from "../support/test-database";
@@ -166,4 +167,38 @@ test("times out a queued acquisition at pool capacity and recovers after the dat
     proxy.setAvailable(true);
   }
   await expect(transaction(backend)).resolves.toBeGreaterThan(0);
+});
+
+test("handles concurrent shared rate-limit cold inserts, avoids nested pool checkout, and preserves increments on typed failures", async () => {
+  const coldBucket = `reliability-cold-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  const concurrentOutcomes = await Promise.all(
+    Array.from({ length: 8 }, () =>
+      transaction(async (client) => {
+        const allowed = await allowAuthAttempt("reliability-race", "global", coldBucket, 5, 60, client);
+        return { ok: allowed };
+      }),
+    ),
+  );
+  expect(concurrentOutcomes.filter((r) => r.ok)).toHaveLength(5);
+  expect(concurrentOutcomes.filter((r) => !r.ok)).toHaveLength(3);
+
+  // Hold 7 of 8 pool connections and execute transactional rate limiting on the 8th connection.
+  // Any unsafe nested pool checkout would starve and fail with pool_wait_timeout.
+  const typedBucket = `reliability-typed-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  const held = await Promise.all(Array.from({ length: 7 }, () => pool.connect()));
+  try {
+    const first = await transaction(async (client) => {
+      const allowed = await allowAuthAttempt("reliability-typed", "account", typedBucket, 1, 60, client);
+      return { ok: false as const, allowed };
+    });
+    expect(first).toEqual({ ok: false, allowed: true });
+
+    const second = await transaction(async (client) => {
+      const allowed = await allowAuthAttempt("reliability-typed", "account", typedBucket, 1, 60, client);
+      return { ok: false as const, allowed };
+    });
+    expect(second).toEqual({ ok: false, allowed: false });
+  } finally {
+    for (const client of held) client.release();
+  }
 });

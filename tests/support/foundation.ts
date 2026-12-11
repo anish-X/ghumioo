@@ -222,6 +222,23 @@ export async function startFoundation(
     return simulated;
   }
 
+  const reservedPhones = new Set<string>();
+
+  async function nextAvailableFixturePhone(): Promise<string> {
+    const { rows } = await admin.query<{ phone_e164: string }>(
+      `SELECT phone_e164 FROM user_contact WHERE phone_e164 LIKE '+977980000%'`,
+    );
+    const used = new Set(rows.map((row) => row.phone_e164));
+    for (let attempt = 0; attempt < 500; attempt++) {
+      const candidate = fixturePhone();
+      if (!used.has(candidate) && !reservedPhones.has(candidate)) {
+        reservedPhones.add(candidate);
+        return candidate;
+      }
+    }
+    throw new Error("Exhausted unused synthetic fixture phone numbers.");
+  }
+
   async function provision(
     email = fixtureAddress(),
     name = "Phase 4A traveller",
@@ -229,7 +246,7 @@ export async function startFoundation(
     provisionOptions: ProvisionOptions = {},
   ) {
     const ip = newIp();
-    const phone = extra.phone ?? provisionOptions.phone ?? fixturePhone();
+    const phone = extra.phone ?? provisionOptions.phone ?? (await nextAvailableFixturePhone());
     const phoneCountry = extra.phoneCountry ?? provisionOptions.phoneCountry ?? "NP";
     const registration = await authPost(
       "sign-up/email",

@@ -7,8 +7,9 @@ import {
 } from "@/features/geographic-matching/policy";
 import {
   buildNotificationIdempotencyKey,
-  notificationChannels,
+  evaluatePrimarySmsRecipientEligibility,
   templateKeyForMatchPolicy,
+  type SmsConsentStatus,
 } from "@/features/notifications/contract";
 import {
   buildNotificationWorkerConfig,
@@ -91,12 +92,40 @@ type RecipientRow = {
   membership_generation: number;
 };
 
+type PrimarySmsCandidateRow = {
+  sms_enabled: boolean;
+  primary_sms_recipient_id: string | null;
+  designation_generation: number;
+  user_id: string | null;
+  user_status: string | null;
+  email_verified: boolean | null;
+  user_generation: number | null;
+  membership_status: string | null;
+  membership_role: string | null;
+  membership_generation: number | null;
+  phone_e164: string | null;
+  phone_verified_at: Date | null;
+  phone_verification_generation: number | null;
+  consent_status: SmsConsentStatus | null;
+  consent_phone_generation: number | null;
+  consent_auth_generation: number | null;
+  consent_membership_generation: number | null;
+  consent_generation: number | null;
+  pref_sms_enabled: boolean | null;
+};
+
 async function materializeJobsForIntent(
   client: PoolClient,
   intent: IntentRow,
   maxAttempts: number,
   createInAppNotice: boolean,
-): Promise<{ jobsCreated: number; duplicatesAvoided: number; inAppNoticesCreated: number; skippedIneligible: boolean }> {
+): Promise<{
+  jobsCreated: number;
+  duplicatesAvoided: number;
+  inAppNoticesCreated: number;
+  skippedIneligible: boolean;
+  smsSkippedReason: string | null;
+}> {
   const { rows: [clock] } = await client.query<{ now: Date }>("SELECT clock_timestamp() AS now");
   const now = clock!.now;
 
@@ -110,9 +139,16 @@ async function materializeJobsForIntent(
     intent.org_status !== "active" ||
     intent.org_type !== "supplier"
   ) {
-    return { jobsCreated: 0, duplicatesAvoided: 0, inAppNoticesCreated: 0, skippedIneligible: true };
+    return {
+      jobsCreated: 0,
+      duplicatesAvoided: 0,
+      inAppNoticesCreated: 0,
+      skippedIneligible: true,
+      smsSkippedReason: null,
+    };
   }
 
+  // 1. Resolve all eligible owner/admin recipients for in-app notices and email jobs.
   const { rows: recipients } = await client.query<RecipientRow>(
     `SELECT u.id AS user_id,
             u.decision_auth_generation AS user_generation,
@@ -152,45 +188,199 @@ async function materializeJobsForIntent(
       inAppNoticesCreated += inAppRes.rowCount ?? 0;
     }
 
-    for (const channel of notificationChannels) {
-      const idempotencyKey = buildNotificationIdempotencyKey({
-        opportunityId: intent.opportunity_id,
-        recipientId: recipient.user_id,
-        channel,
-        purpose: "opportunity_issued",
-      });
-      const inserted = await client.query(
-        `INSERT INTO supplier_notification_job (
-           opportunity_id, organization_id, recipient_id, channel, purpose,
-           match_policy, template_key, recipient_generation, membership_generation,
-           idempotency_key, correlation_id, state, max_attempts, next_attempt_at, expires_at, delivery_mode
+    // Independent email notification job for every eligible verified recipient.
+    const emailIdempotencyKey = buildNotificationIdempotencyKey({
+      opportunityId: intent.opportunity_id,
+      recipientId: recipient.user_id,
+      channel: "email",
+      purpose: "opportunity_issued",
+    });
+    const insertedEmail = await client.query(
+      `INSERT INTO supplier_notification_job (
+         opportunity_id, organization_id, recipient_id, channel, purpose,
+         match_policy, template_key, recipient_generation, membership_generation,
+         idempotency_key, correlation_id, state, max_attempts, next_attempt_at, expires_at, delivery_mode
+       )
+       VALUES ($1, $2, $3, 'email', 'opportunity_issued', $4, $5, $6, $7, $8, $9, 'PENDING', $10, clock_timestamp(), $11, 'local_simulated')
+       ON CONFLICT (opportunity_id, recipient_id, channel) DO NOTHING`,
+      [
+        intent.opportunity_id,
+        intent.organization_id,
+        recipient.user_id,
+        intent.match_policy,
+        templateKey,
+        recipient.user_generation,
+        recipient.membership_generation,
+        emailIdempotencyKey,
+        intent.correlation_id,
+        maxAttempts,
+        intent.expires_at,
+      ],
+    );
+    if ((insertedEmail.rowCount ?? 0) > 0) {
+      jobsCreated += 1;
+    } else {
+      duplicatesAvoided += 1;
+    }
+  }
+
+  // 2. Resolve the single authorized primary SMS recipient for the organization and
+  // atomically reserve (opportunity_id, organization_id) so at most ONE SMS job can
+  // ever be materialized per opportunity per supplier organization — even across
+  // recipient replacement, matching replay, or concurrent ingestion.
+  let smsSkippedReason: string | null = null;
+  const { rows: [primary] } = await client.query<PrimarySmsCandidateRow>(
+    `SELECT s.sms_enabled,
+            s.primary_sms_recipient_id,
+            s.designation_generation,
+            u.id AS user_id,
+            u.status AS user_status,
+            u."emailVerified" AS email_verified,
+            u.decision_auth_generation AS user_generation,
+            m.status AS membership_status,
+            m.role AS membership_role,
+            m.decision_auth_generation AS membership_generation,
+            uc.phone_e164,
+            uc.phone_verified_at,
+            uc.phone_verification_generation,
+            c.status AS consent_status,
+            c.phone_verification_generation AS consent_phone_generation,
+            c.auth_generation AS consent_auth_generation,
+            c.membership_generation AS consent_membership_generation,
+            c.consent_generation,
+            pref.sms_enabled AS pref_sms_enabled
+       FROM supplier_notification_org_settings s
+       LEFT JOIN organization_membership m
+         ON m.organization_id = s.organization_id AND m.user_id = s.primary_sms_recipient_id
+       LEFT JOIN "user" u ON u.id = s.primary_sms_recipient_id
+       LEFT JOIN user_contact uc ON uc.user_id = u.id
+       LEFT JOIN supplier_sms_recipient_consent c
+         ON c.organization_id = s.organization_id AND c.user_id = s.primary_sms_recipient_id
+       LEFT JOIN marketplace_notice_preference pref
+         ON pref.organization_id = s.organization_id AND pref.recipient_id = s.primary_sms_recipient_id
+      WHERE s.organization_id = $1`,
+    [intent.organization_id],
+  );
+
+  if (!primary || !primary.sms_enabled) {
+    smsSkippedReason = "organization_sms_disabled";
+  } else if (!primary.primary_sms_recipient_id || !primary.user_id) {
+    smsSkippedReason = "no_primary_sms_recipient";
+  } else {
+    const eligibility = evaluatePrimarySmsRecipientEligibility({
+      organizationActive: intent.org_status === "active",
+      organizationType: intent.org_type,
+      membershipActive: primary.membership_status === "active",
+      membershipRole: primary.membership_role ?? "member",
+      userActive: primary.user_status === "active",
+      emailVerified: Boolean(primary.email_verified),
+      phoneVerified: Boolean(primary.phone_e164 && primary.phone_verified_at),
+      consentStatus: primary.consent_status ?? "not_authorized",
+      consentPhoneGenerationMatches:
+        primary.phone_verification_generation !== null &&
+        primary.consent_phone_generation === primary.phone_verification_generation,
+      consentAuthGenerationMatches:
+        primary.user_generation !== null && primary.consent_auth_generation === primary.user_generation,
+      consentMembershipGenerationMatches:
+        primary.membership_generation !== null &&
+        primary.consent_membership_generation === primary.membership_generation,
+      personalSmsPreferenceEnabled: primary.pref_sms_enabled ?? true,
+      organizationSmsEnabled: primary.sms_enabled,
+    });
+
+    if (!eligibility.canReceiveDispatch) {
+      smsSkippedReason = eligibility.blockingReason ?? "recipient_ineligible";
+    } else {
+      // Atomically claim the single organization-opportunity SMS reservation.
+      const reserved = await client.query<{ recipient_id: string }>(
+        `INSERT INTO supplier_opportunity_sms_reservation (
+           opportunity_id, organization_id, recipient_id,
+           designation_generation, consent_generation, phone_verification_generation, delivery_mode
          )
-         VALUES ($1, $2, $3, $4, 'opportunity_issued', $5, $6, $7, $8, $9, $10, 'PENDING', $11, clock_timestamp(), $12, 'local_simulated')
-         ON CONFLICT (opportunity_id, recipient_id, channel) DO NOTHING`,
+         VALUES ($1, $2, $3, $4, $5, $6, 'local_simulated')
+         ON CONFLICT (opportunity_id, organization_id) DO NOTHING
+         RETURNING recipient_id`,
         [
           intent.opportunity_id,
           intent.organization_id,
-          recipient.user_id,
-          channel,
-          intent.match_policy,
-          templateKey,
-          recipient.user_generation,
-          recipient.membership_generation,
-          idempotencyKey,
-          intent.correlation_id,
-          maxAttempts,
-          intent.expires_at,
+          primary.user_id,
+          primary.designation_generation,
+          primary.consent_generation ?? 0,
+          primary.phone_verification_generation ?? 0,
         ],
       );
-      if ((inserted.rowCount ?? 0) > 0) {
-        jobsCreated += 1;
-      } else {
-        duplicatesAvoided += 1;
+
+      let activeReservationRecipient = reserved.rows[0]?.recipient_id ?? null;
+      if (!activeReservationRecipient) {
+        // Reservation already existed (replay, restart, or recipient change after prior materialization).
+        const { rows: [existingRes] } = await client.query<{
+          recipient_id: string;
+          job_id: string | null;
+        }>(
+          `SELECT recipient_id, job_id
+             FROM supplier_opportunity_sms_reservation
+            WHERE opportunity_id = $1 AND organization_id = $2`,
+          [intent.opportunity_id, intent.organization_id],
+        );
+        if (existingRes && existingRes.recipient_id === primary.user_id && !existingRes.job_id) {
+          activeReservationRecipient = existingRes.recipient_id;
+        } else {
+          duplicatesAvoided += 1;
+        }
+      }
+
+      if (activeReservationRecipient === primary.user_id) {
+        const smsIdempotencyKey = buildNotificationIdempotencyKey({
+          opportunityId: intent.opportunity_id,
+          recipientId: primary.user_id,
+          channel: "sms",
+          purpose: "opportunity_issued",
+        });
+        const { rows: [insertedSms] } = await client.query<{ id: string }>(
+          `INSERT INTO supplier_notification_job (
+             opportunity_id, organization_id, recipient_id, channel, purpose,
+             match_policy, template_key, recipient_generation, membership_generation,
+             idempotency_key, correlation_id, state, max_attempts, next_attempt_at, expires_at, delivery_mode
+           )
+           VALUES ($1, $2, $3, 'sms', 'opportunity_issued', $4, $5, $6, $7, $8, $9, 'PENDING', $10, clock_timestamp(), $11, 'local_simulated')
+           ON CONFLICT (opportunity_id, recipient_id, channel) DO NOTHING
+           RETURNING id`,
+          [
+            intent.opportunity_id,
+            intent.organization_id,
+            primary.user_id,
+            intent.match_policy,
+            templateKey,
+            primary.user_generation!,
+            primary.membership_generation!,
+            smsIdempotencyKey,
+            intent.correlation_id,
+            maxAttempts,
+            intent.expires_at,
+          ],
+        );
+        if (insertedSms) {
+          await client.query(
+            `UPDATE supplier_opportunity_sms_reservation
+                SET job_id = $3
+              WHERE opportunity_id = $1 AND organization_id = $2 AND job_id IS NULL`,
+            [intent.opportunity_id, intent.organization_id, insertedSms.id],
+          );
+          jobsCreated += 1;
+        } else {
+          duplicatesAvoided += 1;
+        }
       }
     }
   }
 
-  return { jobsCreated, duplicatesAvoided, inAppNoticesCreated, skippedIneligible: false };
+  return {
+    jobsCreated,
+    duplicatesAvoided,
+    inAppNoticesCreated,
+    skippedIneligible: false,
+    smsSkippedReason,
+  };
 }
 
 export type IngestResult = {
@@ -199,6 +389,7 @@ export type IngestResult = {
   duplicatesAvoided: number;
   inAppNoticesCreated: number;
   skippedIneligibleIntents: number;
+  smsSkippedByReason: Record<string, number>;
 };
 
 /**
@@ -242,6 +433,7 @@ export async function ingestPendingNotificationIntents(options?: {
       duplicatesAvoided: 0,
       inAppNoticesCreated: 0,
       skippedIneligibleIntents: 0,
+      smsSkippedByReason: {},
     };
 
     for (const intent of intents) {
@@ -255,6 +447,10 @@ export async function ingestPendingNotificationIntents(options?: {
       summary.duplicatesAvoided += outcome.duplicatesAvoided;
       summary.inAppNoticesCreated += outcome.inAppNoticesCreated;
       if (outcome.skippedIneligible) summary.skippedIneligibleIntents += 1;
+      if (outcome.smsSkippedReason) {
+        summary.smsSkippedByReason[outcome.smsSkippedReason] =
+          (summary.smsSkippedByReason[outcome.smsSkippedReason] ?? 0) + 1;
+      }
     }
 
     return summary;
@@ -300,6 +496,7 @@ export async function replayOpportunityIngestion(
         duplicatesAvoided: 0,
         inAppNoticesCreated: 0,
         skippedIneligibleIntents: 0,
+        smsSkippedByReason: {},
       };
     }
 
@@ -316,6 +513,7 @@ export async function replayOpportunityIngestion(
       duplicatesAvoided: outcome.duplicatesAvoided,
       inAppNoticesCreated: outcome.inAppNoticesCreated,
       skippedIneligibleIntents: outcome.skippedIneligible ? 1 : 0,
+      smsSkippedByReason: outcome.smsSkippedReason ? { [outcome.smsSkippedReason]: 1 } : {},
     };
   });
 }

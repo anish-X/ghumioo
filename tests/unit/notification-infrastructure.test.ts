@@ -358,7 +358,10 @@ describe("fail-closed Stage 1 environment isolation gate", () => {
     expect(cfg.maxAttempts).toBe(5);
     expect(cfg.initialRetryDelaySeconds).toBe(30);
     expect(cfg.maxRetryDelaySeconds).toBe(1800);
-    expect(cfg.quietHours.enabled).toBe(false);
+    expect(cfg.quietHours.enabled).toBe(true);
+    expect(cfg.quietHours.startHourNpt).toBe(22);
+    expect(cfg.quietHours.endHourNpt).toBe(7);
+    expect(cfg.quietHours.channels).toEqual(["sms"]);
   });
 });
 

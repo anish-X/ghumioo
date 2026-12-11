@@ -9,6 +9,7 @@ import { OperationsNavigation } from "@/components/operations/navigation";
 import { activeMatchingRuntime, geographicVerificationEnabled } from "@/server/geographic-matching/policy";
 import { hasLocationVerificationOperator } from "@/server/geographic-matching/locations";
 import { hasGeographicOperator } from "@/server/geographic-matching/workspaces";
+import { hasNotificationOperator } from "@/server/notifications/diagnostics";
 import { FoundationError, hasPlatformAccess, withActor } from "@/server/auth/authorization";
 import { operatorEnvironment } from "@/server/auth/operator-environment";
 import { quotationStaff } from "@/server/quotations/oversight";
@@ -28,7 +29,8 @@ export default async function OperationsLayout({ children }: { children: ReactNo
     if (!platform && !quotations && !checkout) return null;
     const geographic = platform && Boolean(activeMatchingRuntime()) && await hasGeographicOperator(client, actor.id);
     const locationVerification = platform && (geographicVerificationEnabled() || Boolean(activeMatchingRuntime())) && await hasLocationVerificationOperator(client, actor.id);
-    return { name: actor.name, platform, quotations, checkout, geographic, locationVerification };
+    const notifications = platform && await hasNotificationOperator(client, actor.id);
+    return { name: actor.name, platform, quotations, checkout, geographic, locationVerification, notifications };
   }).catch((error: unknown) => {
     if (error instanceof FoundationError && (error.code === "unauthenticated" || error.code === "forbidden")) return null;
     throw error;
@@ -51,7 +53,7 @@ export default async function OperationsLayout({ children }: { children: ReactNo
           <p className="wrap-anywhere text-label font-semibold">{operator.name}</p>
           <p className="mt-0.5 text-xs text-white/85">{operator.platform ? "Platform administrator" : operator.quotations ? "Quotation staff" : "Payment order reviewer"}</p>
         </div>
-        <OperationsNavigation checkout={operator.checkout} geographic={operator.geographic} locationVerification={operator.locationVerification} quotationMode={operator.quotations ? "management"
+        <OperationsNavigation checkout={operator.checkout} geographic={operator.geographic} locationVerification={operator.locationVerification} notifications={operator.notifications} quotationMode={operator.quotations ? "management"
           : automaticQuotationPublicationEnabled() ? "hidden" : "legacy"} platform={operator.platform} />
     </>}>
       {children}

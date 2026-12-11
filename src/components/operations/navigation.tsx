@@ -1,12 +1,13 @@
 "use client";
 
-import { Building2, ClipboardCheck, Clock3, FileSearch, LayoutDashboard, ListChecks, Network, ReceiptText, Send, UsersRound } from "lucide-react";
+import { Bell, Building2, ClipboardCheck, Clock3, FileSearch, LayoutDashboard, ListChecks, Network, ReceiptText, Send, UsersRound } from "lucide-react";
 import { AuthenticatedNavigation } from "@/components/authenticated/navigation";
 import { matchingPath } from "@/features/opportunities/contract";
 import { reviewPath } from "@/features/supplier-onboarding/application";
 import { checkoutOperationsPath } from "@/features/checkout/contract";
 
 const base = "/operations/foundation";
+const notificationsPath = `${base}/notifications`;
 const menu = [
   { href: base, label: "Overview", icon: LayoutDashboard, exact: true },
   { href: `${base}/travel-requests`, label: "Travel requests", icon: ListChecks, group: "Requests and offers" },
@@ -16,14 +17,16 @@ const menu = [
   { href: checkoutOperationsPath, label: "Payment orders", icon: ReceiptText, group: "Requests and offers" },
   { href: reviewPath, label: "Supplier applications", icon: ClipboardCheck, group: "Suppliers" },
   { href: `${base}/supplier-organizations`, label: "Supplier organizations", icon: Building2, group: "Suppliers" },
+  { href: notificationsPath, label: "Notifications", icon: Bell, group: "Platform" },
   { href: `${base}/users`, label: "User administration", icon: UsersRound, group: "Platform" },
   { href: `${base}/activity`, label: "Audit and activity", icon: Clock3, group: "Platform" },
 ];
 
-export function OperationsNavigation({ checkout, geographic, locationVerification, quotationMode, platform }: {
+export function OperationsNavigation({ checkout, geographic, locationVerification, notifications, quotationMode, platform }: {
   checkout: boolean;
   geographic: boolean;
   locationVerification?: boolean;
+  notifications?: boolean;
   quotationMode: "management" | "legacy" | "hidden";
   platform: boolean;
 }) {
@@ -31,6 +34,7 @@ export function OperationsNavigation({ checkout, geographic, locationVerificatio
   const items = menu.filter(item => {
     if (item.href === checkoutOperationsPath) return checkout;
     if (item.href === quotationPath) return quotationMode !== "hidden";
+    if (item.href === notificationsPath) return Boolean(notifications);
     return platform;
   }).map(item => {
     if ((geographic || locationVerification) && item.href === matchingPath) {

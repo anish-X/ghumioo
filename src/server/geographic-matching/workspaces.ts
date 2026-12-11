@@ -325,7 +325,7 @@ export function readOperatingLocations(headers: Headers, value: unknown) {
 
 async function inboxScope(client: PoolClient, actor: Actor, organization: string) {
   const { org, role } = await organizationContext(client, actor, organization, "read");
-  if (!geographicMode() || org.type !== "supplier" || role === "member") throw unavailable();
+  if (org.type !== "supplier" || role === "member") throw unavailable();
   return org;
 }
 

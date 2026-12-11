@@ -36,7 +36,15 @@
     "notifications:inspect": "node --env-file-if-exists=.env.database.local --import ./scripts/register-ts-alias.mjs scripts/notification-inspect.mjs",
     "notifications:walkthrough": "node --env-file-if-exists=.env.database.local --import ./scripts/register-ts-alias.mjs scripts/notification-walkthrough.mjs",
     "notifications:bench": "node --env-file-if-exists=.env.database.local --import ./scripts/register-ts-alias.mjs scripts/notification-burst-bench.mjs",
-    "otp:inspect": "node --env-file-if-exists=.env.database.local --import ./scripts/register-ts-alias.mjs scripts/otp-inspect.mjs"
+    "otp:inspect": "node --env-file-if-exists=.env.database.local --import ./scripts/register-ts-alias.mjs scripts/otp-inspect.mjs",
+    "walkthrough:init": "node scripts/local-walkthrough.mjs init",
+    "walkthrough:mail": "node scripts/local-walkthrough.mjs mail",
+    "walkthrough:app": "node scripts/local-walkthrough.mjs app",
+    "walkthrough:otp": "node scripts/local-walkthrough.mjs otp",
+    "walkthrough:worker": "node scripts/local-walkthrough.mjs worker",
+    "walkthrough:inspect": "node scripts/local-walkthrough.mjs inspect",
+    "walkthrough:status": "node scripts/local-walkthrough.mjs status",
+    "walkthrough:cleanup": "node scripts/local-walkthrough.mjs cleanup"
   },
   "engines": {
     "node": "^22.13.0 || ^24.0.0 || >=26.0.0"

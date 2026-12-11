@@ -22,7 +22,19 @@ type AuditResource =
   | { type: "geographic_match"; action: "retried"; organizationId?: never }
   | { type: "geographic_place"; action: "verified" | "rejected" | "retired"; organizationId?: never }
   | { type: "supplier_operating_location"; action: "created" | "updated" | "submitted" | "under_review" | "approved" | "changes_requested" | "rejected" | "revoked" | "relocation_declared" | "closed"; organizationId: string }
-  | { type: "supplier_notification"; action: "ambiguous_resolved"; organizationId: string }
+  | {
+      type: "supplier_notification";
+      action:
+        | "ambiguous_resolved"
+        | "org_sms_toggled"
+        | "sms_consent_authorized"
+        | "sms_consent_withdrawn"
+        | "primary_sms_designated"
+        | "primary_sms_removed"
+        | "preferences_updated"
+        | "operations_inspected";
+      organizationId?: string;
+    }
   | { type: "phone_verification"; action: "number_updated" | "otp_requested" | "otp_failed" | "verified" | "change_requested" | "change_cancelled" | "replaced"; organizationId?: never }
   | { type: "platform"; action: "directory_read"; organizationId?: never };
 

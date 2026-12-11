@@ -150,18 +150,80 @@ function nextSyntheticPhone() {
   return `+977980000${String(smsCounter).padStart(4, "0")}`;
 }
 
-async function setVerifiedSmsContact(userId: string, phone: string | null, verified = true) {
+async function setVerifiedSmsContact(
+  userId: string,
+  phone: string | null,
+  verified = true,
+  organizationId?: string,
+) {
   await app.admin.query(
-    `INSERT INTO supplier_notification_contact (user_id, sms_phone_e164, sms_verified_at, sms_verification_generation)
-     SELECT id, $2, CASE WHEN $3 THEN clock_timestamp() ELSE NULL END, decision_auth_generation
-       FROM "user" WHERE id = $1
+    `INSERT INTO user_contact (user_id, phone_e164, phone_country, phone_verified_at, phone_verification_generation, phone_provenance)
+     VALUES ($1, $2, 'NP', CASE WHEN $3 THEN clock_timestamp() ELSE NULL END, 1, 'fixture')
+     ON CONFLICT (user_id) DO UPDATE
+       SET phone_e164 = EXCLUDED.phone_e164,
+           phone_verified_at = EXCLUDED.phone_verified_at,
+           phone_verification_generation = user_contact.phone_verification_generation + 1,
+           updated_at = clock_timestamp()`,
+    [userId, phone, verified],
+  );
+  await app.admin.query(
+    `INSERT INTO supplier_notification_contact (
+       user_id, sms_phone_e164, sms_verified_at, sms_verification_generation,
+       personal_contact_source, personal_phone_verification_generation
+     )
+     SELECT u.id, $2, CASE WHEN $3 THEN clock_timestamp() ELSE NULL END, u.decision_auth_generation,
+            'personal_account', uc.phone_verification_generation
+       FROM "user" u
+       JOIN user_contact uc ON uc.user_id = u.id
+      WHERE u.id = $1
      ON CONFLICT (user_id) DO UPDATE
        SET sms_phone_e164 = EXCLUDED.sms_phone_e164,
            sms_verified_at = EXCLUDED.sms_verified_at,
            sms_verification_generation = EXCLUDED.sms_verification_generation,
+           personal_contact_source = 'personal_account',
+           personal_phone_verification_generation = EXCLUDED.personal_phone_verification_generation,
            updated_at = clock_timestamp()`,
     [userId, phone, verified],
   );
+  if (verified && organizationId) {
+    await app.admin.query(
+      `INSERT INTO supplier_sms_recipient_consent (
+         organization_id, user_id, status, authorized_at, revoked_at, revocation_reason,
+         phone_verification_generation, auth_generation, membership_generation, consent_generation
+       )
+       SELECT m.organization_id, m.user_id, 'authorized', clock_timestamp(), NULL, NULL,
+              uc.phone_verification_generation, u.decision_auth_generation, m.decision_auth_generation, 1
+         FROM organization_membership m
+         JOIN "user" u ON u.id = m.user_id
+         JOIN user_contact uc ON uc.user_id = m.user_id
+        WHERE m.organization_id = $1 AND m.user_id = $2
+       ON CONFLICT (organization_id, user_id) DO UPDATE
+         SET status = 'authorized',
+             authorized_at = clock_timestamp(),
+             revoked_at = NULL,
+             revocation_reason = NULL,
+             phone_verification_generation = EXCLUDED.phone_verification_generation,
+             auth_generation = EXCLUDED.auth_generation,
+             membership_generation = EXCLUDED.membership_generation,
+             consent_generation = supplier_sms_recipient_consent.consent_generation + 1`,
+      [organizationId, userId],
+    );
+    await app.admin.query(
+      `INSERT INTO supplier_notification_org_settings (
+         organization_id, sms_enabled, primary_sms_recipient_id, designation_generation,
+         designated_at, designated_by, updated_by
+       )
+       VALUES ($1, true, $2, 1, clock_timestamp(), $2, $2)
+       ON CONFLICT (organization_id) DO UPDATE
+         SET sms_enabled = true,
+             primary_sms_recipient_id = EXCLUDED.primary_sms_recipient_id,
+             designation_generation = supplier_notification_org_settings.designation_generation + 1,
+             designated_at = clock_timestamp(),
+             designated_by = EXCLUDED.designated_by,
+             updated_by = EXCLUDED.updated_by`,
+      [organizationId, userId],
+    );
+  }
 }
 
 async function createRealSupplier(
@@ -174,7 +236,7 @@ async function createRealSupplier(
   createdOrgs.push(organizationId);
   const smsPhone = nextSyntheticPhone();
   if (options?.withVerifiedSms !== false) {
-    await setVerifiedSmsContact(actor.id, smsPhone, true);
+    await setVerifiedSmsContact(actor.id, smsPhone, true, organizationId);
   }
   return { actor, organizationId, smsPhone };
 }
@@ -331,6 +393,7 @@ beforeAll(async () => {
   vi.stubEnv("GHUMIOO_REAL_WORLD_MATCHING_TEST", "automatic");
   vi.stubEnv("GHUMIOO_NOTIFICATION_WORKER_LOCAL_SIMULATION", "true");
   vi.stubEnv("GHUMIOO_NOTIFICATION_PROVIDER", "simulated");
+  vi.stubEnv("GHUMIOO_NOTIFICATION_QUIET_HOURS_ENABLED", "false");
   vi.stubEnv("GHUMIOO_GEO_BATCH_SIZE", "12");
 
   // Clean prior pending jobs so suites don't contend with leftovers.
@@ -358,6 +421,11 @@ beforeAll(async () => {
   await app.admin.query(
     `INSERT INTO geographic_location_operator (user_id, auth_generation)
      SELECT id, decision_auth_generation FROM "user" WHERE id = $1`,
+    [operator.id],
+  );
+  await app.admin.query(
+    `INSERT INTO notification_operator (user_id, auth_generation, can_inspect, can_resolve_ambiguous)
+     SELECT id, decision_auth_generation, true, true FROM "user" WHERE id = $1`,
     [operator.id],
   );
   await grantWebAuthnAssurance(operator.id, 10);
@@ -1058,12 +1126,12 @@ describe("Phase 6.3B.3A durable asynchronous supplier notifications", () => {
     );
     await drainNotifs();
     const memberJobs = await inspectNotificationJobs({ opportunityId: memberOpp!.id });
-    expect(memberJobs.filter((j) => j.state === "SUPPRESSED" && j.suppressionReason === "recipient_unauthorized_role")).toHaveLength(2);
-    expect(memberJobs.filter((j) => j.state === "SUPPRESSED" && j.suppressionReason === "recipient_membership_revoked")).toHaveLength(2);
-    expect(memberJobs.filter((j) => j.state === "PROVIDER_ACCEPTED")).toHaveLength(2); // owner accepted!
+    // Secondary admins receive independent email jobs (never secondary SMS in V1), which suppress on demotion/revocation.
+    expect(memberJobs.filter((j) => j.state === "SUPPRESSED" && j.suppressionReason === "recipient_unauthorized_role")).toHaveLength(1);
+    expect(memberJobs.filter((j) => j.state === "SUPPRESSED" && j.suppressionReason === "recipient_membership_revoked")).toHaveLength(1);
+    expect(memberJobs.filter((j) => j.state === "PROVIDER_ACCEPTED")).toHaveLength(2); // owner email + primary SMS accepted!
 
-    // 2. Unverified SMS destination -> SMS suppressed, Email accepted independently!
-    await setVerifiedSmsContact(memberSup.actor.id, nextSyntheticPhone(), false);
+    // 2. Unverified SMS destination before dispatch -> SMS suppressed, Email accepted independently!
     await resetCustomerLimit();
     const unverifiedReq = await submitRealRequest(customer, ["hotels-stays"]);
     await drainMatching();
@@ -1072,6 +1140,7 @@ describe("Phase 6.3B.3A durable asynchronous supplier notifications", () => {
       [unverifiedReq.requestId, memberSup.organizationId],
     );
     await ingestPendingNotificationIntents();
+    await setVerifiedSmsContact(memberSup.actor.id, nextSyntheticPhone(), false);
     await drainNotifs();
     const unverifiedJobs = await inspectNotificationJobs({ opportunityId: unverifiedOpp!.id });
     expect(unverifiedJobs.find((j) => j.channel === "sms")).toMatchObject({
@@ -1079,8 +1148,8 @@ describe("Phase 6.3B.3A durable asynchronous supplier notifications", () => {
       suppressionReason: "unverified_destination",
     });
     expect(unverifiedJobs.find((j) => j.channel === "email")).toMatchObject({ state: "PROVIDER_ACCEPTED" });
-    // Restore verified SMS for remaining sub-scenarios.
-    await setVerifiedSmsContact(memberSup.actor.id, memberSup.smsPhone, true);
+    // Restore verified SMS + primary consent/designation for remaining sub-scenarios.
+    await setVerifiedSmsContact(memberSup.actor.id, memberSup.smsPhone, true, memberSup.organizationId);
 
     // 3. Disabled notification channel in config + recipient preference toggled off
     await app.admin.query(

@@ -8,9 +8,14 @@ import type {
 const loopbackHosts = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const isolatedTestDbPattern = /^\/[a-z0-9_]+_test$/i;
 
+export const approvedRoutineSmsDeliveryWindowLabel = "07:00–22:00 Nepal Time (Asia/Kathmandu)";
+
 /**
- * Provisional local engineering defaults for Phase 6.3B.3A Stage 1.
- * These are NOT approved production service-level objectives or commercial thresholds.
+ * Provisional local engineering defaults for Phase 6.3B.3A / 6.3B.3B.1B Stage 1.
+ * Routine opportunity SMS quiet hours (22:00–07:00 NPT, allowing 07:00 inclusive to
+ * 22:00 exclusive NPT) are activated for local simulation per approved policy.
+ * Account verification OTPs remain 24/7 and independent of marketplace quiet hours.
+ * Worker batch/concurrency/rate defaults remain provisional local values, NOT production SLOs.
  */
 export const provisionalNotificationDefaults = {
   batchSize: 25,
@@ -36,7 +41,7 @@ export const provisionalNotificationDefaults = {
     sms: 10,
   },
   quietHours: {
-    enabled: false,
+    enabled: true,
     startHourNpt: 22,
     endHourNpt: 7,
     channels: ["sms"] as readonly NotificationChannel[],

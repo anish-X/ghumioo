@@ -52,6 +52,7 @@ const simEnv = {
   GHUMIOO_REAL_WORLD_MATCHING_TEST: "automatic",
   GHUMIOO_NOTIFICATION_WORKER_LOCAL_SIMULATION: "true",
   GHUMIOO_NOTIFICATION_PROVIDER: "simulated",
+  GHUMIOO_NOTIFICATION_QUIET_HOURS_ENABLED: "false",
 };
 Object.assign(process.env, simEnv);
 
@@ -71,8 +72,16 @@ async function seedSyntheticUser(label, smsPhone) {
   );
   if (smsPhone) {
     await admin.query(
-      `INSERT INTO supplier_notification_contact (user_id, sms_phone_e164, sms_verified_at, sms_verification_generation)
-       SELECT id, $2, clock_timestamp(), decision_auth_generation FROM "user" WHERE id = $1`,
+      `INSERT INTO user_contact (user_id, phone_e164, phone_country, phone_verified_at, phone_verification_generation, phone_provenance)
+       VALUES ($1, $2, 'NP', clock_timestamp(), 1, 'fixture')`,
+      [id, smsPhone],
+    );
+    await admin.query(
+      `INSERT INTO supplier_notification_contact (
+         user_id, sms_phone_e164, sms_verified_at, sms_verification_generation,
+         personal_contact_source, personal_phone_verification_generation
+       )
+       SELECT id, $2, clock_timestamp(), decision_auth_generation, 'personal_account', 1 FROM "user" WHERE id = $1`,
       [id, smsPhone],
     );
   }
@@ -99,6 +108,24 @@ async function seedRealWorldSupplier(label, smsPhone, placeKey, placeRev) {
       `INSERT INTO organization_membership (organization_id, user_id, role, status) VALUES ($1, $2, 'owner', 'active')`,
       [orgId, user.id],
     );
+    if (smsPhone) {
+      await client.query(
+        `INSERT INTO supplier_sms_recipient_consent (
+           organization_id, user_id, status, authorized_at, phone_verification_generation,
+           auth_generation, membership_generation, consent_generation
+         )
+         VALUES ($1, $2, 'authorized', clock_timestamp(), 1, 0, 0, 1)`,
+        [orgId, user.id],
+      );
+      await client.query(
+        `INSERT INTO supplier_notification_org_settings (
+           organization_id, sms_enabled, primary_sms_recipient_id, designation_generation,
+           designated_at, designated_by, updated_by
+         )
+         VALUES ($1, true, $2, 1, clock_timestamp(), $2, $2)`,
+        [orgId, user.id],
+      );
+    }
     await client.query(
       `INSERT INTO supplier_application (id, applicant_id, organization_id, status, revision, version)
        VALUES ($1, $2, $3, 'approved', 1, 4)`,

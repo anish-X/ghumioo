@@ -210,3 +210,32 @@ GRANT INSERT (id, challenge_id, user_id, purpose, destination_digest, delivery_m
   provider_name, encrypted_payload, created_at, expires_at)
   ON phone_otp_sim_outbox TO :"runtime_role";
 GRANT UPDATE (encrypted_payload) ON phone_otp_sim_outbox TO :"runtime_role";
+
+-- Phase 6.3B.3B.1B supplier notification management (least privilege).
+GRANT SELECT ON supplier_notification_org_settings TO :"runtime_role";
+GRANT INSERT (organization_id, sms_enabled, primary_sms_recipient_id, designation_generation,
+  designated_at, designated_by, updated_by)
+  ON supplier_notification_org_settings TO :"runtime_role";
+GRANT UPDATE (sms_enabled, primary_sms_recipient_id, designation_generation,
+  designated_at, designated_by, updated_by, updated_at)
+  ON supplier_notification_org_settings TO :"runtime_role";
+
+GRANT SELECT ON supplier_sms_recipient_consent TO :"runtime_role";
+GRANT INSERT (organization_id, user_id, status, authorized_at, revoked_at, revocation_reason,
+  phone_verification_generation, auth_generation, membership_generation, consent_generation)
+  ON supplier_sms_recipient_consent TO :"runtime_role";
+GRANT UPDATE (status, authorized_at, revoked_at, revocation_reason,
+  phone_verification_generation, auth_generation, membership_generation, consent_generation, updated_at)
+  ON supplier_sms_recipient_consent TO :"runtime_role";
+
+GRANT SELECT ON supplier_opportunity_sms_reservation TO :"runtime_role";
+GRANT INSERT (opportunity_id, organization_id, recipient_id, job_id, designation_generation,
+  consent_generation, phone_verification_generation, delivery_mode)
+  ON supplier_opportunity_sms_reservation TO :"runtime_role";
+GRANT UPDATE (job_id) ON supplier_opportunity_sms_reservation TO :"runtime_role";
+
+GRANT EXECUTE ON FUNCTION sync_supplier_contact_from_verified_personal(text, integer) TO :"runtime_role";
+
+-- Least-privilege operator capability checks; runtime cannot grant or mutate capabilities.
+GRANT SELECT ON notification_operator TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION lock_notification_operator(text) TO :"runtime_role";

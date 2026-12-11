@@ -3,10 +3,12 @@ import { SMTPServer } from "smtp-server";
 import { localDemo } from "../src/server/database/environment-config.ts";
 
 if (process.env.NODE_ENV === "production") throw new Error("The local mailbox is development-only.");
-const demo = process.argv[2] === "--demo";
-const inboxUrl = new URL(demo ? localDemo.inbox : "http://127.0.0.1:8025/");
-const smtpPort = demo ? Number(new URL(localDemo.smtp).port) : 1025;
-const title = demo ? "Ghumioo demo mailbox" : "Ghumioo local mailbox";
+const mode = process.argv[2];
+const demo = mode === "--demo";
+const walkthrough = mode === "--walkthrough";
+const inboxUrl = new URL(demo ? localDemo.inbox : walkthrough ? "http://127.0.0.1:8026/" : "http://127.0.0.1:8025/");
+const smtpPort = demo ? Number(new URL(localDemo.smtp).port) : walkthrough ? 1026 : 1025;
+const title = demo ? "Ghumioo demo mailbox" : walkthrough ? "Ghumioo walkthrough mailbox" : "Ghumioo local mailbox";
 
 const messages = [];
 const escape = (text) => text.replace(/[&<>"']/g, (character) => ({

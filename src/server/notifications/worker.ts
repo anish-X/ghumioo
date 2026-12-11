@@ -817,7 +817,14 @@ export async function runNotificationWorkerPass(options?: {
     : await reconcileCommittedOpportunities({ limit: config.batchSize * 2, env });
 
   const ingested = options?.skipIngest
-    ? { intentsProcessed: 0, jobsCreated: 0, duplicatesAvoided: 0, inAppNoticesCreated: 0, skippedIneligibleIntents: 0 }
+    ? {
+        intentsProcessed: 0,
+        jobsCreated: 0,
+        duplicatesAvoided: 0,
+        inAppNoticesCreated: 0,
+        skippedIneligibleIntents: 0,
+        smsSkippedByReason: {},
+      }
     : await ingestPendingNotificationIntents({ batchSize: config.batchSize, maxAttempts: config.maxAttempts, env });
 
   const recovered = await recoverExpiredNotificationLeases(config.workerId, { env });
@@ -1095,13 +1102,15 @@ const resolutionSchema = z.strictObject({
   jobId: z.uuid(),
   decision: z.enum(["authorize_resend", "mark_failed_terminal"]),
   note: z.string().trim().min(5).max(200),
+  expectedFencingToken: z.number().int().min(0).optional(),
 });
 
 /**
  * Explicitly authorized platform-operator resolution for quarantined `AMBIGUOUS`
  * notifications that cannot be automatically reconciled.
- * Requires origin check, platform admin, recent 5-minute WebAuthn assurance,
- * unconflicted operator check, and immutable audit event persistence.
+ * Requires origin check, platform admin, least-privilege `notification_operator.can_resolve_ambiguous`,
+ * recent 5-minute WebAuthn assurance, unconflicted operator check, optional fencing-token
+ * concurrency guard, and immutable audit event persistence.
  */
 export function resolveAmbiguousNotification(headers: Headers, rawCommand: unknown) {
   requireOpportunityOrigin(headers);
@@ -1109,6 +1118,14 @@ export function resolveAmbiguousNotification(headers: Headers, rawCommand: unkno
     assertNotificationWorkerAllowed();
     await requirePlatformAccess(client, actor, { assurance: "recent" });
     await requireUnconflictedOperator(client, actor);
+    const { rows: [notifOp] } = await client.query<{
+      auth_generation: number;
+      can_inspect: boolean;
+      can_resolve_ambiguous: boolean;
+    }>(`SELECT auth_generation, can_inspect, can_resolve_ambiguous FROM lock_notification_operator($1)`, [actor.id]);
+    if (!notifOp?.can_resolve_ambiguous) {
+      throw new FoundationError("forbidden", "Notification ambiguous-resolution capability is required.");
+    }
     const input = parse(resolutionSchema, rawCommand);
 
     const { rows: [job] } = await client.query<{
@@ -1137,6 +1154,18 @@ export function resolveAmbiguousNotification(headers: Headers, rawCommand: unkno
 
     if (!job || job.state !== "AMBIGUOUS" || job.delivery_mode !== "local_simulated") {
       throw new FoundationError("conflict", "This notification job is not quarantined in AMBIGUOUS state.");
+    }
+
+    await requireUnconflictedOperator(client, actor, job.organization_id);
+
+    if (
+      input.expectedFencingToken !== undefined &&
+      job.fencing_token !== input.expectedFencingToken
+    ) {
+      throw new FoundationError(
+        "conflict",
+        "This notification job changed while you were reviewing it. Refresh and inspect the latest attempt history before acting.",
+      );
     }
 
     await assertSessionCurrent();
