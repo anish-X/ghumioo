@@ -13,6 +13,8 @@ const copy = {
   email_change: ["Confirm your new Ghumioo email", "Confirm this address to use it for your Ghumioo account.", "Confirm email change"],
   email_change_requested: ["Ghumioo email change requested", "Someone with your current password requested an email change. If this was you, confirm the link sent to your new address. Otherwise, reset your password and contact support.", "Account security"],
   email_changed: ["Your Ghumioo email changed", "The sign-in email for your Ghumioo account changed. If you did not request this, contact support.", "Account security"],
+  phone_change_requested: ["Ghumioo mobile number change requested", "Someone with your current password requested a mobile number change on your Ghumioo account. Your current verified mobile number remains active until the replacement number is confirmed. If this was not you, reset your password and review your account security.", "Account security"],
+  phone_changed: ["Your Ghumioo mobile number changed", "The verified mobile number for your Ghumioo account was updated and your other signed-in sessions were signed out. If you did not request this, secure your account immediately.", "Account security"],
   password_changed: ["Your Ghumioo password changed", "Your password was updated and your existing sessions were signed out. If you did not request this, secure your account.", "Account security"],
   invitation: ["You’re invited to a Ghumioo organization", "Sign in with this email address and enter the invitation code from this message.", "Open organizations"],
 } as const;

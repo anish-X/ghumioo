@@ -35,7 +35,8 @@
     "notifications:worker": "node --env-file-if-exists=.env.database.local --import ./scripts/register-ts-alias.mjs scripts/notification-worker.mjs",
     "notifications:inspect": "node --env-file-if-exists=.env.database.local --import ./scripts/register-ts-alias.mjs scripts/notification-inspect.mjs",
     "notifications:walkthrough": "node --env-file-if-exists=.env.database.local --import ./scripts/register-ts-alias.mjs scripts/notification-walkthrough.mjs",
-    "notifications:bench": "node --env-file-if-exists=.env.database.local --import ./scripts/register-ts-alias.mjs scripts/notification-burst-bench.mjs"
+    "notifications:bench": "node --env-file-if-exists=.env.database.local --import ./scripts/register-ts-alias.mjs scripts/notification-burst-bench.mjs",
+    "otp:inspect": "node --env-file-if-exists=.env.database.local --import ./scripts/register-ts-alias.mjs scripts/otp-inspect.mjs"
   },
   "engines": {
     "node": "^22.13.0 || ^24.0.0 || >=26.0.0"
@@ -47,6 +48,7 @@
     "cn": "^0.5.2",
     "date-fns": "^4.4.0",
     "embla-carousel-react": "^8.6.0",
+    "libphonenumber-js": "1.13.18",
     "lucide-react": "^1.85.0",
     "next": "16.4.6",
     "nodemailer": "^10.6.3",

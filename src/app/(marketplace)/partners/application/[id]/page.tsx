@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { AccountPanel, accountRobots } from "@/components/accounts/account-layout";
+import { IncompleteContactBanner } from "@/components/accounts/incomplete-contact-banner";
 import { ConfirmAction } from "@/components/authenticated/confirm-action";
 import { Container } from "@/components/layout/layout";
 import { ApplicationEditor } from "@/components/supplier-onboarding/application-editor";
 import { ApplicationSummary, ApplicationTimeline } from "@/components/supplier-onboarding/application-summary";
 import { Button } from "@/components/ui/button";
 import { applicationLabels, applicationPath, applicationsPath, canEditApplication, supplierPath } from "@/features/supplier-onboarding/application";
+import { readProfile } from "@/server/accounts/profile";
 import { protectedPage } from "@/server/auth/protected-page";
 import { applicantDecision } from "@/server/supplier-onboarding/actions";
 import { readApplicantApplication } from "@/server/supplier-onboarding/applications";
@@ -27,13 +29,18 @@ const statusDescription = {
 
 export default async function ApplicantPage({ params }: PageProps<"/partners/application/[id]">) {
   const { id } = await params;
-  const app = await protectedPage(readApplicantApplication(await headers(), id), applicationPath(id));
+  const requestHeaders = await headers();
+  const [app, profile] = await protectedPage(
+    Promise.all([readApplicantApplication(requestHeaders, id), readProfile(requestHeaders)]),
+    applicationPath(id),
+  );
   const editable = canEditApplication(app.status);
 
   return (
     <Container className="py-section [&>section]:mx-auto">
       <AccountPanel title={app.draft.legalName || "Supplier application"}>
         <Link href={applicationsPath} className="focus-ring text-label font-semibold text-link">Back to supplier applications</Link>
+        <IncompleteContactBanner contact={profile.contact} nextPath={applicationPath(id)} />
         <section className="space-y-2 rounded-xl border bg-muted/60 p-3 sm:p-4" aria-labelledby="supplier-application-status">
           <h2 className="text-card-title font-title" id="supplier-application-status">{applicationLabels[app.status]}</h2>
           <p className="text-label">{statusDescription[app.status]}</p>

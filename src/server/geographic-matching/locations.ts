@@ -19,6 +19,7 @@ import {
   type Actor,
   type OperatorAssuranceLevel,
 } from "@/server/auth/authorization";
+import { requireVerifiedContacts } from "@/server/auth/contact-authorization";
 import { audit } from "@/server/database/audit";
 import { requireOpportunityOrigin } from "@/server/opportunities/policy";
 import { unavailable } from "@/server/opportunities/requests";
@@ -655,6 +656,7 @@ export async function submitSupplierBranch(headers: Headers, orgValue: unknown, 
     const orgId = organizationId(orgValue);
     const { org, role } = await organizationContext(client, actor, orgId, "write");
     if (org.type !== "supplier" || role === "member") throw unavailable();
+    await requireVerifiedContacts(client, actor);
     const locationId = parse(z.uuid(), locationValue);
 
     const { rows: [targetMeta] } = await client.query<{ branch_id: string }>(

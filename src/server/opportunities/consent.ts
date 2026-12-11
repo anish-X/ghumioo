@@ -6,6 +6,7 @@ import { opportunityConsentPolicies, packageOpportunityPolicy, serviceOpportunit
 import { consumerRoutingPolicy } from "@/features/travel-requests/routing-policy";
 import { limitAccountOperation } from "@/server/accounts/operation-limit";
 import { FoundationError, withActor } from "@/server/auth/authorization";
+import { requireVerifiedContacts } from "@/server/auth/contact-authorization";
 import { resolveAndLockRealWorldRequestAnchors } from "@/server/geographic-matching/anchors";
 import { enqueueGeographicMatch } from "@/server/geographic-matching/matcher";
 import { activeMatchingRuntime, packageMatchingEnabled, realWorldMatchingMode } from "@/server/geographic-matching/policy";
@@ -63,6 +64,7 @@ export function changeOpportunityConsent(headers: Headers, input: unknown) {
     if (decision === "withdraw" && (!current.consent || current.consent === "withdrawn")) return;
 
     if (decision === "agree") {
+      await requireVerifiedContacts(client, actor);
       await limitAccountOperation(client, actor.id, "opportunity_consent", 8, "Too many consent changes. Try again in a minute.");
       const realWorldAnchors = realWorldMatchingMode()
         ? await resolveAndLockRealWorldRequestAnchors(client, id, revision)

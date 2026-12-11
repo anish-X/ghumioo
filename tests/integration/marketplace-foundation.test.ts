@@ -5,7 +5,7 @@ import { updateProfile, readProfile } from "@/server/accounts/profile";
 import { safeReturnPath } from "@/server/auth/return-path";
 import { createSupplierOrganization, platformDirectory, reviewSupplier, setAccountStatus, setOrganizationStatus } from "@/server/organizations/administration";
 import { acceptInvitation, issueInvitation, listOrganizations, readOrganization, revokeInvitation, updateMembership } from "@/server/organizations/memberships";
-import { fixtureAddress, fixturePassword, startFoundation } from "../support/foundation";
+import { fixtureAddress, fixturePassword, fixturePhone, startFoundation } from "../support/foundation";
 
 let app: Awaited<ReturnType<typeof startFoundation>>;
 let platform: Awaited<ReturnType<typeof app.provision>>;
@@ -45,7 +45,7 @@ describe("database-backed authentication", () => {
     const email = fixtureAddress();
     const ip = app.newIp();
     const registration = await app.authPost("sign-up/email", {
-      email, name: "New customer", password: fixturePassword, role: "admin", status: "suspended",
+      email, name: "New customer", phone: fixturePhone(), phoneCountry: "NP", password: fixturePassword, role: "admin", status: "suspended",
     }, ip);
     expect(registration.status).toBe(200);
     expect(registration.headers.getSetCookie()).toHaveLength(1);
@@ -79,7 +79,8 @@ describe("database-backed authentication", () => {
     const email = fixtureAddress();
     const ip = app.newIp();
     const unusedPassword = "Unused fixture password before verification";
-    const register = await app.authPost("sign-up/email", { email, name: "Verification fixture", password: unusedPassword }, ip);
+    const phone = fixturePhone();
+    const register = await app.authPost("sign-up/email", { email, name: "Verification fixture", phone, phoneCountry: "NP", password: unusedPassword }, ip);
     expect(register.ok).toBe(true);
     expect((await app.admin.query('SELECT 1 FROM "user" WHERE email = $1', [email])).rowCount).toBe(0);
     expect((await fetch(app.baseURL + "/account", { redirect: "manual" })).status).toBe(307);
@@ -92,7 +93,7 @@ describe("database-backed authentication", () => {
     expect((await app.authPost("sign-in/email", { email, password: unusedPassword }, ip)).status).toBe(401);
     const replay = await app.authPost("complete-registration", payload, ip);
     expect((await replay.json()).code).toBe("LINK_UNAVAILABLE");
-    const duplicate = await app.authPost("sign-up/email", { email, name: "Verification fixture" }, ip);
+    const duplicate = await app.authPost("sign-up/email", { email, name: "Verification fixture", phone, phoneCountry: "NP" }, ip);
     expect(await duplicate.json()).toEqual(await register.json());
     expect(duplicate.headers.getSetCookie()[0]?.length).toBe(register.headers.getSetCookie()[0]?.length);
     expect((await app.admin.query('SELECT 1 FROM "user" WHERE email = $1 AND "emailVerified"', [email])).rowCount).toBe(1);
@@ -102,7 +103,8 @@ describe("database-backed authentication", () => {
     const wrong = fixtureAddress();
     const email = fixtureAddress();
     const ip = app.newIp();
-    const original = await app.authPost("sign-up/email", { email: wrong, name: "Correction fixture" }, ip);
+    const phone = fixturePhone();
+    const original = await app.authPost("sign-up/email", { email: wrong, name: "Correction fixture", phone, phoneCountry: "NP" }, ip);
     const pendingCookie = original.headers.getSetCookie()[0]?.split(";")[0] ?? "";
     const initial = new URL(await app.mailLink(wrong, "/verify-email/confirm"));
     expect((await app.authPost("send-verification-email", { email }, ip, new Headers({ Cookie: pendingCookie }))).ok).toBe(true);
@@ -116,7 +118,7 @@ describe("database-backed authentication", () => {
     const rateKey = "auth-v1:" + createHmac("sha256", authKey("limits"))
       .update(JSON.stringify(["register", "destination", email])).digest("hex");
     await app.admin.query('UPDATE "rateLimit" SET "lastRequest" = 0 WHERE key = $1', [rateKey]);
-    expect((await app.authPost("send-verification-email", { email }, ip)).ok).toBe(true);
+    expect((await app.authPost("send-verification-email", { email, phone, phoneCountry: "NP" }, ip)).ok).toBe(true);
     const replacement = new URL(await app.mailLink(email, "/verify-email/confirm", expired.href));
     expect(replacement.hash === expired.hash).toBe(false);
     expect((await app.authPost("complete-registration", { ...payload, token: replacement.hash.slice(1) }, ip)).ok).toBe(true);

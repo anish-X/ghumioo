@@ -9,6 +9,7 @@ import { requestStatusLabels } from "@/features/travel-requests/planning";
 import { limitAccountOperation } from "@/server/accounts/operation-limit";
 import { audit } from "@/server/database/audit";
 import { FoundationError, withActor } from "@/server/auth/authorization";
+import { requireVerifiedContacts } from "@/server/auth/contact-authorization";
 import { resolveAndLockRealWorldRequestAnchors } from "@/server/geographic-matching/anchors";
 import { enqueueGeographicMatch } from "@/server/geographic-matching/matcher";
 import { realWorldMatchingMode } from "@/server/geographic-matching/policy";
@@ -257,6 +258,7 @@ export function transitionTravelRequest(headers: Headers, id: string, operation:
     let realWorldAnchors: Awaited<ReturnType<typeof resolveAndLockRealWorldRequestAnchors>> | undefined;
     if (action === "submit") {
       if (!submissionEnabled()) throw new FoundationError("forbidden", "Request submission is currently closed.");
+      await requireVerifiedContacts(client, actor);
       const issue = requestSubmissionIssue(await readDraft(client, request));
       if (issue) throw new FoundationError("invalid", issue);
       if (realWorldMatchingMode()) {
@@ -339,6 +341,7 @@ export async function changeReplacementDraft(headers: Headers, id: unknown, valu
 
     if (command.intent === "submit") {
       if (!submissionEnabled()) throw new FoundationError("forbidden", "Request submission is currently closed.");
+      await requireVerifiedContacts(client, actor);
       const issue = requestSubmissionIssue(parse(draftSchema, await readDraft(client, current)));
       if (issue) throw new FoundationError("invalid", issue);
       const realWorldAnchors = realWorldMatchingMode()

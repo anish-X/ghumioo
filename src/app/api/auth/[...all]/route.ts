@@ -2,12 +2,36 @@ import { randomUUID } from "node:crypto";
 import { isIP, SocketAddress } from "node:net";
 import { cookies } from "next/headers";
 import { z } from "zod";
+import { parseMobileNumber } from "@/features/accounts/phone";
 import { authentication } from "@/server/auth/provider";
 import { FoundationError } from "@/server/auth/authorization";
 import { allowAuthAttempt } from "@/server/auth/limiter";
-import { challengeToken, currentPassword, displayName, normalizedEmail } from "@/server/auth/inputs";
-import { completeEmailChange, completeRegistration, completeReset, startEmailChange, startRegistration, startReset } from "@/server/auth/lifecycle";
+import {
+  challengeToken,
+  currentPassword,
+  displayName,
+  normalizedEmail,
+  otpCodeInput,
+  phoneCountryInput,
+  phoneInput,
+} from "@/server/auth/inputs";
+import {
+  completeEmailChange,
+  completeRegistration,
+  completeReset,
+  startEmailChange,
+  startRegistration,
+  startReset,
+  updatePendingRegistrationPhone,
+} from "@/server/auth/lifecycle";
 import { PasswordPolicyError } from "@/server/auth/password";
+import {
+  cancelPhoneChange,
+  requestPhoneOtp,
+  startPhoneChange,
+  updateUnverifiedPhone,
+  verifyPhoneOtp,
+} from "@/server/auth/phone-verification";
 import { readRegistrationReceipt, registrationCookieName, writeRegistrationReceipt } from "@/server/auth/registration-receipt";
 import { authLink, safeReturnPath, verificationCallback } from "@/server/auth/return-path";
 import { database } from "@/server/database/connection";
@@ -16,20 +40,72 @@ import { operatorEnvironment } from "@/server/auth/operator-environment";
 import { executeOperatorCommand, operatorCommandInput } from "@/server/auth/operator-commands";
 
 const paths = new Set([
-  "sign-up/email", "sign-in/email", "sign-out", "revoke-other-sessions", "send-verification-email", "complete-registration",
-  "request-password-reset", "reset-password", "request-email-change", "complete-email-change",
+  "sign-up/email",
+  "sign-in/email",
+  "sign-out",
+  "revoke-other-sessions",
+  "send-verification-email",
+  "update-pending-phone",
+  "complete-registration",
+  "request-password-reset",
+  "reset-password",
+  "request-email-change",
+  "complete-email-change",
+  "update-unverified-phone",
+  "request-phone-otp",
+  "verify-phone-otp",
+  "request-phone-change",
+  "cancel-phone-change",
   "operator",
 ]);
-const registrationPaths = new Set(["sign-up/email", "send-verification-email", "complete-registration"]);
+const registrationPaths = new Set([
+  "sign-up/email",
+  "send-verification-email",
+  "update-pending-phone",
+  "complete-registration",
+]);
 const emailInput = z.object({ email: normalizedEmail, next: z.string().max(2048).optional() });
-const signup = emailInput.extend({ name: displayName });
+const signup = emailInput.extend({
+  name: displayName,
+  phone: phoneInput,
+  phoneCountry: phoneCountryInput,
+});
+const resendInput = emailInput.extend({
+  name: displayName.optional(),
+  phone: phoneInput.optional(),
+  phoneCountry: phoneCountryInput,
+});
+const phonePayload = z.object({
+  phone: phoneInput,
+  phoneCountry: phoneCountryInput,
+});
+const otpPurposeSchema = z.enum(["verify_account_phone", "verify_phone_change"]);
+const requestOtpSchema = z.object({
+  purpose: otpPurposeSchema.default("verify_account_phone"),
+  phone: phoneInput.optional(),
+  phoneCountry: phoneCountryInput,
+});
+const verifyOtpSchema = z.object({
+  purpose: otpPurposeSchema.default("verify_account_phone"),
+  code: otpCodeInput,
+});
+const requestPhoneChangeSchema = z.object({
+  password: currentPassword,
+  phone: phoneInput,
+  phoneCountry: phoneCountryInput,
+});
 const login = emailInput.pick({ email: true }).extend({ password: currentPassword });
 const complete = z.object({ token: challengeToken, newPassword: currentPassword });
 
 const privateHeaders = { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" };
 
-function json(status: number, code?: string, destination?: string) {
-  return Response.json(code ? { code } : destination ? { status: true, destination } : { status: true }, {
+function json(status: number, code?: string, destination?: string, extra?: Record<string, unknown>) {
+  const payload = code
+    ? { code, ...extra }
+    : destination
+      ? { status: true, destination, ...extra }
+      : { status: true, ...extra };
+  return Response.json(payload, {
     status,
     headers: privateHeaders,
   });
@@ -129,20 +205,113 @@ export async function POST(request: Request, { params }: RouteContext<"/api/auth
       return await providerRequest(path, headers, fields);
     }
     if (path === "sign-up/email" || path === "send-verification-email") {
-      const fields = (path === "sign-up/email" ? signup : emailInput.extend({ name: displayName.optional() })).parse(input);
+      const fields = (path === "sign-up/email" ? signup : resendInput).parse(input);
       if (!await allowAuthAttempt("register", "ip", address, 16, 60)) return json(429, "RATE_LIMITED");
+      let parsedPhone = undefined;
+      if (fields.phone !== undefined) {
+        const result = parseMobileNumber(fields.phone, fields.phoneCountry);
+        if (!result.ok) return json(400, "INVALID_PHONE", undefined, { message: result.message });
+        parsedPhone = result.value;
+      }
       const jar = await cookies();
       const previous = readRegistrationReceipt(jar.get(registrationCookieName())?.value);
       const next = safeReturnPath(fields.next ?? previous?.next);
-      const receipt = await startRegistration(fields.email, fields.name ?? previous?.name, next, previous);
+      const receipt = await startRegistration(fields.email, fields.name ?? previous?.name, parsedPhone, next, previous);
       const response = json(200, undefined, authLink("/verify-email", next));
       writeRegistrationReceipt(response.headers, { ...receipt, id: receipt.id ?? randomUUID() });
+      return response;
+    }
+    if (path === "update-pending-phone") {
+      const fields = phonePayload.parse(input);
+      if (!await allowAuthAttempt("register", "ip", address, 16, 60)) return json(429, "RATE_LIMITED");
+      const parsed = parseMobileNumber(fields.phone, fields.phoneCountry);
+      if (!parsed.ok) return json(400, "INVALID_PHONE", undefined, { message: parsed.message });
+      const jar = await cookies();
+      const previous = readRegistrationReceipt(jar.get(registrationCookieName())?.value);
+      const updated = await updatePendingRegistrationPhone(previous, parsed.value);
+      const response = json(200, undefined, undefined, { phoneMasked: updated.phoneMasked });
+      writeRegistrationReceipt(response.headers, updated);
       return response;
     }
     if (path === "request-password-reset") {
       const fields = emailInput.parse(input);
       if (!await allowAuthAttempt(path, "ip", address, 6, 60)) return json(429, "RATE_LIMITED");
       await startReset(fields.email, safeReturnPath(fields.next));
+      return json(200);
+    }
+    if (path === "update-unverified-phone") {
+      const fields = phonePayload.parse(input);
+      if (!await allowAuthAttempt(path, "ip", address, 20, 60)) return json(429, "RATE_LIMITED");
+      const parsed = parseMobileNumber(fields.phone, fields.phoneCountry);
+      if (!parsed.ok) return json(400, "INVALID_PHONE", undefined, { message: parsed.message });
+      const updated = await updateUnverifiedPhone(headers, parsed.value);
+      return json(200, undefined, undefined, updated);
+    }
+    if (path === "request-phone-otp") {
+      const fields = requestOtpSchema.parse(input);
+      let parsedPhone = undefined;
+      if (fields.phone !== undefined) {
+        const parsed = parseMobileNumber(fields.phone, fields.phoneCountry);
+        if (!parsed.ok) return json(400, "INVALID_PHONE", undefined, { message: parsed.message });
+        parsedPhone = parsed.value;
+      }
+      const outcome = await requestPhoneOtp(headers, { purpose: fields.purpose, phone: parsedPhone }, address);
+      if (!outcome.ok) {
+        return json(outcome.status, outcome.code, undefined, {
+          message: outcome.message,
+          ...(outcome.retryAfterSeconds !== undefined ? { retryAfterSeconds: outcome.retryAfterSeconds } : {}),
+        });
+      }
+      return json(200, undefined, undefined, {
+        challengeId: outcome.challengeId,
+        purpose: outcome.purpose,
+        maskedPhone: outcome.maskedPhone,
+        expiresAt: outcome.expiresAt,
+        resendAvailableAt: outcome.resendAvailableAt,
+        attemptsRemaining: outcome.attemptsRemaining,
+        maxAttempts: outcome.maxAttempts,
+      });
+    }
+    if (path === "verify-phone-otp") {
+      const fields = verifyOtpSchema.parse(input);
+      const outcome = await verifyPhoneOtp(headers, { purpose: fields.purpose, code: fields.code }, address);
+      if (!outcome.ok) {
+        return json(outcome.status, outcome.code, undefined, {
+          message: outcome.message,
+          ...(outcome.attemptsRemaining !== undefined ? { attemptsRemaining: outcome.attemptsRemaining } : {}),
+        });
+      }
+      return json(200, undefined, undefined, {
+        purpose: outcome.purpose,
+        maskedPhone: outcome.maskedPhone,
+        verifiedAt: outcome.verifiedAt,
+      });
+    }
+    if (path === "request-phone-change") {
+      const fields = requestPhoneChangeSchema.parse(input);
+      if (!await allowAuthAttempt(path, "ip", address, 12, 60)) return json(429, "RATE_LIMITED");
+      const parsed = parseMobileNumber(fields.phone, fields.phoneCountry);
+      if (!parsed.ok) return json(400, "INVALID_PHONE", undefined, { message: parsed.message });
+      const outcome = await startPhoneChange(headers, { password: fields.password, phone: parsed.value }, address);
+      if (!outcome.ok) {
+        return json(outcome.status, outcome.code, undefined, {
+          message: outcome.message,
+          ...(outcome.retryAfterSeconds !== undefined ? { retryAfterSeconds: outcome.retryAfterSeconds } : {}),
+        });
+      }
+      return json(200, undefined, undefined, {
+        challengeId: outcome.challengeId,
+        purpose: outcome.purpose,
+        maskedPhone: outcome.maskedPhone,
+        expiresAt: outcome.expiresAt,
+        resendAvailableAt: outcome.resendAvailableAt,
+        attemptsRemaining: outcome.attemptsRemaining,
+        maxAttempts: outcome.maxAttempts,
+      });
+    }
+    if (path === "cancel-phone-change") {
+      if (!await allowAuthAttempt(path, "ip", address, 20, 60)) return json(429, "RATE_LIMITED");
+      await cancelPhoneChange(headers);
       return json(200);
     }
     if (!await allowAuthAttempt(path, "ip", address, 12, 60)) return json(429, "RATE_LIMITED");
@@ -183,8 +352,22 @@ export async function POST(request: Request, { params }: RouteContext<"/api/auth
     if (error instanceof SyntaxError || error instanceof z.ZodError) return json(400, "INVALID_INPUT");
     if (error instanceof PasswordPolicyError) return json(error.code === "WEAK_PASSWORD" ? 400 : 503, error.code);
     if (error instanceof FoundationError) return json(
-      error.code === "unauthenticated" ? 401 : error.code === "forbidden" ? 403 : 400,
-      path === "operator" ? "SIGN_IN_REQUIRED" : path === "request-email-change" ? "EMAIL_CHANGE_UNAVAILABLE" : "LINK_UNAVAILABLE",
+      error.code === "unauthenticated" ? 401 : error.code === "forbidden" ? 403 : error.code === "conflict" ? 409 : 400,
+      path === "operator"
+        ? "SIGN_IN_REQUIRED"
+        : path === "request-email-change"
+          ? "EMAIL_CHANGE_UNAVAILABLE"
+          : path === "request-phone-change"
+            ? "PHONE_CHANGE_UNAVAILABLE"
+            : path === "sign-up/email" || path === "send-verification-email" || path === "update-pending-phone"
+              ? "INVALID_PHONE"
+              : path === "update-unverified-phone"
+                ? "PHONE_UPDATE_UNAVAILABLE"
+                : "LINK_UNAVAILABLE",
+      undefined,
+      path === "request-phone-change" || path === "update-unverified-phone" || path === "update-pending-phone"
+        ? { message: error.message }
+        : undefined,
     );
     console.error("Marketplace authentication request failed.", { path });
     return json(503, "UNAVAILABLE");

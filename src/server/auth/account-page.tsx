@@ -14,7 +14,7 @@ import { authLink, recoveryLink, safeReturnPath } from "./return-path";
 
 const details = {
   login: { title: "Sign in", intro: "Open your Ghumioo account." },
-  register: { title: "Create an account", intro: "Start with your email address. You’ll choose a password after you verify it." },
+  register: { title: "Create your Ghumioo account", intro: "Enter your full name, email address, and mobile number. You’ll verify your email and choose a password next." },
   verify: { title: "Verify your email", intro: "Request a new verification link for your account." },
   forgot: { title: "Forgot password", intro: "Request a link to reset your password." },
   reset: { title: "Reset password", intro: "Choose a new password for your account." },
@@ -73,12 +73,32 @@ export async function AccountEntry({ mode, searchParams }: {
         </div>
       ) : (
         <>
-          {mode === "login" && query.verified === "1" && <p role="status" className="rounded-lg bg-muted p-3 text-label">Email verified. You can sign in now.</p>}
+          {mode === "login" && query.verified === "1" && (
+            <p role="status" className="rounded-lg bg-muted p-3 text-label">
+              Email verified. Sign in with your new password to verify your mobile number.
+            </p>
+          )}
           {mode === "login" && query.reset === "1" && <p role="status" className="rounded-lg bg-muted p-3 text-label">Password updated. Sign in with your new password.</p>}
           {mode === "login" && query.changed === "1" && <p role="status" className="rounded-lg bg-muted p-3 text-label">Email updated. Sign in with your new address.</p>}
           {query.expired === "1" && (mode === "verify" || mode === "forgot") && <p role="alert" className="text-label">This link is no longer valid. Request a new one below.</p>}
-          {pending ? <PendingVerification key={pending.issued} email={pending.email} name={pending.name} next={pending.next} issued={pending.issued} />
-            : <AuthForm key={mode} mode={mode} next={next} initialName={receipt?.name} />}
+          {pending ? (
+            <PendingVerification
+              key={pending.issued}
+              email={pending.email}
+              name={pending.name}
+              phoneMasked={pending.phoneMasked}
+              next={pending.next}
+              issued={pending.issued}
+            />
+          ) : (
+            <AuthForm
+              key={mode}
+              mode={mode}
+              next={next}
+              initialName={receipt?.name}
+              guidePhoneVerification={mode === "login" && query.verified === "1"}
+            />
+          )}
           {(mode === "verify" || mode === "forgot") && <LocalMailbox />}
           <nav aria-label="Account options" className="flex flex-wrap gap-x-5 gap-y-2 border-t pt-4 text-label font-semibold text-link">
             {mode === "login" ? (

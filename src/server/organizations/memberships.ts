@@ -2,6 +2,7 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { FoundationError, withActor } from "@/server/auth/authorization";
+import { requireVerifiedContacts } from "@/server/auth/contact-authorization";
 import { limitAccountOperation } from "@/server/accounts/operation-limit";
 import { foundationConfig } from "@/server/database/environment";
 import { cancelMail, queueMail } from "@/server/email/outbox";
@@ -66,6 +67,7 @@ export async function issueInvitation(headers: Headers, value: unknown, input: u
     const fields = parse(z.strictObject({ email, role: memberRole }), input);
     const { role } = await organizationContext(client, actor, id, "write");
     requireMembershipPermission(role, fields.role);
+    await requireVerifiedContacts(client, actor);
     const check = await client.query(
       `SELECT 1 FROM organization_membership m JOIN "user" u ON u.id = m.user_id
         WHERE m.organization_id = $1 AND u.email = $2 AND m.status = 'active'`, [id, fields.email],
@@ -175,6 +177,7 @@ export function updateMembership(headers: Headers, value: unknown, input: unknow
       return;
     }
     if (role !== "owner") throw new FoundationError("forbidden", "Only the owner can change membership roles.");
+    await requireVerifiedContacts(client, actor);
     if (fields.change === member.role) return;
     await client.query("UPDATE organization_membership SET role = $3, updated_at = now() WHERE organization_id = $1 AND user_id = $2", [id, fields.userId, fields.change]);
     await audit(client, actor, {

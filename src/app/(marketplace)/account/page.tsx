@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import Image from "next/image";
+import Link from "next/link";
 import { ArrowRight, BriefcaseBusiness, Building2, Heart, ShieldCheck, Ticket } from "lucide-react";
 import { AccountPanel, accountRobots } from "@/components/accounts/account-layout";
+import { IncompleteContactBanner } from "@/components/accounts/incomplete-contact-banner";
 import { AccountField, MutationForm } from "@/components/accounts/mutation-form";
 import { SignOutButton } from "@/components/accounts/session-controls";
 import { PrivateLink } from "@/components/authenticated/private-link";
@@ -39,6 +41,7 @@ export default async function AccountPage() {
 
   return (
     <AccountPanel title="My profile" intro={`Welcome, ${profile.displayName}`} wide>
+      <IncompleteContactBanner contact={profile.contact} nextPath="/account" />
       {(hasSupplier || profile.platformAdmin || profile.operatorMfaRequired || profile.quotationStaff) && <nav aria-label="Workspaces" className="flex flex-wrap gap-2">
         {hasSupplier && <Button asChild variant="outline" className="min-h-touch">
           <PrivateLink fullPage href="/supplier"><Building2 aria-hidden /> Supplier workspaces</PrivateLink>
@@ -85,9 +88,33 @@ export default async function AccountPage() {
       </nav>
       <section id="personal-information" aria-labelledby="personal-info-title" className="max-w-lg scroll-mt-6 space-y-4 rounded-xl border p-4 sm:p-5">
         <h2 id="personal-info-title" className="text-card-title font-title">Personal information</h2>
-        <dl className="space-y-1 wrap-anywhere">
-          <dt className="text-label font-semibold">Verified email address</dt>
-          <dd className="text-label text-muted-foreground">{profile.email}</dd>
+        <dl className="space-y-3 wrap-anywhere">
+          <div className="space-y-1">
+            <dt className="text-label font-semibold">Verified email address</dt>
+            <dd className="text-label text-muted-foreground">{profile.email}</dd>
+          </div>
+          <div className="space-y-1">
+            <dt className="text-label font-semibold">Mobile number</dt>
+            <dd className="flex flex-wrap items-center gap-2 text-label text-muted-foreground">
+              <span>
+                {profile.contact.phoneMasked ?? "Not added"} ·{" "}
+                {profile.contact.phoneVerified
+                  ? "Verified"
+                  : profile.contact.phoneStatus === "unverified"
+                    ? "Not verified"
+                    : "Verification required"}
+              </span>
+              {!profile.contact.phoneVerified ? (
+                <Link href="/verify-phone?next=%2Faccount" className="focus-ring font-semibold text-link underline underline-offset-4">
+                  {profile.contact.phoneStatus === "missing" ? "Add & verify" : "Verify now"}
+                </Link>
+              ) : (
+                <Link href="/account/security" className="focus-ring font-semibold text-link underline underline-offset-4">
+                  Manage
+                </Link>
+              )}
+            </dd>
+          </div>
         </dl>
         <MutationForm action={saveProfile} label="Save profile">
           <AccountField label="Display name" name="displayName" autoComplete="name" maxLength={100} defaultValue={profile.displayName} />

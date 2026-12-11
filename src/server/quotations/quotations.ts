@@ -7,6 +7,7 @@ import { initialTourTerms, tourReconfirmation, tourStandardTerms } from "@/featu
 import { hotelReconfirmation, hotelStandardTerms, initialHotelDraft } from "@/features/quotations/hotel";
 import { limitAccountOperation } from "@/server/accounts/operation-limit";
 import { FoundationError, withActor } from "@/server/auth/authorization";
+import { requireVerifiedContacts } from "@/server/auth/contact-authorization";
 import { audit } from "@/server/database/audit";
 import { requireOpportunityOrigin } from "@/server/opportunities/policy";
 import { unavailable } from "@/server/opportunities/requests";
@@ -182,6 +183,7 @@ export function writeQuotation(headers: Headers, input: unknown) {
     if (quote.editVersion !== command.editVersion) throw stale();
 
     if (intent === "submit") {
+      await requireVerifiedContacts(client, actor);
       if (!draft || !quote.reviewExpiresAt || quote.reviewExpiresAt <= clock.now || quote.reviewExpiresAt > grant.expiresAt) {
         throw new FoundationError("conflict", "Review the draft again before submitting it.");
       }
@@ -210,6 +212,7 @@ export function writeQuotation(headers: Headers, input: unknown) {
 
     if (!("version" in command) || !latest || latest.version !== command.version) throw stale();
     if (intent === "revise") {
+      await requireVerifiedContacts(client, actor);
       if (draft || latest.version === maxQuotationVersions) throw stale();
       const offer = parse(offerSchema, latest.offer);
       const revised = reviseQuotation(grant.projection, offer, revisionPrice(latest));

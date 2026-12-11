@@ -9,6 +9,7 @@ import { limitAccountOperation } from "@/server/accounts/operation-limit";
 import {
   FoundationError, requirePlatformAccess, requireUnconflictedOperator, withActor, type Actor, type PlatformAccessOptions,
 } from "@/server/auth/authorization";
+import { requireVerifiedContacts } from "@/server/auth/contact-authorization";
 import { audit } from "@/server/database/audit";
 import { insertSupplierOrganization } from "@/server/organizations/administration";
 import { parse } from "@/server/organizations/policy";
@@ -221,6 +222,7 @@ async function applyTransition(client: PoolClient, actor: Actor, app: Applicatio
 
   if (action === "submit") {
     if (!supplierSubmissionEnabled()) throw new FoundationError("forbidden", "Supplier application submission is currently closed.");
+    await requireVerifiedContacts(client, actor);
     const issue = applicationSubmissionIssue(await applicationRevision(client, app.id, app.revision));
     if (issue) throw new FoundationError("invalid", issue);
     await limitAccountOperation(client, actor.id, "supplier_application_submit", 4, "Too many submissions. Try again in a minute.");

@@ -6,6 +6,7 @@ import { maxQuotationVersions, quotationRevisionStatus } from "@/features/quotat
 import { coversPackage, packageAvailability, packageDraft, packageDraftSchema, packageTermsSchema, reviewPackage, type PackageDraft, type PackageTerms } from "@/features/quotations/package";
 import { limitAccountOperation } from "@/server/accounts/operation-limit";
 import { FoundationError, requireWebAuthnOversightAccess, withActor } from "@/server/auth/authorization";
+import { requireVerifiedContacts } from "@/server/auth/contact-authorization";
 import { audit } from "@/server/database/audit";
 import { lockLivePackage, packageScope, packageSupplier, projectPackage } from "@/server/opportunities/packages";
 import type { SupplierOpportunitySummary } from "@/server/opportunities/supplier";
@@ -174,6 +175,7 @@ export function writePackageQuotation(headers: Headers, input: unknown) {
 
     const latest = rows[0];
     if (intent === "submit") {
+      await requireVerifiedContacts(client, actor);
       const version = (latest?.version ?? 0) + 1;
       if (version > maxQuotationVersions) throw new FoundationError("conflict","This opportunity has reached its quotation version limit.");
       if (!quote.draft || !quote.review || !quote.reviewExpiresAt || quote.reviewExpiresAt <= now || quote.reviewExpiresAt > grant.expiresAt) {
@@ -199,6 +201,7 @@ export function writePackageQuotation(headers: Headers, input: unknown) {
 
     if (!("version" in command) || !latest || latest.version !== command.version) throw stale();
     if (intent === "revise") {
+      await requireVerifiedContacts(client, actor);
       if (quote.draft || latest.version === maxQuotationVersions) throw stale();
       // Submitted records keep their original terms even while a successor is being prepared.
       const terms = parse(packageTermsSchema,{ currency:latest.currency,totalMinor:latest.totalMinor,

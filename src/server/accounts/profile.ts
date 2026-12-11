@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { FoundationError, currentOperator, hasPlatformAccess, withActor } from "@/server/auth/authorization";
+import { readContactVerificationState } from "@/server/auth/contact-authorization";
 import { operatorEnvironment } from "@/server/auth/operator-environment";
 import { quotationStaff } from "@/server/quotations/oversight";
 
@@ -15,6 +16,7 @@ export function readProfile(headers: Headers) {
     const operator = await currentOperator(client, actor);
     const platformAdmin = await hasPlatformAccess(client, actor);
     const webauthnMode = operatorEnvironment()?.mode === "webauthn";
+    const contact = await readContactVerificationState(client, actor.id, "none");
     return {
       email: actor.email,
       displayName: profile?.display_name ?? actor.name,
@@ -22,6 +24,7 @@ export function readProfile(headers: Headers) {
       operatorMfaRequired: Boolean(operator?.mode === "webauthn" && !platformAdmin),
       operatorWebAuthn: operator?.mode === "webauthn",
       quotationStaff: (!webauthnMode || platformAdmin) && Boolean(await quotationStaff(client, actor.id)),
+      contact,
     };
   });
 }

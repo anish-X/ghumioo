@@ -46,6 +46,11 @@ export function authLink(path: "/login" | "/register" | "/verify-email", next: u
   return destination === "/account" ? path : `${path}?${new URLSearchParams({ next: destination })}`;
 }
 
+export function verifyPhoneLink(next?: unknown) {
+  const destination = safeReturnPath(next);
+  return destination === "/account" ? "/verify-phone" : `/verify-phone?${new URLSearchParams({ next: destination })}`;
+}
+
 export function verificationCallback(next: unknown) {
   const params = new URLSearchParams({ verified: "1", next: safeReturnPath(next) });
   return `/login?${params}`;

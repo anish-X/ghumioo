@@ -3,7 +3,7 @@ import { devices, expect, test, type Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
-import { fixtureAddress, fixturePassword, startFoundation } from "../support/foundation";
+import { fixtureAddress, fixturePassword, fixturePhone, startFoundation } from "../support/foundation";
 
 let app: Awaited<ReturnType<typeof startFoundation>>;
 const evidence = process.env.GHUMIOO_QA_EVIDENCE ? resolve(process.env.GHUMIOO_QA_EVIDENCE, "foundation") : resolve("references/recovery/marketplace-foundation");
@@ -51,12 +51,13 @@ test("traveller registers, verifies, edits a profile and returns to the anonymou
   await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
   await check(page, "desktop-sign-in");
   await page.getByRole("main").getByRole("link", { name: "Create an account" }).click();
-  await expect(page.getByRole("heading", { name: "Create an account" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Create your Ghumioo account" })).toBeVisible();
   await check(page, "desktop-registration");
 
-  await page.getByLabel("Display name").fill("Charter traveller");
+  await page.getByLabel("Full name").fill("Charter traveller");
   await page.getByLabel("Email address").fill(email);
-  await page.getByRole("button", { name: "Send verification link" }).click();
+  await page.getByLabel("Mobile number").fill(fixturePhone().replace("+977", ""));
+  await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("heading", { name: "Verify your email" })).toBeVisible();
   await expect(page.getByText(email, { exact: true })).toBeVisible();
   await page.goto(await app.mailLink(email, "/verify-email/confirm"));
@@ -66,6 +67,8 @@ test("traveller registers, verifies, edits a profile and returns to the anonymou
   await page.getByLabel("Email address").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(fixturePassword);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Verify your mobile number" })).toBeVisible();
+  await page.getByRole("link", { name: "Verify later" }).click();
   await expect(page).toHaveURL(/\/custom-trips\?.*passengers=24/);
   await expect(page.getByText("Request submission is not available yet.", { exact: false })).toBeVisible();
   await expect(page.getByText("Return trip", { exact: true })).toBeVisible();

@@ -10,7 +10,15 @@ import { operatorEnvironment } from "./operator-environment";
 
 export class FoundationError extends Error {
   constructor(
-    readonly code: "unauthenticated" | "forbidden" | "missing" | "invalid" | "conflict" | "limited" | "operator_mfa",
+    readonly code:
+      | "unauthenticated"
+      | "forbidden"
+      | "missing"
+      | "invalid"
+      | "conflict"
+      | "limited"
+      | "operator_mfa"
+      | "contact_verification_required",
     message: string,
     readonly reason?: "required" | "recent",
   ) {
@@ -92,6 +100,12 @@ export async function currentActor(headers: Headers) {
     if (error instanceof FoundationError && error.code === "unauthenticated") return null;
     throw error;
   }
+}
+
+export function actorSessionMeta(client: PoolClient, actor: Actor) {
+  const session = actorSessions.get(actor);
+  if (!session || session.client !== client) return null;
+  return { sessionId: session.id, generation: session.generation };
 }
 
 export async function currentOperator(client: PoolClient, actor: Actor) {

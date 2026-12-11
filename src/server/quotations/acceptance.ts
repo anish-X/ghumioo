@@ -8,6 +8,7 @@ import { offerSchema, maxQuotationVersions } from "@/features/quotations/contrac
 import { serviceDate } from "@/features/travel-requests/service-schedule";
 import { limitAccountOperation } from "@/server/accounts/operation-limit";
 import { FoundationError, hasPlatformAccess, requireWebAuthnOversightAccess, withActor } from "@/server/auth/authorization";
+import { requireVerifiedContacts } from "@/server/auth/contact-authorization";
 import { operatorEnvironment } from "@/server/auth/operator-environment";
 import { foundationConfig } from "@/server/database/environment";
 import { lockGrantedLocations } from "@/server/geographic-matching/geography";
@@ -245,6 +246,7 @@ export function changeConsumerOffer(headers: Headers, input: unknown) {
       await client.query("INSERT INTO consumer_availability_proposal (choice_id,start_date,end_date) VALUES ($1,$2,$3)",[choice,start,end]);
       await audit(client,actor,{type:"offer_acceptance",action:"availability_requested",id:choice});
     } else {
+      await requireVerifiedContacts(client, actor);
       if (current.status !== "ready") throw stale();
       if (row.decision === "confirmed") {
         await client.query(`SELECT 1 FROM consumer_availability_response d JOIN "user" u ON u.id=d.actor_id
@@ -298,6 +300,9 @@ export function respondToAvailability(headers: Headers, input: unknown) {
     const current = viewChoice(row,{revision:request.revision,live:true,cancelled:false});
     if (row.decision === outcome && current.status !== "unavailable" && current.status !== "expired" && current.status !== "cancelled") return;
     if (current.status !== "awaiting") throw stale();
+    if (outcome === "confirmed") {
+      await requireVerifiedContacts(client, actor);
+    }
     const {rows:[authority]} = await client.query<{user:number; member:number}>(`SELECT u.decision_auth_generation AS "user",m.decision_auth_generation AS member
       FROM "user" u JOIN organization_membership m ON (m.organization_id,m.user_id)=($1,u.id)
       WHERE u.id=$2 FOR SHARE OF u,m`,[org,actor.id]);

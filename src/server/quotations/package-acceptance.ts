@@ -8,6 +8,7 @@ import { maxQuotationVersions } from "@/features/quotations/contract";
 import { serviceDate } from "@/features/travel-requests/service-schedule";
 import { limitAccountOperation } from "@/server/accounts/operation-limit";
 import { FoundationError, withActor } from "@/server/auth/authorization";
+import { requireVerifiedContacts } from "@/server/auth/contact-authorization";
 import { lockLivePackage, packageSupplier } from "@/server/opportunities/packages";
 import { requireOpportunityOrigin } from "@/server/opportunities/policy";
 import { opportunityRevision, requestScope, unavailable } from "@/server/opportunities/requests";
@@ -109,6 +110,7 @@ export async function writeCustomerPackageDecision(headers: Headers, input: unkn
         return null;
       }
       if (availability !== "ready") throw conflict("Current whole-package availability must be confirmed before acceptance.");
+      await requireVerifiedContacts(client, actor);
       const { rows: [accepted] } = await client.query<{ acceptedAt: Date }>(
         `INSERT INTO consumer_package_acceptance(request_id,request_revision,opportunity_id,version,customer_id)
          VALUES ($1,$2,$3,$4,$5) RETURNING accepted_at AS "acceptedAt"`,params,
@@ -147,6 +149,9 @@ export async function respondToPackageAvailability(headers: Headers, input: unkn
         throw conflict("Availability has already been answered for this version.");
       }
       if (outcome === "declined" && Object.keys(schedules).length) throw conflict("Declining availability does not require dates.");
+      if (outcome === "confirmed") {
+        await requireVerifiedContacts(client, actor);
+      }
       await limitAccountOperation(client,actor.id,"supplier_quotation_write",40,"Too many quotation changes. Try again in a minute.");
       await client.query(
         `INSERT INTO consumer_package_reconfirmation_response(opportunity_id,version,outcome,schedules,actor_id)

@@ -187,3 +187,26 @@ GRANT INSERT (provider_name, idempotency_key, notification_id, correlation_id, p
   dispatch_count, content_preview_length, accepted_at, updated_at)
   ON supplier_notification_sim_ledger TO :"runtime_role";
 GRANT UPDATE (dispatch_count, updated_at) ON supplier_notification_sim_ledger TO :"runtime_role";
+
+-- Phase 6.3B.3B.1A mandatory contact and account verification (least privilege).
+GRANT SELECT ON user_contact TO :"runtime_role";
+GRANT INSERT (user_id, phone_e164, phone_country, phone_verified_at, phone_verification_generation,
+  phone_provenance, pending_phone_e164, pending_phone_country, pending_phone_requested_at)
+  ON user_contact TO :"runtime_role";
+GRANT UPDATE (phone_e164, phone_country, phone_verified_at, phone_verification_generation,
+  phone_provenance, pending_phone_e164, pending_phone_country, pending_phone_requested_at, updated_at)
+  ON user_contact TO :"runtime_role";
+
+GRANT SELECT ON phone_verification_challenge TO :"runtime_role";
+GRANT INSERT (id, user_id, purpose, phone_e164, phone_country, otp_digest, auth_generation,
+  phone_generation, attempts, max_attempts, status, resend_available_at, created_at, expires_at)
+  ON phone_verification_challenge TO :"runtime_role";
+GRANT UPDATE (attempts, status, consumed_at, updated_at)
+  ON phone_verification_challenge TO :"runtime_role";
+
+-- Isolated Stage 1 simulated OTP outbox (_test DB only; AES-256-GCM encrypted payload; no DELETE).
+GRANT SELECT ON phone_otp_sim_outbox TO :"runtime_role";
+GRANT INSERT (id, challenge_id, user_id, purpose, destination_digest, delivery_mode, simulated,
+  provider_name, encrypted_payload, created_at, expires_at)
+  ON phone_otp_sim_outbox TO :"runtime_role";
+GRANT UPDATE (encrypted_payload) ON phone_otp_sim_outbox TO :"runtime_role";

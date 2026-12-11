@@ -1,19 +1,51 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createDecipheriv, hkdfSync, randomBytes, randomInt, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { Pool } from "pg";
 import { SMTPServer } from "smtp-server";
+import type { OtpPurpose } from "@/features/accounts/otp-policy";
 import { isolatedTestDatabase } from "./test-database";
+
+function unsealTestSimulatedOtpPayload(
+  challengeId: string,
+  sealed: string,
+  secret: string,
+): { otp: string; phoneE164: string; purpose: OtpPurpose; issuedAt: string } {
+  const key = Buffer.from(hkdfSync("sha256", secret, "", "ghumioo/otp/v1/sim-outbox", 32));
+  const raw = Buffer.from(sealed, "base64url");
+  const cipher = createDecipheriv("aes-256-gcm", key, raw.subarray(0, 12));
+  cipher.setAAD(Buffer.from(`otp-sim:${challengeId}`));
+  cipher.setAuthTag(raw.subarray(12, 28));
+  return JSON.parse(Buffer.concat([cipher.update(raw.subarray(28)), cipher.final()]).toString("utf8")) as {
+    otp: string;
+    phoneE164: string;
+    purpose: OtpPurpose;
+    issuedAt: string;
+  };
+}
 
 const ipHeader = "x-ghumioo-test-client-ip";
 export const fixturePassword = "Foundation fixture login 123!";
 export const fixtureAddress = () => `phase4a-${randomUUID()}@example.test`;
 
+let nextPhoneSuffix = randomInt(1000, 8000);
+export const fixturePhone = () => {
+  nextPhoneSuffix = (nextPhoneSuffix + 1) % 10000;
+  return `+977980000${String(nextPhoneSuffix).padStart(4, "0")}`;
+};
+
 export type FoundationTestOptions = {
   hostname?: "127.0.0.1" | "localhost";
   platformFixtures?: boolean;
+  otpLocalSimulation?: boolean;
+};
+
+export type ProvisionOptions = {
+  phone?: string;
+  phoneCountry?: string;
+  verifyPhone?: boolean;
 };
 
 export async function startFoundation(
@@ -64,6 +96,9 @@ export async function startFoundation(
     AUTH_LOCAL_TEST_MODE: "true",
     BETTER_AUTH_URL: baseURL,
     BETTER_AUTH_SECRET: randomBytes(40).toString("hex"),
+    AUTH_OTP_SECRET: randomBytes(40).toString("hex"),
+    GHUMIOO_OTP_LOCAL_SIMULATION: String(options?.otpLocalSimulation ?? true),
+    GHUMIOO_OTP_PROVIDER: "simulated",
     SMTP_URL: `smtp://127.0.0.1:${address.port}`,
     AUTH_FROM_EMAIL: "accounts@example.test",
     AUTH_TRUSTED_IP_HEADER: useTrustedIp ? ipHeader : undefined,
@@ -94,6 +129,9 @@ export async function startFoundation(
         MIGRATION_DATABASE_URL: undefined,
         TEST_DATABASE_URL: undefined,
         TEST_MIGRATION_DATABASE_URL: undefined,
+        SPARROW_SMS_TOKEN: undefined,
+        SPARROW_SMS_API_KEY: undefined,
+        RESEND_API_KEY: undefined,
       },
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -148,16 +186,67 @@ export async function startFoundation(
     return fetch(`${baseURL}/api/auth/${route}`, { headers, method: "POST", body: JSON.stringify(body), redirect: "manual" });
   }
 
-  async function provision(email = fixtureAddress(), name = "Phase 4A traveller", extra: Record<string, string> = {}) {
+  async function readSimulatedOtp(email: string, purpose: OtpPurpose = "verify_account_phone") {
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const { rows: [row] } = await admin.query<{
+        challenge_id: string;
+        encrypted_payload: string | null;
+      }>(
+        `SELECT o.challenge_id, o.encrypted_payload
+           FROM phone_otp_sim_outbox o
+           JOIN phone_verification_challenge c ON c.id = o.challenge_id
+           JOIN "user" u ON u.id = o.user_id
+          WHERE u.email = lower($1) AND o.purpose = $2 AND c.status = 'active' AND o.encrypted_payload IS NOT NULL
+          ORDER BY o.created_at DESC
+          LIMIT 1`,
+        [email, purpose],
+      );
+      if (row?.encrypted_payload) {
+        return unsealTestSimulatedOtpPayload(row.challenge_id, row.encrypted_payload, env.AUTH_OTP_SECRET);
+      }
+      await delay(50);
+    }
+    throw new Error(`No active simulated OTP found for ${email} (${purpose}).`);
+  }
+
+  async function verifyPhone(email: string, session: Headers, ip: string, purpose: OtpPurpose = "verify_account_phone") {
+    const requested = await authPost("request-phone-otp", { purpose }, ip, session);
+    if (!requested.ok) {
+      throw new Error(`Local OTP request failed with ${requested.status}: ${await requested.text()}`);
+    }
+    const simulated = await readSimulatedOtp(email, purpose);
+    const verified = await authPost("verify-phone-otp", { purpose, code: simulated.otp }, ip, session);
+    if (!verified.ok) {
+      throw new Error(`Local OTP verification failed with ${verified.status}: ${await verified.text()}`);
+    }
+    return simulated;
+  }
+
+  async function provision(
+    email = fixtureAddress(),
+    name = "Phase 4A traveller",
+    extra: Record<string, string> = {},
+    provisionOptions: ProvisionOptions = {},
+  ) {
     const ip = newIp();
-    const registration = await authPost("sign-up/email", { email, name, password: fixturePassword, ...extra }, ip);
+    const phone = extra.phone ?? provisionOptions.phone ?? fixturePhone();
+    const phoneCountry = extra.phoneCountry ?? provisionOptions.phoneCountry ?? "NP";
+    const registration = await authPost(
+      "sign-up/email",
+      { email, name, phone, phoneCountry, password: fixturePassword, ...extra },
+      ip,
+    );
     if (!registration.ok) throw new Error(`Local registration failed with ${registration.status}.`);
     const link = await mailLink(email, "/verify-email");
     const verification = await authPost("complete-registration", { token: new URL(link).hash.slice(1), name, newPassword: fixturePassword }, ip);
     if (!verification.ok) {
       throw new Error(`Local email verification failed with ${verification.status}.`);
     }
-    return { email, ip, ...await signIn(email, ip) };
+    const signedIn = await signIn(email, ip);
+    if (provisionOptions.verifyPhone !== false) {
+      await verifyPhone(email, signedIn.session, ip, "verify_account_phone");
+    }
+    return { email, phone, ip, ...signedIn };
   }
 
   async function signIn(email: string, ip: string, password = fixturePassword) {
@@ -170,6 +259,6 @@ export async function startFoundation(
 
   return {
     env, baseURL, admin, app, close, restart: async () => { await stopApp(); await launch(); }, authPost,
-    headersFor, newIp, mailLink, provision, signIn,
+    headersFor, newIp, mailLink, readSimulatedOtp, verifyPhone, provision, signIn,
   };
 }

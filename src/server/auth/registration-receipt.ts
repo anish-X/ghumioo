@@ -5,7 +5,15 @@ import { seal, unseal } from "./protected-data";
 import { normalizedEmail } from "./inputs";
 
 const lifetime = 86_400;
-const receipt = z.object({ email: normalizedEmail, name: z.string().optional(), id: z.uuid().optional(), next: z.string(), issued: z.number() });
+// Never store a full pending phone number in the registration cookie; only the masked preview.
+const receipt = z.object({
+  email: normalizedEmail,
+  name: z.string().optional(),
+  id: z.uuid().optional(),
+  phoneMasked: z.string().max(32).optional(),
+  next: z.string(),
+  issued: z.number(),
+});
 
 export type RegistrationReceipt = z.infer<typeof receipt>;
 

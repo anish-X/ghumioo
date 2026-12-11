@@ -7,6 +7,7 @@ import type { ChosenOffer } from "@/features/quotations/acceptance";
 import { offerSchema } from "@/features/quotations/contract";
 import { categories } from "@/config/categories";
 import { FoundationError, requireWebAuthnOversightAccess, withActor } from "@/server/auth/authorization";
+import { requireVerifiedContacts } from "@/server/auth/contact-authorization";
 import { audit } from "@/server/database/audit";
 import { foundationConfig } from "@/server/database/environment";
 import { requireOpportunityOrigin } from "@/server/opportunities/policy";
@@ -94,6 +95,7 @@ export async function createCheckoutOrder(headers: Headers, input: unknown) {
   requireOpportunityOrigin(headers);
   const {request,command,items} = parse(orderInput,input,"Select the services and payment options you want to review.");
   return withActor(headers, async (client, actor, assertCurrent) => {
+    await requireVerifiedContacts(client, actor);
     const ids = items.map(item => item.choice);
     const locked = await lockCheckoutChoices(client,request,actor.id,ids);
     const invalid = locked.choices.filter(choice => choice.status !== "accepted");
