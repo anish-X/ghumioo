@@ -77,7 +77,7 @@ export function StayResults({ category, searchParams }: { category: StayCategory
 
   return (
     <ResultsPage title={destinationLabel ? `Stays in ${destinationLabel}` : "Hotels & Stays search"} category={category}
-      disclosure="Example room rates · Area photos · Live availability requires supplier confirmation."
+      disclosure="Example room rates · Area photos · Availability and reservations are unavailable in this preview."
       search={<StayResultsSearch path={path} initial={criteria} destinationLabel={destinationLabel} suggestions={suggestions} />}>
       <section id="results" aria-labelledby="stay-results-title" className="scroll-mt-4">
         <h2 id="stay-results-title" className="sr-only">Search results</h2>

@@ -1,4 +1,5 @@
-import { Pool, type PoolClient } from "pg";
+import { randomUUID } from "node:crypto";
+import { Client, escapeIdentifier, Pool, type PoolClient } from "pg";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { allowAuthAttempt } from "@/server/auth/limiter";
 import { database, transaction, UnknownCommitOutcomeError } from "@/server/database/connection";
@@ -137,10 +138,26 @@ test("reads transaction-local budgets and handles statement cancellation and def
     await client.query("SELECT pg_sleep(1)");
   })).rejects.toMatchObject({ code: "57014" });
 
-  await expect(transaction(async client => {
-    await client.query("CREATE TEMP TABLE late_unique (n int UNIQUE DEFERRABLE INITIALLY DEFERRED)");
-    await client.query("INSERT INTO late_unique VALUES (1), (1)");
-  })).rejects.toMatchObject({ code: "23505" });
+  // The restricted runtime need only insert. Keep fixture DDL on the owner
+  // connection, including on clusters that revoke TEMP from PUBLIC.
+  const role = isolatedTestDatabase(process.env.TEST_DATABASE_URL).username;
+  const owner = new Client({ connectionString: isolatedTestDatabase(process.env.TEST_MIGRATION_DATABASE_URL).href });
+  const table = "public.late_unique_" + randomUUID().replaceAll("-", "");
+  await owner.connect();
+  try {
+    await owner.query(`CREATE TABLE ${table} (n int UNIQUE DEFERRABLE INITIALLY DEFERRED)`);
+    try {
+      await owner.query(`GRANT INSERT ON ${table} TO ${escapeIdentifier(decodeURIComponent(role))}`);
+      await expect(transaction(async client => {
+        await client.query(`INSERT INTO ${table} VALUES (1), (1)`);
+      })).rejects.toMatchObject({ code: "23505" });
+      expect((await owner.query(`SELECT count(*)::int AS n FROM ${table}`)).rows[0].n).toBe(0);
+    } finally {
+      await owner.query(`DROP TABLE ${table}`);
+    }
+  } finally {
+    await owner.end();
+  }
   expect(await transaction(backend)).toBe(pid);
 });
 

@@ -14,8 +14,8 @@ const walkthroughEnvFile = path.join(walkthroughDir, "environment");
 
 const WALKTHROUGH_DB = "ghumioo_walkthrough_test";
 const WALKTHROUGH_APP_PORT = 3010;
-const WALKTHROUGH_SMTP_PORT = 1026;
-const WALKTHROUGH_MAIL_UI_PORT = 8026;
+const WALKTHROUGH_SMTP_PORT = 1027;
+const WALKTHROUGH_MAIL_UI_PORT = 8027;
 const WALKTHROUGH_ORIGIN = `http://localhost:${WALKTHROUGH_APP_PORT}`;
 const PG_PORT = 55432;
 
@@ -74,6 +74,7 @@ function checkPortAvailable(port, host = "127.0.0.1") {
 
 function sanitizeEnv(walkthroughEnv) {
   const env = { ...process.env };
+  for (const key of ["TEST_PROVISION_DATABASE_URL", "TEST_DATABASE_URL", "TEST_MIGRATION_DATABASE_URL", "MIGRATION_DATABASE_URL"]) delete env[key];
   for (const key of forbiddenEnvKeys) {
     delete env[key];
   }
@@ -94,8 +95,13 @@ function loadWalkthroughEnv() {
     chmodSync(walkthroughEnvFile, 0o600);
   }
   const env = parseEnvFile(walkthroughEnvFile);
-  assertLoopbackTestUrl("DATABASE_URL", env.DATABASE_URL);
-  assertLoopbackTestUrl("MIGRATION_DATABASE_URL", env.MIGRATION_DATABASE_URL);
+  const app = assertLoopbackTestUrl("DATABASE_URL", env.DATABASE_URL).parsed;
+  const owner = assertLoopbackTestUrl("MIGRATION_DATABASE_URL", env.MIGRATION_DATABASE_URL).parsed;
+  if ([app, owner].some(url => url.protocol !== "postgresql:" || url.host !== `127.0.0.1:${PG_PORT}`
+      || url.pathname !== "/" + WALKTHROUGH_DB || url.search || url.hash) || app.username === owner.username
+      || env.BETTER_AUTH_URL !== WALKTHROUGH_ORIGIN || env.SMTP_URL !== `smtp://127.0.0.1:${WALKTHROUGH_SMTP_PORT}`) {
+    throw new Error("Walkthrough configuration must use the dedicated database, distinct roles and local services. Run walkthrough:init to refresh it.");
+  }
   if (!env.BETTER_AUTH_SECRET || !env.AUTH_OTP_SECRET || env.BETTER_AUTH_SECRET === env.AUTH_OTP_SECRET) {
     throw new Error("Walkthrough secrets are missing or not independent. Re-initialize with pnpm walkthrough:init.");
   }
@@ -257,11 +263,12 @@ async function cmdInit(args) {
     `GHUMIOO_NOTIFICATION_PROVIDER=simulated`,
     `GHUMIOO_NOTIFICATION_QUIET_HOURS_ENABLED=true`,
     `GHUMIOO_REAL_WORLD_MATCHING_TEST=automatic`,
-    `GHUMIOO_GEO_VERIFICATION_ENABLED=true`,
+
     `TRAVEL_REQUEST_SUBMISSION_ENABLED=true`,
     `SUPPLIER_APPLICATION_SUBMISSION_ENABLED=true`,
-    `CUSTOMER_QUOTATION_COMPARISON_ENABLED=true`,
-    `GHUMIOO_OPERATOR_SECURITY_MODE=webauthn`,
+    `OPPORTUNITY_ISOLATED_TEST_ENABLED=true`,
+    `GHUMIOO_CHECKOUT_FIXTURES=true`,
+    `GHUMIOO_TEST_PLATFORM_FIXTURES=false`,
   ];
 
   const tmpPath = `${walkthroughEnvFile}.tmp`;
@@ -346,17 +353,18 @@ async function cmdMail() {
   process.exit(code);
 }
 
-async function cmdApp() {
+async function cmdApp(args) {
   const env = loadWalkthroughEnv();
-  const portFree = await checkPortAvailable(WALKTHROUGH_APP_PORT, "127.0.0.1");
+  const portFree = await checkPortAvailable(WALKTHROUGH_APP_PORT, "localhost");
   if (!portFree) {
     throw new Error(
       `Walkthrough application port ${WALKTHROUGH_APP_PORT} is already in use. Stop the conflicting process first.`,
     );
   }
+  delete env.MIGRATION_DATABASE_URL;
   const code = await runInherited(
-    "pnpm",
-    ["exec", "next", "dev", "--webpack", "--hostname", "localhost", "--port", String(WALKTHROUGH_APP_PORT)],
+    process.execPath,
+    ["node_modules/next/dist/bin/next", ...(args.includes("--built") ? ["start"] : ["dev", "--webpack"]), "--hostname", "localhost", "--port", String(WALKTHROUGH_APP_PORT)],
     sanitizeEnv(env),
   );
   process.exit(code);
@@ -364,6 +372,7 @@ async function cmdApp() {
 
 async function cmdOtp(args) {
   const env = loadWalkthroughEnv();
+  delete env.MIGRATION_DATABASE_URL;
   const code = await runInherited(
     "node",
     ["--import", "./scripts/register-ts-alias.mjs", "scripts/otp-inspect.mjs", ...args],
@@ -374,6 +383,7 @@ async function cmdOtp(args) {
 
 async function cmdWorker(args) {
   const env = loadWalkthroughEnv();
+  delete env.MIGRATION_DATABASE_URL;
   const code = await runInherited(
     "node",
     ["--import", "./scripts/register-ts-alias.mjs", "scripts/notification-worker.mjs", ...args],
@@ -384,6 +394,7 @@ async function cmdWorker(args) {
 
 async function cmdInspect(args) {
   const env = loadWalkthroughEnv();
+  delete env.MIGRATION_DATABASE_URL;
   const code = await runInherited(
     "node",
     ["--import", "./scripts/register-ts-alias.mjs", "scripts/notification-inspect.mjs", ...args],
@@ -394,6 +405,7 @@ async function cmdInspect(args) {
 
 async function cmdStatus() {
   const initialized = existsSync(walkthroughEnvFile);
+  const settings = initialized ? loadWalkthroughEnv() : null;
   let dbPresent = false;
   let pgRunning = false;
   try {
@@ -403,7 +415,7 @@ async function cmdStatus() {
   } catch {
     pgRunning = false;
   }
-  const appListening = !(await checkPortAvailable(WALKTHROUGH_APP_PORT, "127.0.0.1"));
+  const appListening = !(await checkPortAvailable(WALKTHROUGH_APP_PORT, "localhost"));
   const mailListening = !(await checkPortAvailable(WALKTHROUGH_MAIL_UI_PORT, "127.0.0.1"));
   const perms = initialized ? (statSync(walkthroughEnvFile).mode & 0o777).toString(8).padStart(4, "0") : "none";
 
@@ -420,8 +432,7 @@ async function cmdStatus() {
         appListening,
         mailboxUrl: `http://127.0.0.1:${WALKTHROUGH_MAIL_UI_PORT}/`,
         mailListening,
-        liveDeliveryDisabled: true,
-        localDemoUntouched: true,
+        simulatedProviders: settings ? settings.GHUMIOO_NOTIFICATION_PROVIDER === "simulated" && settings.GHUMIOO_OTP_PROVIDER === "simulated" : null,
       },
       null,
       2,
@@ -443,7 +454,8 @@ async function cmdCleanup(args) {
   } catch {
     pgRunning = false;
   }
-  if (pgRunning && dbExists(WALKTHROUGH_DB)) {
+  if (!pgRunning) throw new Error("Start the walkthrough database before cleanup so its removal can be verified.");
+  if (dbExists(WALKTHROUGH_DB)) {
     console.log(`[walkthrough] Dropping disposable database ${WALKTHROUGH_DB}...`);
     execFileSync(
       "psql",
@@ -478,11 +490,25 @@ async function main() {
     case "init":
       await cmdInit(rest);
       break;
+    case "prepare":
+    case "match": {
+      const env = loadWalkthroughEnv();
+      if (command === "match") delete env.MIGRATION_DATABASE_URL;
+      process.exitCode = await runInherited(process.execPath,
+        ["--import", "./scripts/register-ts-alias.mjs", "scripts/walkthrough-fixtures.mjs", command], sanitizeEnv(env));
+      break;
+    }
+    case "enroll": {
+      const env = loadWalkthroughEnv();
+      process.exitCode = await runInherited(process.execPath,
+        ["scripts/operator-security.mjs", "--test", "enroll", "operator@example.test"], sanitizeEnv(env));
+      break;
+    }
     case "mail":
       await cmdMail();
       break;
     case "app":
-      await cmdApp();
+      await cmdApp(rest);
       break;
     case "otp":
       await cmdOtp(rest);
@@ -501,7 +527,7 @@ async function main() {
       break;
     default:
       console.error(
-        "Usage: node scripts/local-walkthrough.mjs <init [--reset --confirm-drop] | mail | app | otp [args] | worker [args] | inspect [args] | status | cleanup --confirm-drop>",
+        "Usage: node scripts/local-walkthrough.mjs <init [--reset --confirm-drop] | mail | app [--built] | otp [args] | prepare | enroll | match | worker [args] | inspect [args] | status | cleanup --confirm-drop>",
       );
       process.exit(2);
   }

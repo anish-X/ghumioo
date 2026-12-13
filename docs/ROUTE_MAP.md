@@ -15,10 +15,10 @@ Keep a common public shell, a traveller account area and organization-scoped wor
 | `/search` | Mixed or filtered results with shareable criteria. |
 | `/categories/[category]/search` | Category results with dedicated criteria. Use distinct rendering for stays, transfer and self-drive where needed. |
 | `/listings/[listingId]/[slug]` | Canonical product detail. Resolve by stable ID and redirect old slugs. |
-| `/checkout/[sessionId]` | Authorized, expiring reservation or accepted-quote checkout. |
-| `/trips/[bookingId]/confirmation` | Authorized confirmation and next steps with a link to My Trips. |
+| `/checkout/[sessionId]` | Planned commercial reservation route. The isolated accepted-quote checkout uses the private routes below. |
+| `/trips/[bookingId]/confirmation` | Planned booking confirmation. My Trips currently explains the reservation holding state. |
 | `/offers`, `/about`, `/help`, `/terms`, `/privacy` | Inventory-backed deals and company or support content. |
-| `/custom-trips`, `/partners`, `/partners/agencies` | Public traveller requests, supplier programme and agency programme explanations. |
+| `/custom-trips`, `/partners`, `/partners/agencies` | Traveller request and supplier information are available at the first two paths. The proposed agency programme page is unimplemented. |
 | `/login`, `/register`, `/verify-email`, `/forgot-password`, `/reset-password` | Account entry, email verification and recovery. Preserve safe return path. |
 
 ## Canonical categories
@@ -84,4 +84,6 @@ Exact-version acceptance is enabled in the default isolated demo. Production com
 - `/account` shows supplier, platform operations, or quotation staff shortcuts when the profile and memberships authorize them. The exact organization stays in the supplier URL. The chooser under `/supplier` uses an explicit document navigation into that organization.
 - The supplier and operations roots have separate workspace shells. Supplier groups work under Sales and Business. Operations groups Requests and offers, Suppliers, and Platform. Acceptance oversight remains a separate capability under `/operations/foundation/acceptance`.
 - `/search?type=destination` is the implemented destination directory entry. The canonical destination details use `/destinations/[slug]`. The catalogue offers preview or fixture behavior for inventory. `/account/saved` and `/trips` currently render holding pages.
-- `/agency/[orgId]`, agency RFQs, customer checkout and booking confirmation remain planned. The audit records concrete routes, sample states and gaps. [Observed inventory](recovery/159_PHASE_5UX_ROUTE_AUDIT.md)
+- `/agency/[orgId]`, agency RFQs, commercial checkout and booking confirmation remain planned. The audit records concrete routes, sample states and gaps. [Observed inventory](recovery/159_PHASE_5UX_ROUTE_AUDIT.md)
+
+Consumer routing uses independent overnight, pickup and first-boarding anchors without Tours. Every Tours-containing request matches from the verified trip start and has one atomic package decision. Qualified supplier workspaces serve consumer packages. Agency procurement requires a separately authorized route and workflow.

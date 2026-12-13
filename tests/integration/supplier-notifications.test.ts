@@ -1,3 +1,4 @@
+import { nextNotificationDay } from "../support/notification-clock";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
@@ -1175,6 +1176,7 @@ describe("Phase 6.3B.3A durable asynchronous supplier notifications", () => {
     );
 
     // 4. Quiet-hour deferral in NPT (SMS deferred to RETRY_SCHEDULED, Email accepted!)
+    const policyDay = await nextNotificationDay(app.admin);
     await resetCustomerLimit();
     const quietReq = await submitRealRequest(customer, ["hotels-stays"]);
     await drainMatching();
@@ -1185,7 +1187,7 @@ describe("Phase 6.3B.3A durable asynchronous supplier notifications", () => {
     await ingestPendingNotificationIntents();
     await drainNotifs(
       { quietHours: { enabled: true, startHourNpt: 22, endHourNpt: 7, channels: ["sms"] } },
-      () => new Date("2026-12-11T17:30:00.000Z"), // 23:15 NPT
+      () => policyDay(23, 15),
     );
     const quietJobs = await inspectNotificationJobs({ opportunityId: quietOpp!.id });
     expect(quietJobs.find((j) => j.channel === "sms")).toMatchObject({
@@ -1204,9 +1206,21 @@ describe("Phase 6.3B.3A durable asynchronous supplier notifications", () => {
       `SELECT id FROM supplier_opportunity WHERE request_id = ANY($1::uuid[]) AND organization_id = $2 ORDER BY created_at`,
       [[rateReq1.requestId, rateReq2.requestId], memberSup.organizationId],
     );
-    const rateNow = new Date("2026-12-11T08:00:00.000Z"); // 13:45 NPT
-    await app.admin.query(`DELETE FROM supplier_notification_rate_window WHERE window_start = $1`, [rateNow]);
-    await runNotificationWorkerPass({
+    const rateNow = policyDay(23, 16);
+    // Coordinate with real due-job selection. The unrelated quiet-hour retry
+    // must still be in the future on the database clock.
+    const quietSms = quietJobs.find((job) => job.channel === "sms")!;
+    expect(quietSms.nextAttemptAt).toEqual(policyDay(7, 0, 1));
+    const due = await app.admin.query<{ id: string }>(
+      `SELECT id FROM supplier_notification_job WHERE state IN ('PENDING', 'RETRY_SCHEDULED')
+        AND next_attempt_at <= clock_timestamp()`,
+    );
+    const rateIds = rateOpps.map(({ id }) => id);
+    const rateJobs = await app.admin.query<{ id: string }>(
+      "SELECT id FROM supplier_notification_job WHERE opportunity_id = ANY($1::uuid[])", [rateIds],
+    );
+    expect(new Set(due.rows.map(({ id }) => id))).toEqual(new Set(rateJobs.rows.map(({ id }) => id)));
+    const runRateWindow = (now: Date) => runNotificationWorkerPass({
       adapters: { email: new SimulatedResendEmailAdapter(), sms: new SimulatedSparrowSmsAdapter() },
       config: {
         rateLimits: {
@@ -1215,14 +1229,56 @@ describe("Phase 6.3B.3A durable asynchronous supplier notifications", () => {
           recipientPerMinute: { email: 1, sms: 1 },
         },
       },
-      now: () => rateNow,
+      now: () => now,
     });
+    await runRateWindow(rateNow);
     const rateJobsAll = [
       ...(await inspectNotificationJobs({ opportunityId: rateOpps[0]!.id })),
       ...(await inspectNotificationJobs({ opportunityId: rateOpps[1]!.id })),
     ];
     expect(rateJobsAll.filter((j) => j.state === "PROVIDER_ACCEPTED")).toHaveLength(2);
     expect(rateJobsAll.filter((j) => j.state === "RETRY_SCHEDULED" && j.lastFailureCode === "rate_limited")).toHaveLength(2);
+
+    const retryJobs = rateJobsAll.filter((job) => job.state === "RETRY_SCHEDULED");
+    const nextWindow = new Date(rateNow.getTime() + 60_000);
+    for (const job of retryJobs) {
+      expect(job.nextAttemptAt).toEqual(nextWindow);
+      expect(job.attemptCount).toBe(0);
+    }
+    await app.admin.query(
+      "UPDATE supplier_notification_job SET next_attempt_at = clock_timestamp() WHERE id = ANY($1::uuid[])",
+      [retryJobs.map(({ id }) => id)],
+    );
+    await runRateWindow(nextWindow);
+    for (const opportunityId of rateIds) {
+      const jobs = await inspectNotificationJobs({ opportunityId });
+      expect(jobs).toHaveLength(2);
+      expect(jobs.every((job) => job.state === "PROVIDER_ACCEPTED" && job.attemptCount === 1)).toBe(true);
+    }
+
+    expect((await inspectNotificationJobs({ opportunityId: quietOpp!.id })).find(job => job.channel === "sms"))
+      .toMatchObject({ state: "RETRY_SCHEDULED", attemptCount: 0, nextAttemptAt: policyDay(7, 0, 1) });
+
+    // The primary is at both channel limits for this minute. Another
+    // eligible recipient can still receive email for a new opportunity.
+    await app.admin.query("UPDATE organization_membership SET role='admin' WHERE organization_id=$1 AND user_id=$2",
+      [memberSup.organizationId, adminUser.id]);
+    await resetCustomerLimit();
+    const independent = await submitRealRequest(customer, ["hotels-stays"]);
+    await drainMatching();
+    await ingestPendingNotificationIntents();
+    await runRateWindow(nextWindow);
+    const otherRecipient = await app.admin.query(
+      `SELECT j.recipient_id, j.channel, j.state FROM supplier_notification_job j
+         JOIN supplier_opportunity o ON o.id=j.opportunity_id
+        WHERE o.request_id=$1 AND o.organization_id=$2`, [independent.requestId, memberSup.organizationId],
+    );
+    expect(otherRecipient.rows).toHaveLength(3);
+    expect(otherRecipient.rows).toEqual(expect.arrayContaining([
+      { recipient_id: adminUser.id, channel: "email", state: "PROVIDER_ACCEPTED" },
+      { recipient_id: memberSup.actor.id, channel: "email", state: "RETRY_SCHEDULED" },
+      { recipient_id: memberSup.actor.id, channel: "sms", state: "RETRY_SCHEDULED" },
+    ]));
 
     // 6. Fail-closed isolation: unexpected provider config + fake live env secrets must fail closed!
     expect(() =>

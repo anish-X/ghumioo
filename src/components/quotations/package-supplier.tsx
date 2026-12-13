@@ -1,3 +1,4 @@
+import { QuotationHeading } from "./review-heading";
 import { AccountField, MutationForm } from "@/components/accounts/mutation-form";
 import { ConfirmAction } from "@/components/authenticated/confirm-action";
 import { OpportunityTime, opportunityCategoryName } from "@/components/opportunities/details";
@@ -27,7 +28,7 @@ export function SupplierPackageQuotation({ quote, organizationId, opportunityId,
       <a href={supplierQuotationsPath(organizationId)} className={link}>All quotations</a>
     </nav>
     <header className="space-y-2">
-      <h1 className="text-title font-bold tracking-tight">{review ? "Review package quotation" : "Complete package quotation"}</h1>
+      <QuotationHeading review={Boolean(review)}>{review ? "Review package quotation" : "Complete package quotation"}</QuotationHeading>
       <p className="text-label text-muted-foreground">Isolated test fixture · Opportunity closes <OpportunityTime date={quote.expiresAt} /></p>
     </header>
     <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(15rem,0.4fr)_minmax(0,1fr)]">

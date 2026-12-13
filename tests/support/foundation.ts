@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { createDecipheriv, hkdfSync, randomBytes, randomInt, randomUUID } from "node:crypto";
+import { createDecipheriv, hkdfSync, randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -30,12 +30,6 @@ const ipHeader = "x-ghumioo-test-client-ip";
 export const fixturePassword = "Foundation fixture login 123!";
 export const fixtureAddress = () => `phase4a-${randomUUID()}@example.test`;
 
-let nextPhoneSuffix = randomInt(1000, 8000);
-export const fixturePhone = () => {
-  nextPhoneSuffix = (nextPhoneSuffix + 1) % 10000;
-  return `+977980000${String(nextPhoneSuffix).padStart(4, "0")}`;
-};
-
 export type FoundationTestOptions = {
   hostname?: "127.0.0.1" | "localhost";
   platformFixtures?: boolean;
@@ -49,7 +43,7 @@ export type ProvisionOptions = {
 };
 
 export async function startFoundation(
-  port: number,
+  defaultPort: number,
   useTrustedIp = false,
   enableSubmission = false,
   enableSupplierSubmission = false,
@@ -66,6 +60,8 @@ export async function startFoundation(
       decodeURIComponent(appDatabase.username) === decodeURIComponent(ownerDatabase.username)) {
     throw new Error("Use the same loopback _test database with separate runtime and migration roles.");
   }
+  const port = defaultPort + Number(process.env.TEST_APP_PORT_OFFSET ?? 0);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid test application port.");
   const hostname = options?.hostname ?? "127.0.0.1";
   const platformFixtures = options?.platformFixtures ?? (hostname !== "localhost");
   const baseURL = `http://${hostname}:${port}`;
@@ -127,6 +123,7 @@ export async function startFoundation(
         ...env,
         VITEST: undefined,
         MIGRATION_DATABASE_URL: undefined,
+        TEST_PROVISION_DATABASE_URL: undefined,
         TEST_DATABASE_URL: undefined,
         TEST_MIGRATION_DATABASE_URL: undefined,
         SPARROW_SMS_TOKEN: undefined,
@@ -222,21 +219,22 @@ export async function startFoundation(
     return simulated;
   }
 
-  const reservedPhones = new Set<string>();
-
+  // Separate from the explicit notification fixtures (3000+ and 6000+).
+  // Each suite runs serially per database. Reserve locally before returning
+  // so concurrent registrations within a suite also receive distinct numbers.
+  let phoneSuffix = 3999;
   async function nextAvailableFixturePhone(): Promise<string> {
-    const { rows } = await admin.query<{ phone_e164: string }>(
-      `SELECT phone_e164 FROM user_contact WHERE phone_e164 LIKE '+977980000%'`,
+    const { rows } = await admin.query<{ phone: string }>(
+      `SELECT phone_e164 AS phone FROM user_contact
+       UNION SELECT pending_phone_e164 FROM user_contact WHERE pending_phone_e164 IS NOT NULL
+       UNION SELECT phone_e164 FROM phone_verification_challenge`,
     );
-    const used = new Set(rows.map((row) => row.phone_e164));
-    for (let attempt = 0; attempt < 500; attempt++) {
-      const candidate = fixturePhone();
-      if (!used.has(candidate) && !reservedPhones.has(candidate)) {
-        reservedPhones.add(candidate);
-        return candidate;
-      }
+    const used = new Set(rows.map(({ phone }) => phone));
+    while (phoneSuffix < 5999) {
+      const candidate = "+977980000" + String(++phoneSuffix);
+      if (!used.has(candidate)) return candidate;
     }
-    throw new Error("Exhausted unused synthetic fixture phone numbers.");
+    throw new Error("The disposable fixture phone range is exhausted. Use a fresh test database.");
   }
 
   async function provision(
@@ -276,6 +274,6 @@ export async function startFoundation(
 
   return {
     env, baseURL, admin, app, close, restart: async () => { await stopApp(); await launch(); }, authPost,
-    headersFor, newIp, mailLink, readSimulatedOtp, verifyPhone, provision, signIn,
+    headersFor, newIp, mailLink, readSimulatedOtp, verifyPhone, provision, signIn, fixturePhone: nextAvailableFixturePhone,
   };
 }

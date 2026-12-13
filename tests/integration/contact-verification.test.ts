@@ -17,7 +17,7 @@ import { changeApplicantApplication, createApplication, reviewApplication, saveA
 import { createTravelRequest, saveTravelRequest, transitionTravelRequest } from "@/server/travel-requests/requests";
 import { saveSupplierBranchDraft, submitSupplierBranch, closeSupplierBranch } from "@/server/geographic-matching/locations";
 import { transaction } from "@/server/database/connection";
-import { fixtureAddress, fixturePassword, fixturePhone, startFoundation } from "../support/foundation";
+import { fixtureAddress, fixturePassword, startFoundation } from "../support/foundation";
 
 let app: Awaited<ReturnType<typeof startFoundation>>;
 
@@ -102,8 +102,8 @@ describe("mandatory registration contacts and pending challenge security", () =>
     const ip = app.newIp();
     const wrongEmail = fixtureAddress();
     const rightEmail = fixtureAddress();
-    const initialPhone = fixturePhone();
-    const correctedPhone = fixturePhone();
+    const initialPhone = await app.fixturePhone();
+    const correctedPhone = await app.fixturePhone();
 
     // Register with Nepal formatting (spaces/dashes) -> normalized to E.164 server-side
     const formattedInitial = `${initialPhone.slice(4, 7)}-${initialPhone.slice(7, 10)}-${initialPhone.slice(10)}`;
@@ -146,7 +146,7 @@ describe("mandatory registration contacts and pending challenge security", () =>
     expect(JSON.stringify(updatedPhoneJson)).not.toContain(correctedPhone);
 
     // Cross-device email confirmation (NO cookie header!) + attempted phone spoofing in body is ignored
-    const spoofedPhone = fixturePhone();
+    const spoofedPhone = await app.fixturePhone();
     const completed = await app.authPost("complete-registration", {
       token: emailLink.hash.slice(1),
       name: "Pending Flow User",
@@ -285,7 +285,7 @@ describe("OTP challenge lifecycle, abuse prevention, concurrency, and ownership 
     expect(req3.status).toBe(200);
     const sim3 = await app.readSimulatedOtp(user.email, "verify_account_phone");
 
-    const updatedPhone = fixturePhone();
+    const updatedPhone = await app.fixturePhone();
     const corrected = await app.authPost("update-unverified-phone", { phone: updatedPhone, phoneCountry: "NP" }, user.ip, user.session);
     expect(corrected.status).toBe(200);
 
@@ -324,7 +324,7 @@ describe("OTP challenge lifecycle, abuse prevention, concurrency, and ownership 
   });
 
   test("enforces concurrent resend serialization, unverified non-reservation, and concurrent verified-phone uniqueness", async () => {
-    const sharedPhone = fixturePhone();
+    const sharedPhone = await app.fixturePhone();
 
     // Two pending accounts submit the exact same unverified mobile number (both allowed!)
     const userA = await app.provision(fixtureAddress(), "Owner Race A", { phone: sharedPhone }, { verifyPhone: false });
@@ -368,7 +368,7 @@ describe("OTP challenge lifecycle, abuse prevention, concurrency, and ownership 
   });
 
   test("prevents OTP bombing and rate-limit normalization bypass across equivalent phone formats and aggregate verify limits", async () => {
-    const sharedTarget = fixturePhone();
+    const sharedTarget = await app.fixturePhone();
     const national = sharedTarget.slice(4); // 980000XXXX
     const equivalentVariants = [
       `${national.slice(0, 3)}-${national.slice(3, 6)}-${national.slice(6)}`,
@@ -472,7 +472,7 @@ describe("legacy account compatibility and transactional marketplace authorizati
     ).resolves.toBeUndefined();
 
     // Now legacy user adds & verifies a mobile number -> protected actions succeed!
-    const newPhone = fixturePhone();
+    const newPhone = await app.fixturePhone();
     const addedAndSent = await app.authPost(
       "request-phone-otp",
       { purpose: "verify_account_phone", phone: newPhone, phoneCountry: "NP" },
@@ -602,7 +602,7 @@ describe("secure mobile replacement, supplier notification reconciliation, WebAu
     const user = await app.provision(fixtureAddress(), "Replacement Owner");
     const userId = await idFor(user.email);
     const oldPhone = user.phone;
-    const replacementPhone = fixturePhone();
+    const replacementPhone = await app.fixturePhone();
 
     // Open a second session that MUST be revoked on replacement completion
     const secondSession = await app.signIn(user.email, app.newIp());
@@ -708,7 +708,7 @@ describe("secure mobile replacement, supplier notification reconciliation, WebAu
 
     const blocked = await app.authPost(
       "request-phone-change",
-      { password: fixturePassword, phone: fixturePhone(), phoneCountry: "NP" },
+      { password: fixturePassword, phone: await app.fixturePhone(), phoneCountry: "NP" },
       admin.ip,
       admin.session,
     );

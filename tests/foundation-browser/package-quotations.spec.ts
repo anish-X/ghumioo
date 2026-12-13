@@ -17,6 +17,11 @@ async function signedIn(browser: Browser, baseURL: string, session: Headers, wid
 }
 
 async function capture(page: Page, name: string, testInfo: TestInfo) {
+  if (name === "supplier-review") {
+    await expect(page).toHaveURL(/\?view=review$/);
+    await expect(page.getByRole("heading", { name: "Review package quotation" })).toBeFocused();
+    await expect(page).toHaveTitle("Supplier quotation · Ghumioo");
+  }
   await expect(page).toHaveTitle(/\S/);
   await page.evaluate(() => document.fonts.ready);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -165,6 +170,9 @@ test("qualified agencies prepare and revise complete anonymous offers through th
       await fillQuote(merchant,"58999.90");
       await capture(merchant,"supplier-draft",testInfo);
       await merchant.getByRole("button",{ name:"Review quotation" }).tap();
+      await expect(merchant).toHaveURL(otherURL + "?view=review");
+      await expect(merchant.getByRole("heading", { name: "Review package quotation" })).toBeVisible();
+      await expect(merchant).toHaveTitle("Supplier quotation · Ghumioo");
       await capture(merchant,"supplier-review",testInfo);
       await submit(merchant,customerPrivate);
 

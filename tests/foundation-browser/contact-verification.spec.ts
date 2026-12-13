@@ -3,7 +3,7 @@ import { devices, expect, test, type CDPSession, type Page } from "@playwright/t
 import { execFileSync } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
-import { fixtureAddress, fixturePassword, fixturePhone, startFoundation } from "../support/foundation";
+import { fixtureAddress, fixturePassword, startFoundation } from "../support/foundation";
 
 let app: Awaited<ReturnType<typeof startFoundation>>;
 const evidence = resolve(
@@ -110,7 +110,7 @@ test("Journey 1: New customer registration validates mandatory mobile, completes
   await page.setViewportSize({ width: 1440, height: 900 });
 
   const email = fixtureAddress();
-  const phone = fixturePhone();
+  const phone = await app.fixturePhone();
 
   await page.goto(`${app.baseURL}/register`);
   await expect(page.getByRole("heading", { name: "Create your Ghumioo account" })).toBeVisible();
@@ -182,7 +182,7 @@ test("Journey 2 & Journey 3: Become a Supplier and Invited User both require man
   await checkAccessibilityAndLayout(page, "06-tablet-768-supplier-register");
 
   const supplierEmail = fixtureAddress();
-  const supplierPhone = fixturePhone();
+  const supplierPhone = await app.fixturePhone();
   await page.getByLabel("Full name").fill("Himalayan Lodge Owner");
   await page.getByLabel("Email address").fill(supplierEmail);
   await page.getByLabel("Mobile number").fill(supplierPhone.replace("+977", ""));
@@ -204,7 +204,7 @@ test("Journey 2 & Journey 3: Become a Supplier and Invited User both require man
   // Journey 3 — Invited user registering new account via /register?next=/account/organizations
   await page.context().clearCookies();
   const invitedEmail = fixtureAddress();
-  const invitedPhone = fixturePhone();
+  const invitedPhone = await app.fixturePhone();
   await page.goto(`${app.baseURL}/register?next=%2Faccount%2Forganizations`);
   await page.getByLabel("Full name").fill("Invited Team Member");
   await page.getByLabel("Email address").fill(invitedEmail);
@@ -245,8 +245,8 @@ test("Journey 4 & Journey 6: Legacy account sees notice, saves draft, hits block
 
   // Journey 6: failure recovery — add number, enter wrong OTP, then correct number, then succeed!
   await page.setViewportSize({ width: 1280, height: 800 });
-  const wrongNumber = fixturePhone();
-  const rightNumber = fixturePhone();
+  const wrongNumber = await app.fixturePhone();
+  const rightNumber = await app.fixturePhone();
   await page.getByLabel("Mobile number").fill(wrongNumber.replace("+977", ""));
   await page.getByRole("button", { name: "Send 6-digit verification code" }).click();
   await expect(page.getByLabel("6-digit verification code")).toBeVisible();
@@ -273,7 +273,7 @@ test("Journey 5: Authenticated verified mobile replacement in Account Security",
   await page.setViewportSize({ width: 1440, height: 900 });
 
   const user = await app.provision(fixtureAddress(), "Security Manager");
-  const replacementPhone = fixturePhone();
+  const replacementPhone = await app.fixturePhone();
 
   await loginThroughUi(page, user.email, "/login?next=%2Faccount%2Fsecurity");
   await expect(page).toHaveURL(`${app.baseURL}/account/security`);

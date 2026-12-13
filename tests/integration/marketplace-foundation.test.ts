@@ -5,7 +5,7 @@ import { updateProfile, readProfile } from "@/server/accounts/profile";
 import { safeReturnPath } from "@/server/auth/return-path";
 import { createSupplierOrganization, platformDirectory, reviewSupplier, setAccountStatus, setOrganizationStatus } from "@/server/organizations/administration";
 import { acceptInvitation, issueInvitation, listOrganizations, readOrganization, revokeInvitation, updateMembership } from "@/server/organizations/memberships";
-import { fixtureAddress, fixturePassword, fixturePhone, startFoundation } from "../support/foundation";
+import { fixtureAddress, fixturePassword, startFoundation } from "../support/foundation";
 
 let app: Awaited<ReturnType<typeof startFoundation>>;
 let platform: Awaited<ReturnType<typeof app.provision>>;
@@ -45,7 +45,7 @@ describe("database-backed authentication", () => {
     const email = fixtureAddress();
     const ip = app.newIp();
     const registration = await app.authPost("sign-up/email", {
-      email, name: "New customer", phone: fixturePhone(), phoneCountry: "NP", password: fixturePassword, role: "admin", status: "suspended",
+      email, name: "New customer", phone: await app.fixturePhone(), phoneCountry: "NP", password: fixturePassword, role: "admin", status: "suspended",
     }, ip);
     expect(registration.status).toBe(200);
     expect(registration.headers.getSetCookie()).toHaveLength(1);
@@ -79,7 +79,7 @@ describe("database-backed authentication", () => {
     const email = fixtureAddress();
     const ip = app.newIp();
     const unusedPassword = "Unused fixture password before verification";
-    const phone = fixturePhone();
+    const phone = await app.fixturePhone();
     const register = await app.authPost("sign-up/email", { email, name: "Verification fixture", phone, phoneCountry: "NP", password: unusedPassword }, ip);
     expect(register.ok).toBe(true);
     expect((await app.admin.query('SELECT 1 FROM "user" WHERE email = $1', [email])).rowCount).toBe(0);
@@ -103,7 +103,7 @@ describe("database-backed authentication", () => {
     const wrong = fixtureAddress();
     const email = fixtureAddress();
     const ip = app.newIp();
-    const phone = fixturePhone();
+    const phone = await app.fixturePhone();
     const original = await app.authPost("sign-up/email", { email: wrong, name: "Correction fixture", phone, phoneCountry: "NP" }, ip);
     const pendingCookie = original.headers.getSetCookie()[0]?.split(";")[0] ?? "";
     const initial = new URL(await app.mailLink(wrong, "/verify-email/confirm"));

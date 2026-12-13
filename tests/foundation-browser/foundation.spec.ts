@@ -3,7 +3,7 @@ import { devices, expect, test, type Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
-import { fixtureAddress, fixturePassword, fixturePhone, startFoundation } from "../support/foundation";
+import { fixtureAddress, fixturePassword, startFoundation } from "../support/foundation";
 
 let app: Awaited<ReturnType<typeof startFoundation>>;
 const evidence = process.env.GHUMIOO_QA_EVIDENCE ? resolve(process.env.GHUMIOO_QA_EVIDENCE, "foundation") : resolve("references/recovery/marketplace-foundation");
@@ -56,7 +56,7 @@ test("traveller registers, verifies, edits a profile and returns to the anonymou
 
   await page.getByLabel("Full name").fill("Charter traveller");
   await page.getByLabel("Email address").fill(email);
-  await page.getByLabel("Mobile number").fill(fixturePhone().replace("+977", ""));
+  await page.getByLabel("Mobile number").fill((await app.fixturePhone()).replace("+977", ""));
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("heading", { name: "Verify your email" })).toBeVisible();
   await expect(page.getByText(email, { exact: true })).toBeVisible();

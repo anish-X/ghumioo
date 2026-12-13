@@ -128,3 +128,6 @@ references/
 /docs/recovery/phase-5c4-1-evidence/*
 !/docs/recovery/phase-5c4-1-evidence/*.png
 !/docs/recovery/phase-5c4-1-evidence/README.md
+
+# Compact sanitized cross-checkout handoff. Detailed audit evidence stays local.
+!/docs/PHASE_6_HANDOFF.md

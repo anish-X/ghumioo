@@ -254,6 +254,24 @@ describe("quiet-hour boundaries (07:00 inclusive to 22:00 exclusive NPT) and OTP
     });
   });
 
+  test.each([
+    ["2028-02-29", "2028-03-01"],
+    ["2030-12-31", "2031-01-01"],
+  ])("uses exact Nepal-time boundaries across %s to %s", (day, tomorrow) => {
+    const local = (date: string, time: string) => new Date(`${date}T${time}+05:45`);
+    for (const time of ["00:00:00", "06:50:00", "06:59:59"]) {
+      expect(evaluateQuietHours(local(day, time), defaultQuiet, "sms"))
+        .toEqual({ deferred: true, resumeAt: local(day, "07:00:00") });
+    }
+    for (const time of ["07:00:00", "21:59:00", "21:59:59"]) {
+      expect(evaluateQuietHours(local(day, time), defaultQuiet, "sms")).toEqual({ deferred: false });
+    }
+    for (const time of ["22:00:00", "23:30:00"]) {
+      expect(evaluateQuietHours(local(day, time), defaultQuiet, "sms"))
+        .toEqual({ deferred: true, resumeAt: local(tomorrow, "07:00:00") });
+    }
+  });
+
   test("keeps email notifications and account OTP verification independent of marketplace quiet hours", () => {
     const npt2330 = new Date("2026-12-11T17:45:00.000Z");
     expect(evaluateQuietHours(npt2330, defaultQuiet, "email")).toEqual({ deferred: false });

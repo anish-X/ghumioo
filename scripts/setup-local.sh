@@ -60,7 +60,24 @@ GRANT CONNECT ON DATABASE ghumioo_test TO ghumioo_test_app;
 SQL
   touch "$state/provisioned"
 fi
+# Only a byte-for-byte setup-generated legacy web file may be split automatically.
+legacy_web_env=false
+if cmp -s .env.local "$state/environment"; then legacy_web_env=true; fi
+unset TEST_PROVISION_DATABASE_URL
 source "$state/environment"
+# Keep database creation out of both the application and migration roles.
+# Upgrade existing generated configurations without changing custom URLs.
+if [[ -z ${TEST_PROVISION_DATABASE_URL:-} ]]; then
+  provision_pass="$(openssl rand -hex 24)"
+  psql -Xq -v ON_ERROR_STOP=1 -h "$state" -p "$port" -U ghumioo_local_admin postgres <<SQL
+SELECT 'CREATE ROLE ghumioo_test_provisioner LOGIN CREATEDB' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname='ghumioo_test_provisioner') \gexec
+ALTER ROLE ghumioo_test_provisioner PASSWORD '${provision_pass}';
+GRANT ghumioo_test_migrator TO ghumioo_test_provisioner;
+GRANT CONNECT ON DATABASE ghumioo_test TO ghumioo_test_provisioner;
+SQL
+  TEST_PROVISION_DATABASE_URL="postgresql://ghumioo_test_provisioner:${provision_pass}@127.0.0.1:${port}/ghumioo_test"
+  printf 'TEST_PROVISION_DATABASE_URL=%s\n' "$TEST_PROVISION_DATABASE_URL" >> "$state/environment"
+fi
 for target in development test; do
   if [[ "$target" = development ]]; then
     migration_url="$MIGRATION_DATABASE_URL"
@@ -80,13 +97,18 @@ for target in development test; do
     -v ON_ERROR_STOP=1 -v runtime_role="$role" -f db/runtime-grants.sql
 done
 if [[ ! -e .env.database.local ]]; then
-  (set -o noclobber; awk '/^(MIGRATION_DATABASE_URL|TEST_DATABASE_URL|TEST_MIGRATION_DATABASE_URL)=/' "$state/environment" > .env.database.local)
+  (set -o noclobber; awk '/^(MIGRATION_DATABASE_URL|TEST_DATABASE_URL|TEST_MIGRATION_DATABASE_URL|TEST_PROVISION_DATABASE_URL)=/' "$state/environment" > .env.database.local)
+fi
+if ! grep -q '^TEST_PROVISION_DATABASE_URL=' .env.database.local &&
+   cmp -s <(awk '/^(TEST_DATABASE_URL|TEST_MIGRATION_DATABASE_URL)=/' "$state/environment") \
+          <(awk '/^(TEST_DATABASE_URL|TEST_MIGRATION_DATABASE_URL)=/' .env.database.local); then
+  printf 'TEST_PROVISION_DATABASE_URL=%s\n' "$TEST_PROVISION_DATABASE_URL" >> .env.database.local
 fi
 if [[ ! -e .env.local ]]; then
-  (set -o noclobber; awk '!/^(MIGRATION_DATABASE_URL|TEST_DATABASE_URL|TEST_MIGRATION_DATABASE_URL)=/' "$state/environment" > .env.local)
-elif cmp -s .env.local "$state/environment"; then
+  (set -o noclobber; awk '!/^(MIGRATION_DATABASE_URL|TEST_DATABASE_URL|TEST_MIGRATION_DATABASE_URL|TEST_PROVISION_DATABASE_URL)=/' "$state/environment" > .env.local)
+elif [[ $legacy_web_env = true ]]; then
   # Move credentials out of an unchanged file created by the original setup script.
-  awk '!/^(MIGRATION_DATABASE_URL|TEST_DATABASE_URL|TEST_MIGRATION_DATABASE_URL)=/' "$state/environment" > "$state/web-environment"
+  awk '!/^(MIGRATION_DATABASE_URL|TEST_DATABASE_URL|TEST_MIGRATION_DATABASE_URL|TEST_PROVISION_DATABASE_URL)=/' "$state/environment" > "$state/web-environment"
   mv "$state/web-environment" .env.local
 fi
 echo 'Databases ready. Run pnpm dev:mail and pnpm dev in separate terminals.'

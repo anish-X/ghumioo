@@ -1,6 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { Pool } from "pg";
+import { runner } from "node-pg-migrate";
+import { nextNotificationDay } from "../support/notification-clock";
+import { withUpgradeDatabase } from "../support/upgrade-database";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import type { ConsumerQuotationCategory } from "@/config/category-capabilities";
 import type { DestinationId } from "@/config/destinations";
@@ -57,7 +59,7 @@ const temporarilyRetiredPlaces: Array<{ key: string; revision: number }> = [];
 
 const KATHMANDU = { lat: 27.70169, lon: 85.3206 };
 const POKHARA = { lat: 28.26689, lon: 83.96851 };
-const DAYTIME_NPT = new Date("2026-12-11T05:00:00.000Z"); // 10:45 NPT
+let policyDay: Awaited<ReturnType<typeof nextNotificationDay>>;
 
 let phoneSeq = 6000;
 function nextPhone(): string {
@@ -272,6 +274,22 @@ async function drainMatching() {
   }
 }
 
+// Advance only the deferred row when exercising a wake-up. PostgreSQL still
+// selects and leases it through the normal worker path.
+async function deferredSms(opportunityId: string) {
+  await runNotificationWorkerPass({
+    adapters: { email: new SimulatedResendEmailAdapter(), sms: new SimulatedSparrowSmsAdapter() },
+    now: () => policyDay(6, 50),
+  });
+  const job = (await inspectNotificationJobs({ opportunityId })).find(({ channel }) => channel === "sms");
+  expect(job).toMatchObject({ state: "RETRY_SCHEDULED", attemptCount: 0, nextAttemptAt: policyDay(7) });
+  return job!.id;
+}
+
+async function makeDue(id: string) {
+  await app.admin.query("UPDATE supplier_notification_job SET next_attempt_at=clock_timestamp() WHERE id=$1", [id]);
+}
+
 async function readSimulatedOtp(challengeId: string): Promise<string> {
   const { rows: [row] } = await app.admin.query<{ encrypted_payload: string }>(
     `SELECT encrypted_payload FROM phone_otp_sim_outbox WHERE challenge_id = $1`,
@@ -286,6 +304,7 @@ beforeAll(async () => {
     hostname: "localhost",
     platformFixtures: false,
   });
+  policyDay = await nextNotificationDay(app.admin);
   for (const [key, value] of Object.entries(app.env)) {
     if (value) vi.stubEnv(key, value);
   }
@@ -601,17 +620,19 @@ describe("Phase 6.3B.3B.1B Supplier Notification Management", () => {
         ),
       ).rejects.toMatchObject({ code: "23514" });
 
-      // Replace primary SMS recipient from owner -> admin BEFORE dispatch:
+      const waitingSms = await deferredSms(mainOpp.id);
+      // Replace primary while the original SMS is waiting for the delivery window.
       // 1) Replay ingestion MUST NOT create a second SMS job for admin.
       // 2) Existing queued SMS job for owner MUST retain original recipient and FAIL CLOSED (`not_primary_sms_recipient`).
       // 3) Both Email jobs still dispatch & succeed independently!
       await designatePrimarySmsRecipient(mut(owner), orgId, { targetUserId: admin.id });
       const replayAfterReplace = await replayOpportunityIngestion(mainOpp.id);
       expect(replayAfterReplace.jobsCreated).toBe(0);
+      await makeDue(waitingSms);
 
       await runNotificationWorkerPass({
         adapters: { email: new SimulatedResendEmailAdapter(), sms: new SimulatedSparrowSmsAdapter() },
-        now: () => DAYTIME_NPT,
+        now: () => policyDay(10, 45),
       });
 
       const jobsAfterDispatch = await inspectNotificationJobs({ opportunityId: mainOpp.id });
@@ -631,7 +652,7 @@ describe("Phase 6.3B.3B.1B Supplier Notification Management", () => {
       );
       await runNotificationWorkerPass({
         adapters: { email: new SimulatedResendEmailAdapter(), sms: new SimulatedSparrowSmsAdapter() },
-        now: () => DAYTIME_NPT,
+        now: () => policyDay(10, 45),
       });
       const opp2Jobs = await inspectNotificationJobs({ opportunityId: opp2!.id });
       expect(opp2Jobs.filter((j) => j.channel === "sms")).toHaveLength(1);
@@ -691,12 +712,14 @@ describe("Phase 6.3B.3B.1B Supplier Notification Management", () => {
       await authorizePersonalSmsConsent(mut(owner), orgId);
       await designatePrimarySmsRecipient(mut(owner), orgId, { targetUserId: owner.id, enableOrgSms: true });
       const oppA = await createAndIngestOpp();
+      const waitingSms = await deferredSms(oppA);
       await withdrawPersonalSmsConsent(mut(owner), orgId);
       const afterWithdraw = await readSupplierNotificationManagement(mut(owner), orgId);
       expect(afterWithdraw.organizationSms.primaryRecipientId).toBeNull();
+      await makeDue(waitingSms);
       await runNotificationWorkerPass({
         adapters: { email: new SimulatedResendEmailAdapter(), sms: new SimulatedSparrowSmsAdapter() },
-        now: () => DAYTIME_NPT,
+        now: () => policyDay(10, 45),
       });
       expect(
         (await inspectNotificationJobs({ opportunityId: oppA })).find((j) => j.channel === "sms"),
@@ -714,7 +737,7 @@ describe("Phase 6.3B.3B.1B Supplier Notification Management", () => {
       expect(orgAfterDemote!.primary_sms_recipient_id).toBeNull();
       await runNotificationWorkerPass({
         adapters: { email: new SimulatedResendEmailAdapter(), sms: new SimulatedSparrowSmsAdapter() },
-        now: () => DAYTIME_NPT,
+        now: () => policyDay(10, 45),
       });
       expect(
         (await inspectNotificationJobs({ opportunityId: oppB })).find((j) => j.channel === "sms"),
@@ -727,7 +750,7 @@ describe("Phase 6.3B.3B.1B Supplier Notification Management", () => {
       await updateMembership(mut(owner), orgId, { userId: adminB.id, change: "revoke" });
       await runNotificationWorkerPass({
         adapters: { email: new SimulatedResendEmailAdapter(), sms: new SimulatedSparrowSmsAdapter() },
-        now: () => DAYTIME_NPT,
+        now: () => policyDay(10, 45),
       });
       expect(
         (await inspectNotificationJobs({ opportunityId: oppC })).find((j) => j.channel === "sms"),
@@ -755,7 +778,7 @@ describe("Phase 6.3B.3B.1B Supplier Notification Management", () => {
         verifyPhoneOtp(mut(owner), { purpose: "verify_phone_change", code: changeOtp }, "127.0.0.1"),
         runNotificationWorkerPass({
           adapters: { email: new SimulatedResendEmailAdapter(), sms: new SimulatedSparrowSmsAdapter() },
-          now: () => DAYTIME_NPT,
+          now: () => policyDay(10, 45),
         }),
       ]);
       expect(verifyRes.ok).toBe(true);
@@ -805,8 +828,8 @@ describe("Phase 6.3B.3B.1B Supplier Notification Management", () => {
       );
       await ingestPendingNotificationIntents();
 
-      const npt0650 = new Date("2026-12-11T01:05:00.000Z"); // 06:50 NPT
-      const npt0700 = new Date("2026-12-11T01:15:00.000Z"); // 07:00 NPT
+      const npt0650 = policyDay(6, 50); // 06:50 NPT
+      const npt0700 = policyDay(7, 0); // 07:00 NPT
       await runNotificationWorkerPass({
         adapters: { email: new SimulatedResendEmailAdapter(), sms: new SimulatedSparrowSmsAdapter() },
         now: () => npt0650,
@@ -834,31 +857,32 @@ describe("Phase 6.3B.3B.1B Supplier Notification Management", () => {
       expect(jobs1.find((j) => j.channel === "sms")?.attemptCount).toBe(1);
 
       // B) 22:00 NPT when opportunity expires BEFORE 07:00 NPT next day -> SUPPRESSED (`opportunity_expired`), never sent late!
-      const req2 = await submitRealRequest(customer, ["hotels-stays"]);
-      await drainMatching();
-      const { rows: [opp2] } = await app.admin.query<{ id: string }>(
-        `SELECT id FROM supplier_opportunity WHERE request_id = $1 AND organization_id = $2`,
-        [req2.requestId, orgId],
-      );
-      await ingestPendingNotificationIntents();
+      for (const expiry of [policyDay(3, 0, 1), policyDay(7, 0, 1)]) {
+        const req2 = await submitRealRequest(customer, ["hotels-stays"]);
+        await drainMatching();
+        const { rows: [opp2] } = await app.admin.query<{ id: string }>(
+          `SELECT id FROM supplier_opportunity WHERE request_id = $1 AND organization_id = $2`,
+          [req2.requestId, orgId],
+        );
+        await ingestPendingNotificationIntents();
 
-      const npt2200 = new Date("2026-12-11T16:15:00.000Z"); // 22:00 NPT
-      const expiresAt0300Npt = new Date("2026-12-11T21:15:00.000Z"); // 03:00 NPT (before 07:00 NPT opening!)
-      await app.admin.query(
-        `UPDATE supplier_opportunity SET expires_at = $2 WHERE id = $1`,
-        [opp2!.id, expiresAt0300Npt],
-      );
-      await runNotificationWorkerPass({
-        adapters: { email: new SimulatedResendEmailAdapter(), sms: new SimulatedSparrowSmsAdapter() },
-        now: () => npt2200,
-      });
-      const jobs2 = await inspectNotificationJobs({ opportunityId: opp2!.id });
-      expect(jobs2.find((j) => j.channel === "sms")).toMatchObject({
-        state: "SUPPRESSED",
-        suppressionReason: "opportunity_expired",
-        attemptCount: 0,
-      });
-      expect(jobs2.find((j) => j.channel === "email")?.state).toBe("PROVIDER_ACCEPTED");
+        const npt2200 = policyDay(22, 0); // 22:00 NPT
+        await app.admin.query(
+          `UPDATE supplier_opportunity SET expires_at = $2 WHERE id = $1`,
+          [opp2!.id, expiry],
+        );
+        await runNotificationWorkerPass({
+          adapters: { email: new SimulatedResendEmailAdapter(), sms: new SimulatedSparrowSmsAdapter() },
+          now: () => npt2200,
+        });
+        const jobs2 = await inspectNotificationJobs({ opportunityId: opp2!.id });
+        expect(jobs2.find((j) => j.channel === "sms")).toMatchObject({
+          state: "SUPPRESSED",
+          suppressionReason: "opportunity_expired",
+          attemptCount: 0,
+        });
+        expect(jobs2.find((j) => j.channel === "email")?.state).toBe("PROVIDER_ACCEPTED");
+      }
 
       // C) Account verification OTP remains available 24/7 independently of marketplace quiet hours!
       const unverifiedUser = await identity("Quiet Night OTP User", { verifiedPhone: null });
@@ -913,7 +937,7 @@ describe("Phase 6.3B.3B.1B Supplier Notification Management", () => {
       });
       await runNotificationWorkerPass({
         adapters: { email: new SimulatedResendEmailAdapter(), sms: ambigSms },
-        now: () => DAYTIME_NPT,
+        now: () => policyDay(10, 45),
       });
       const oppJobs = await inspectNotificationJobs({ opportunityId: opp!.id });
       const smsJob = oppJobs.find((j) => j.channel === "sms")!;
@@ -1037,7 +1061,7 @@ describe("Phase 6.3B.3B.1B Supplier Notification Management", () => {
     }
   });
 
-  test("6. Competing workers claim without duplicate dispatch and true Migration 033->034 upgrade preserves historical multi-recipient SMS jobs", async () => {
+  test("6. Competing workers claim without duplicate dispatch", async () => {
     // Part A: Two competing workers claiming the same due jobs
     const customer = await identity("Race Worker Customer", { verifiedPhone: nextPhone() });
     const owner = await identity("Race Worker Owner", { verifiedPhone: nextPhone() });
@@ -1129,7 +1153,7 @@ describe("Phase 6.3B.3B.1B Supplier Notification Management", () => {
         quietHours: { enabled: true, startHourNpt: 22, endHourNpt: 7, channels: ["sms"] as const },
       };
       for (const j of [...claimA, ...claimB]) {
-        await processClaimedNotificationJob(j, cfg, { email: emailAdapter, sms: smsAdapter }, { now: () => DAYTIME_NPT });
+        await processClaimedNotificationJob(j, cfg, { email: emailAdapter, sms: smsAdapter }, { now: () => policyDay(10, 45) });
       }
       const oppJobs = await inspectNotificationJobs({ opportunityId: opp!.id });
       expect(oppJobs.filter((j) => j.channel === "sms" && j.state === "PROVIDER_ACCEPTED")).toHaveLength(1);
@@ -1141,37 +1165,17 @@ describe("Phase 6.3B.3B.1B Supplier Notification Management", () => {
       );
     }
 
-    // Part B: True Migration 033 -> 034 upgrade with historical multi-recipient SMS jobs!
-    const migUrl = new URL(process.env.TEST_MIGRATION_DATABASE_URL!);
-    const appUrl = new URL(process.env.TEST_DATABASE_URL!);
-    const migPass = decodeURIComponent(migUrl.password);
-    const upgradeDb = `ghumioo_hist034_${randomUUID().slice(0, 8)}_test`;
-    const localSocket = `${process.cwd()}/.local-development`;
+  });
 
-    execFileSync(
-      "psql",
-      [
-        "-X", "-q", "-v", "ON_ERROR_STOP=1",
-        "-h", localSocket, "-p", migUrl.port || "55432", "-U", "ghumioo_local_admin", "-d", "postgres",
-        "-c", `CREATE DATABASE ${upgradeDb} OWNER ${decodeURIComponent(migUrl.username)};`,
-        "-c", `REVOKE ALL ON DATABASE ${upgradeDb} FROM PUBLIC; GRANT CONNECT ON DATABASE ${upgradeDb} TO ${decodeURIComponent(appUrl.username)};`,
-      ],
-      { stdio: "pipe" },
-    );
+  test("Migration 032 through 034 preserves legacy accounts and safely recovers historical SMS jobs", async () => {
+    await withUpgradeDatabase(async (upgPool, upgRuntimePool, upgMigUrl, runtimeName) => {
+      const migrate = (count?: number) => runner({ databaseUrl: upgMigUrl.href, direction: "up", count,
+        dir: "db/migrations", migrationsTable: "ghumioo_migrations", checkOrder: true, log: () => {} });
 
-    const upgMigUrl = new URL(migUrl.href);
-    upgMigUrl.pathname = `/${upgradeDb}`;
-    const upgAppUrl = new URL(appUrl.href);
-    upgAppUrl.pathname = `/${upgradeDb}`;
-    const upgPool = new Pool({ connectionString: upgMigUrl.href, max: 2 });
-    const upgRuntimePool = new Pool({ connectionString: upgAppUrl.href, max: 2 });
-
-    try {
-      execFileSync(
-        "pnpm",
-        ["exec", "node-pg-migrate", "up", "33", "--migrations-dir", "db/migrations", "--migrations-table", "ghumioo_migrations", "--check-order"],
-        { env: { ...process.env, DATABASE_URL: upgMigUrl.href }, stdio: "pipe" },
-      );
+      await migrate(32);
+      await upgPool.query(`INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt", status)
+        VALUES ('legacy32', 'Legacy', 'legacy32@example.test', true, now(), now(), 'active')`);
+      await migrate(1);
 
       // Seed historical pre-034 users, verified user_contact, org, opportunity, and TWO multi-recipient SMS jobs:
       // 1) acceptedJob (PROVIDER_ACCEPTED) + pendingDup (PENDING) on oppA
@@ -1325,6 +1329,39 @@ describe("Phase 6.3B.3B.1B Supplier Notification Management", () => {
         }
       }
 
+      const historic = new Map<string, string>();
+      for (const state of ["CLAIMED", "RETRY_SCHEDULED", "DISPATCHING"]) {
+        const recipient = "historical-" + state.toLowerCase();
+        const id = randomUUID();
+        await upgPool.query(`INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt", status)
+          VALUES ($1, 'Historical recipient', $2, true, now(), now(), 'active')`, [recipient, recipient + "@example.test"]);
+        await upgPool.query(`INSERT INTO organization_membership (organization_id,user_id,role,status)
+          VALUES ($1,$2,'admin','active')`, [org, recipient]);
+        await upgPool.query(`INSERT INTO supplier_notification_job
+          (id, opportunity_id, organization_id, recipient_id, channel, purpose, match_policy, template_key,
+           recipient_generation, membership_generation, idempotency_key, correlation_id, state, max_attempts,
+           next_attempt_at, expires_at, delivery_mode)
+          SELECT $1, opportunity_id, organization_id, $2, channel, purpose, match_policy, template_key,
+            0, 0, $3, gen_random_uuid(), 'PENDING', 5, next_attempt_at, expires_at, delivery_mode
+          FROM supplier_notification_job WHERE id = $4`,
+          [id, recipient, "ghm-notif-v1:" + id.replaceAll("-", "") + "a".repeat(8), pendDupB]);
+        await upgPool.query(`UPDATE supplier_notification_job SET state='CLAIMED', claim_token=gen_random_uuid(),
+          fencing_token=1, claimed_by='historical-worker', claimed_at=now()-interval '2 minutes',
+          lease_expires_at=now()-interval '1 minute' WHERE id=$1`, [id]);
+        if (state === "RETRY_SCHEDULED") {
+          await upgPool.query(`UPDATE supplier_notification_job SET state='RETRY_SCHEDULED', last_failure_code='rate_limited',
+            claimed_at=NULL, lease_expires_at=NULL, claim_token=NULL, claimed_by=NULL WHERE id=$1`, [id]);
+        }
+        if (state === "DISPATCHING") {
+          await upgPool.query(`UPDATE supplier_notification_job SET state='DISPATCHING', attempt_count=1,
+            last_dispatch_started_at=now()-interval '90 seconds' WHERE id=$1`, [id]);
+        }
+        historic.set(state, id);
+      }
+      const history = () => upgPool.query("SELECT * FROM supplier_notification_job WHERE id=ANY($1::uuid[]) ORDER BY id",
+        [[accJobId, ambJobId]]);
+      const retained = (await history()).rows;
+
       // Now run Migration 034 + runtime-grants.sql!
       execFileSync("node", ["scripts/migrate.mjs"], {
         env: { ...process.env, MIGRATION_DATABASE_URL: upgMigUrl.href },
@@ -1333,13 +1370,31 @@ describe("Phase 6.3B.3B.1B Supplier Notification Management", () => {
       execFileSync(
         "psql",
         [
-          "-X", "-q", "-h", "127.0.0.1", "-p", migUrl.port || "55432",
-          "-U", decodeURIComponent(migUrl.username), "-d", upgradeDb,
-          "-v", "ON_ERROR_STOP=1", "-v", `runtime_role=${decodeURIComponent(appUrl.username)}`,
+          "-X", "-q", "-h", upgMigUrl.hostname.replace(/^\[|\]$/g, ""), "-p", upgMigUrl.port || "5432",
+          "-U", decodeURIComponent(upgMigUrl.username), "-d", upgMigUrl.pathname.slice(1),
+          "-v", "ON_ERROR_STOP=1", "-v", `runtime_role=${runtimeName}`,
           "-f", "db/runtime-grants.sql",
         ],
-        { env: { ...process.env, PGPASSWORD: migPass }, stdio: "pipe" },
+        { env: { ...process.env, PGPASSWORD: decodeURIComponent(upgMigUrl.password) }, stdio: "pipe" },
       );
+
+      await migrate();
+      expect((await history()).rows).toEqual(retained);
+      expect((await upgPool.query("SELECT count(*)::int AS n FROM ghumioo_migrations")).rows[0].n).toBe(34);
+      expect((await upgPool.query(`SELECT "emailVerified" FROM "user" WHERE id='legacy32'`)).rows)
+        .toEqual([{ emailVerified: true }]);
+      expect((await upgPool.query("SELECT DISTINCT delivery_mode FROM supplier_notification_job")).rows)
+        .toEqual([{ delivery_mode: "local_simulated" }]);
+      const runtimeUrl = new URL(process.env.TEST_DATABASE_URL!);
+      runtimeUrl.pathname = upgMigUrl.pathname;
+      execFileSync(process.execPath, ["--import", "./scripts/register-ts-alias.mjs", "scripts/notification-worker.mjs", "--once"], {
+        env: { ...process.env, DATABASE_URL: runtimeUrl.href }, stdio: "pipe",
+      });
+      for (const [before, id] of historic) {
+        const { rows } = await upgPool.query("SELECT state, attempt_count FROM supplier_notification_job WHERE id=$1", [id]);
+        expect(rows[0]).toEqual(before === "DISPATCHING" ? { state: "AMBIGUOUS", attempt_count: 1 }
+          : { state: "SUPPRESSED", attempt_count: 0 });
+      }
 
       // Verify historical accepted & ambiguous preserved intact; pending duplicates suppressed; reservations backfilled; contacts preserved!
       const { rows: jobsAfter } = await upgPool.query<{ id: string; state: string; suppression_reason: string | null }>(
@@ -1371,17 +1426,6 @@ describe("Phase 6.3B.3B.1B Supplier Notification Management", () => {
       await expect(upgRuntimePool.query(`DELETE FROM supplier_opportunity_sms_reservation`)).rejects.toMatchObject({
         code: "42501",
       });
-    } finally {
-      await Promise.all([upgPool.end(), upgRuntimePool.end()]);
-      execFileSync(
-        "psql",
-        [
-          "-X", "-q", "-h", localSocket, "-p", migUrl.port || "55432",
-          "-U", "ghumioo_local_admin", "-d", "postgres",
-          "-c", `DROP DATABASE IF EXISTS ${upgradeDb} WITH (FORCE);`,
-        ],
-        { stdio: "pipe" },
-      );
-    }
+    });
   });
 });
