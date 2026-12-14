@@ -17,10 +17,12 @@ import {
 } from "@/features/notifications/policy";
 import { transaction } from "@/server/database/connection";
 import { foundationConfig } from "@/server/database/environment";
+import { hostedWorkerSimulationPool } from "@/server/database/hosted-worker-simulation";
 
 export const notificationPipelineKey = "real_world_supplier_opportunity_v1" as const;
 
 export function assertNotificationWorkerAllowed(env: Readonly<Record<string, string | undefined>> = process.env) {
+  if (hostedWorkerSimulationPool()) return;
   const gate = evaluateNotificationWorkerGate(env, foundationConfig());
   if (!gate.allowed) {
     throw new Error(`Stage 1 supplier notification worker is disabled (${gate.reason}).`);

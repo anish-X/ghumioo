@@ -1,6 +1,7 @@
 import "server-only";
 import { DatabaseError, Pool, type PoolClient } from "pg";
 import { foundationConfig } from "./environment";
+import { hostedWorkerSimulationPool } from "./hosted-worker-simulation";
 
 const processState = globalThis as typeof globalThis & { ghumiooDatabasePool?: Pool };
 
@@ -29,6 +30,8 @@ function commitWasRejected(error: unknown) {
 }
 
 export function database() {
+  const simulation = hostedWorkerSimulationPool();
+  if (simulation) return simulation;
   const settings = foundationConfig();
   if (!settings) throw new Error("Marketplace database is not configured.");
   return processState.ghumiooDatabasePool ??= new Pool({
