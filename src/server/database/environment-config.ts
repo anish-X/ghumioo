@@ -85,9 +85,18 @@ export function readFoundationConfig(env: NodeJS.ProcessEnv) {
   }
   const { DATABASE_URL: database, BETTER_AUTH_URL: origin, SMTP_URL: smtp, ...settings } = parsed.data;
   if (!smtp && !staging) throw new FoundationConfigError("Invalid marketplace foundation environment: SMTP_URL.");
-  if (staging && (database.pathname !== "/ghumioo_staging" || database.username !== "ghumioo_staging_app" ||
-      !database.password || !database.hostname.split(".")[0]?.endsWith("-pooler"))) {
-    throw new FoundationConfigError("Protected staging requires its dedicated pooled database and restricted runtime role.");
+  if (staging) {
+    if (database.hostname !== env.GHUMIOO_STAGING_DATABASE_HOST ||
+        !/^ep-[a-z0-9-]+-pooler\.(?:[a-z0-9-]+\.)+neon\.tech$/.test(database.hostname) ||
+        database.pathname !== "/neondb" || database.username !== "ghumioo_staging_app" || !database.password ||
+        (database.port && database.port !== "5432") || database.hash ||
+        [...database.searchParams.keys()].some(key => key !== "sslmode")) {
+      throw new FoundationConfigError("Protected staging requires the verified Neon pooler in GHUMIOO_STAGING_DATABASE_HOST and its restricted neondb role.");
+    }
+    database.port = "5432";
+    if (origin.origin !== "https://staging.ghumioo.com") {
+      throw new FoundationConfigError("Protected staging requires BETTER_AUTH_URL to use https://staging.ghumioo.com.");
+    }
   }
   if (origin.pathname !== "/" || origin.search || origin.hash || origin.username || origin.password) {
     throw new FoundationConfigError("BETTER_AUTH_URL must be a bare application origin.");

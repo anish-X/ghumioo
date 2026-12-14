@@ -37,7 +37,9 @@ const staging = {
   ...hosted,
   VERCEL_TARGET_ENV: "staging",
   GHUMIOO_DEPLOYMENT_STAGE: "staging",
-  DATABASE_URL: "postgresql://ghumioo_staging_app:placeholder@ep-staging-pooler.example.test/ghumioo_staging?sslmode=verify-full",
+  GHUMIOO_STAGING_DATABASE_HOST: "ep-staging-pooler.ap-southeast-1.aws.neon.tech",
+  DATABASE_URL: "postgresql://ghumioo_staging_app:placeholder@ep-staging-pooler.ap-southeast-1.aws.neon.tech/neondb?sslmode=verify-full",
+  BETTER_AUTH_URL: "https://staging.ghumioo.com",
   SMTP_URL: undefined,
   CRON_SECRET: undefined,
   AUTH_FROM_EMAIL: "accounts@ghumioo.example.test",
@@ -46,15 +48,25 @@ const staging = {
 it("supports protected staging authentication with registration and mail delivery closed", () => {
   expect(readFoundationConfig(staging)).toMatchObject({
     local: false, vercel: true, staging: true, registrationEnabled: false, smtp: undefined,
+    database: { port: "5432" },
   });
 });
 
 it.each([
   [{ GHUMIOO_DEPLOYMENT_STAGE: undefined }, /staging environment/],
   [{ VERCEL_TARGET_ENV: "production" }, /staging environment/],
-  [{ DATABASE_URL: hosted.DATABASE_URL }, /dedicated pooled database/],
-  [{ DATABASE_URL: staging.DATABASE_URL.replace("-pooler", "") }, /dedicated pooled database/],
+  [{ GHUMIOO_STAGING_DATABASE_HOST: undefined }, /verified Neon pooler/],
+  [{ DATABASE_URL: hosted.DATABASE_URL }, /verified Neon pooler/],
+  [{ DATABASE_URL: staging.DATABASE_URL.replace("-pooler", "") }, /verified Neon pooler/],
+  [{ DATABASE_URL: staging.DATABASE_URL.replace("ep-staging", "ep-other") }, /verified Neon pooler/],
+  [{ DATABASE_URL: staging.DATABASE_URL.replace("/neondb", "/ghumioo_staging") }, /verified Neon pooler/],
+  [{ DATABASE_URL: staging.DATABASE_URL.replace("ghumioo_staging_app", "neondb_owner") }, /verified Neon pooler/],
+  [{ DATABASE_URL: staging.DATABASE_URL.replace("neon.tech/", "neon.tech:6432/") }, /verified Neon pooler/],
+  [{ DATABASE_URL: staging.DATABASE_URL + "&host=other.example.test" }, /verified Neon pooler/],
+  [{ DATABASE_URL: staging.DATABASE_URL + "&user=neondb_owner" }, /verified Neon pooler/],
   [{ DATABASE_URL: staging.DATABASE_URL.replace("verify-full", "require") }, /verify-full/],
+  [{ DATABASE_URL: staging.DATABASE_URL + "&sslmode=disable" }, /verify-full/],
+  [{ BETTER_AUTH_URL: "https://ghumioo.vercel.app" }, /BETTER_AUTH_URL/],
   [{ SMTP_URL: hosted.SMTP_URL }, /SMTP_URL/],
   [{ CRON_SECRET: hosted.CRON_SECRET }, /CRON_SECRET/],
   [{ RESEND_API_KEY: "placeholder" }, /RESEND_API_KEY/],

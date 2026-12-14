@@ -36,6 +36,8 @@ yarn-error.log*
 # Local environment files and the committed example
 .env*
 !/.env.example
+/.neonpostgres
+/.neon-staging-runtime
 
 # vercel
 .vercel
