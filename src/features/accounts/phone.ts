@@ -1,11 +1,11 @@
 import {
-  getCountries,
   getCountryCallingCode,
   isSupportedCountry,
   parsePhoneNumberFromString,
   type CountryCode,
   type NumberType,
 } from "libphonenumber-js/max";
+import englishCountryNames from "./phone-country-names.json" with { type: "json" };
 
 export const DEFAULT_PHONE_COUNTRY: CountryCode = "NP";
 export const DEFAULT_PHONE_CALLING_CODE = "+977";
@@ -30,24 +30,6 @@ export type PhoneParseResult =
   | { ok: false; code: PhoneValidationErrorCode; message: string };
 
 const ALLOWED_MOBILE_TYPES = new Set<NumberType>(["MOBILE", "FIXED_LINE_OR_MOBILE"]);
-const PRIORITY_COUNTRIES: readonly CountryCode[] = [
-  "NP",
-  "IN",
-  "US",
-  "GB",
-  "AU",
-  "CA",
-  "JP",
-  "KR",
-  "CN",
-  "DE",
-  "FR",
-  "SG",
-  "AE",
-  "TH",
-  "MY",
-];
-
 export type CountryCallingOption = {
   code: CountryCode;
   callingCode: string;
@@ -59,27 +41,13 @@ let cachedCountries: readonly CountryCallingOption[] | undefined;
 
 export function getCountryCallingOptions(): readonly CountryCallingOption[] {
   if (cachedCountries) return cachedCountries;
-  const displayNames =
-    typeof Intl !== "undefined" && typeof Intl.DisplayNames === "function"
-      ? new Intl.DisplayNames(["en"], { type: "region" })
-      : null;
-
-  const all = getCountries();
-  const prioritySet = new Set<CountryCode>(PRIORITY_COUNTRIES);
-
-  const toOption = (code: CountryCode): CountryCallingOption => {
+  // Keep labels and their order identical across server and browser ICU versions.
+  const names: Record<CountryCode, string> = englishCountryNames;
+  cachedCountries = (Object.keys(names) as CountryCode[]).map((code) => {
     const callingCode = `+${getCountryCallingCode(code)}`;
-    const name = displayNames?.of(code) ?? code;
+    const name = names[code];
     return { code, callingCode, name, label: `${name} (${callingCode})` };
-  };
-
-  const priority = PRIORITY_COUNTRIES.filter((c) => isSupportedCountry(c)).map(toOption);
-  const rest = all
-    .filter((c) => !prioritySet.has(c))
-    .map(toOption)
-    .sort((a, b) => a.name.localeCompare(b.name, "en"));
-
-  cachedCountries = [...priority, ...rest];
+  });
   return cachedCountries;
 }
 

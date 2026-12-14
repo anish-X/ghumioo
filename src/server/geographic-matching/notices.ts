@@ -68,7 +68,7 @@ function providerFailure(error: unknown): { state: DeliveryState; reason: string
 
 async function submitFixtureNotice(delivery: Delivery, email: string) {
   const config = foundationConfig();
-  if (!config || geographicMode() !== "automatic") return { state: "suppressed" as const, reason: "scope_closed" };
+  if (!config?.smtp || geographicMode() !== "automatic") return { state: "suppressed" as const, reason: "scope_closed" };
   if (delivery.channel === "sms") {
     const outcome = process.env.GHUMIOO_FAKE_SMS_RESULT;
     if (outcome === "ambiguous") return { state: "ambiguous" as const, reason: "unknown_acceptance" };

@@ -185,7 +185,7 @@ export function evaluateOtpSimulationGate(
   if (!loopbackHosts.has(config.database.hostname) || !isolatedTestDbPattern.test(config.database.pathname)) {
     return { allowed: false, reason: "loopback_test_database_required" };
   }
-  if (!loopbackHosts.has(config.smtp.hostname) || config.smtp.protocol !== "smtp:") {
+  if (!config.smtp || !loopbackHosts.has(config.smtp.hostname) || config.smtp.protocol !== "smtp:") {
     return { allowed: false, reason: "loopback_smtp_required" };
   }
   const secret = env.AUTH_OTP_SECRET?.trim() ?? "";

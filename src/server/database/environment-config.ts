@@ -1,6 +1,18 @@
 import { z } from "zod";
 
 const loopbackHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const stagingCredentials = [
+  "SMTP_URL", "CRON_SECRET", "RESEND_API_KEY", "SPARROW_SMS_TOKEN", "SPARROW_SMS_API_KEY",
+  "AUTH_OTP_SECRET", "MIGRATION_DATABASE_URL", "TEST_DATABASE_URL", "TEST_MIGRATION_DATABASE_URL",
+  "TEST_PROVISION_DATABASE_URL",
+] as const;
+const stagingClosedFlags = [
+  "AUTH_REGISTRATION_ENABLED", "TRAVEL_REQUEST_SUBMISSION_ENABLED", "SUPPLIER_APPLICATION_SUBMISSION_ENABLED",
+  "GHUMIOO_LIVE_NOTIFICATION_DELIVERY", "GHUMIOO_LIVE_OTP_DELIVERY", "GHUMIOO_HOSTED_NOTIFICATIONS",
+  "GHUMIOO_HOSTED_GEO_VERIFY", "AUTH_LOCAL_TEST_MODE", "OPPORTUNITY_ISOLATED_TEST_ENABLED",
+  "GHUMIOO_OTP_LOCAL_SIMULATION", "GHUMIOO_NOTIFICATION_WORKER_LOCAL_SIMULATION",
+  "GHUMIOO_CHECKOUT_FIXTURES", "GHUMIOO_PACKAGE_FIXTURES",
+] as const;
 
 export const localDemo = {
   origin: "http://127.0.0.1:3105",
@@ -32,7 +44,7 @@ const config = z.object({
   DATABASE_URL: url(["postgres:", "postgresql:"]),
   BETTER_AUTH_URL: url(["http:", "https:"]),
   BETTER_AUTH_SECRET: z.string().min(32),
-  SMTP_URL: url(["smtp:", "smtps:"]),
+  SMTP_URL: url(["smtp:", "smtps:"]).optional(),
   AUTH_FROM_EMAIL: z.email(),
   AUTH_MAIL_KEY: z.string().regex(/^[0-9a-f]{64}$/i).optional(),
   AUTH_VERIFICATION_MINUTES: z.coerce.number().int().min(5).max(1440).default(60),
@@ -43,6 +55,16 @@ export function readFoundationConfig(env: NodeJS.ProcessEnv) {
   const vercel = env.VERCEL === "1";
   const demo = env.GHUMIOO_LOCAL_DEMO === "true";
   const preview = env.GHUMIOO_DEMO_PRODUCTION_PREVIEW === "true";
+  const staging = env.GHUMIOO_DEPLOYMENT_STAGE === "staging";
+  if ((env.GHUMIOO_DEPLOYMENT_STAGE && !staging) || staging !== (env.VERCEL_TARGET_ENV === "staging") ||
+      (staging && (!vercel || env.NODE_ENV !== "production" || demo || preview))) {
+    throw new FoundationConfigError("Use GHUMIOO_DEPLOYMENT_STAGE=staging only in the Vercel staging environment.");
+  }
+  if (staging) {
+    const unsafe = stagingCredentials.find(key => env[key]?.trim()) ??
+      stagingClosedFlags.find(key => env[key] === "true");
+    if (unsafe) throw new FoundationConfigError(`Remove ${unsafe} from the protected staging configuration.`);
+  }
   if (preview && (!demo || env.NODE_ENV !== "production")) throw new Error("Local demo preview requires explicit production demo configuration.");
   if (demo && env.NODE_ENV !== "development" && !preview) throw new Error("Local demo mode requires development or an explicit loopback preview.");
   if (demo && !env.DATABASE_URL) throw new Error("Local demo mode requires its dedicated database.");
@@ -51,7 +73,7 @@ export function readFoundationConfig(env: NodeJS.ProcessEnv) {
     DATABASE_URL: env.DATABASE_URL,
     BETTER_AUTH_URL: env.BETTER_AUTH_URL,
     BETTER_AUTH_SECRET: env.BETTER_AUTH_SECRET,
-    SMTP_URL: env.SMTP_URL,
+    SMTP_URL: env.SMTP_URL || undefined,
     AUTH_FROM_EMAIL: env.AUTH_FROM_EMAIL,
     AUTH_MAIL_KEY: env.AUTH_MAIL_KEY,
     AUTH_VERIFICATION_MINUTES: env.AUTH_VERIFICATION_MINUTES,
@@ -62,11 +84,16 @@ export function readFoundationConfig(env: NodeJS.ProcessEnv) {
     throw new FoundationConfigError(`Invalid marketplace foundation environment: ${fields.join(", ")}.`);
   }
   const { DATABASE_URL: database, BETTER_AUTH_URL: origin, SMTP_URL: smtp, ...settings } = parsed.data;
+  if (!smtp && !staging) throw new FoundationConfigError("Invalid marketplace foundation environment: SMTP_URL.");
+  if (staging && (database.pathname !== "/ghumioo_staging" || database.username !== "ghumioo_staging_app" ||
+      !database.password || !database.hostname.split(".")[0]?.endsWith("-pooler"))) {
+    throw new FoundationConfigError("Protected staging requires its dedicated pooled database and restricted runtime role.");
+  }
   if (origin.pathname !== "/" || origin.search || origin.hash || origin.username || origin.password) {
     throw new FoundationConfigError("BETTER_AUTH_URL must be a bare application origin.");
   }
   const local = loopbackHosts.has(origin.hostname);
-  if (demo && (origin.origin !== (preview ? localDemoPreview.origin : localDemo.origin) || smtp.href !== localDemo.smtp ||
+  if (demo && (origin.origin !== (preview ? localDemoPreview.origin : localDemo.origin) || smtp?.href !== localDemo.smtp ||
     database.host !== localDemo.databaseHost || database.pathname !== localDemo.databasePath ||
     database.username !== localDemo.runtimeRole || !database.password || database.search || database.hash ||
     env.AUTH_LOCAL_TEST_MODE === "true" || env.OPPORTUNITY_ISOLATED_TEST_ENABLED === "true" ||
@@ -77,10 +104,10 @@ export function readFoundationConfig(env: NodeJS.ProcessEnv) {
     throw new FoundationConfigError("Vercel accounts require a remote BETTER_AUTH_URL and DATABASE_URL.");
   }
   if (origin.protocol !== "https:" && !local) throw new FoundationConfigError("BETTER_AUTH_URL must use HTTPS outside loopback.");
-  if (!loopbackHosts.has(smtp.hostname) && smtp.protocol !== "smtps:") {
+  const smtpIsLocal = Boolean(smtp && loopbackHosts.has(smtp.hostname));
+  if (smtp && !smtpIsLocal && smtp.protocol !== "smtps:") {
     throw new FoundationConfigError("Remote SMTP requires implicit TLS (smtps).");
   }
-  const smtpIsLocal = loopbackHosts.has(smtp.hostname);
   const isolatedTest = local && env.AUTH_LOCAL_TEST_MODE === "true" && loopbackHosts.has(database.hostname)
     && /^\/[a-z0-9_]+_test$/i.test(database.pathname) && smtpIsLocal;
   if (local) {
@@ -88,14 +115,14 @@ export function readFoundationConfig(env: NodeJS.ProcessEnv) {
       throw new Error("Loopback account configuration is limited to development and isolated tests.");
     }
   } else {
-    if (smtpIsLocal || !smtp.username || !smtp.password || /@(?:[^@]+\.)?(?:test|localhost|invalid)$/i.test(settings.AUTH_FROM_EMAIL)) {
+    if (!staging && (smtpIsLocal || !smtp?.username || !smtp.password || /@(?:[^@]+\.)?(?:test|localhost|invalid)$/i.test(settings.AUTH_FROM_EMAIL))) {
       throw new FoundationConfigError("Configure authenticated remote SMTP_URL and a verified AUTH_FROM_EMAIL.");
     }
     if (!settings.AUTH_MAIL_KEY || settings.AUTH_MAIL_KEY === settings.BETTER_AUTH_SECRET) {
       throw new FoundationConfigError("Configure a separate AUTH_MAIL_KEY for transactional email encryption.");
     }
     if (vercel) {
-      if (!validCronSecret(env.CRON_SECRET) || env.CRON_SECRET === settings.BETTER_AUTH_SECRET || env.CRON_SECRET === settings.AUTH_MAIL_KEY) {
+      if (!staging && (!validCronSecret(env.CRON_SECRET) || env.CRON_SECRET === settings.BETTER_AUTH_SECRET || env.CRON_SECRET === settings.AUTH_MAIL_KEY)) {
         throw new FoundationConfigError("Vercel accounts require a separate CRON_SECRET for email delivery.");
       }
       if (settings.AUTH_TRUSTED_IP_HEADER && settings.AUTH_TRUSTED_IP_HEADER !== "x-vercel-forwarded-for") {
@@ -109,5 +136,6 @@ export function readFoundationConfig(env: NodeJS.ProcessEnv) {
       throw new FoundationConfigError("The public application requires PostgreSQL sslmode=verify-full.");
     }
   }
-  return { database, origin, smtp, local, demo, preview, vercel, isolatedTest, registrationEnabled: local || env.AUTH_REGISTRATION_ENABLED === "true", ...settings };
+  return { database, origin, smtp, local, demo, preview, vercel, staging, isolatedTest,
+    registrationEnabled: local || env.AUTH_REGISTRATION_ENABLED === "true", ...settings };
 }

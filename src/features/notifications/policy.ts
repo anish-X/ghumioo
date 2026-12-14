@@ -82,7 +82,7 @@ export type NotificationWorkerGateResult =
   | { allowed: false; reason: string };
 
 function isLoopbackUnauthenticatedSmtp(smtp: MatchingEnvironmentConfig["smtp"]): boolean {
-  return loopbackHosts.has(smtp.hostname) && smtp.protocol === "smtp:" && !smtp.username && !smtp.password;
+  return Boolean(smtp && loopbackHosts.has(smtp.hostname) && smtp.protocol === "smtp:" && !smtp.username && !smtp.password);
 }
 
 /**

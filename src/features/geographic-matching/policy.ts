@@ -56,14 +56,14 @@ export type MatchingEnvironmentConfig = {
   vercel: boolean;
   isolatedTest: boolean;
   database: { hostname: string; pathname: string };
-  smtp: { hostname: string; protocol: string; username: string; password: string };
+  smtp?: { hostname: string; protocol: string; username: string; password: string };
 };
 
 const loopbackHosts = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const isolatedTestDbPattern = /^\/[a-z0-9_]+_test$/i;
 
 function isLoopbackUnauthenticatedSmtp(smtp: MatchingEnvironmentConfig["smtp"]): boolean {
-  return loopbackHosts.has(smtp.hostname) && smtp.protocol === "smtp:" && !smtp.username && !smtp.password;
+  return Boolean(smtp && loopbackHosts.has(smtp.hostname) && smtp.protocol === "smtp:" && !smtp.username && !smtp.password);
 }
 
 /**

@@ -32,3 +32,39 @@ it.each([
 ] as const)("rejects unsafe or incomplete hosted settings (%j)", (override, reason) => {
   expect(() => readFoundationConfig({ ...hosted, ...override })).toThrow(reason);
 });
+
+const staging = {
+  ...hosted,
+  VERCEL_TARGET_ENV: "staging",
+  GHUMIOO_DEPLOYMENT_STAGE: "staging",
+  DATABASE_URL: "postgresql://ghumioo_staging_app:placeholder@ep-staging-pooler.example.test/ghumioo_staging?sslmode=verify-full",
+  SMTP_URL: undefined,
+  CRON_SECRET: undefined,
+  AUTH_FROM_EMAIL: "accounts@ghumioo.example.test",
+} satisfies NodeJS.ProcessEnv;
+
+it("supports protected staging authentication with registration and mail delivery closed", () => {
+  expect(readFoundationConfig(staging)).toMatchObject({
+    local: false, vercel: true, staging: true, registrationEnabled: false, smtp: undefined,
+  });
+});
+
+it.each([
+  [{ GHUMIOO_DEPLOYMENT_STAGE: undefined }, /staging environment/],
+  [{ VERCEL_TARGET_ENV: "production" }, /staging environment/],
+  [{ DATABASE_URL: hosted.DATABASE_URL }, /dedicated pooled database/],
+  [{ DATABASE_URL: staging.DATABASE_URL.replace("-pooler", "") }, /dedicated pooled database/],
+  [{ DATABASE_URL: staging.DATABASE_URL.replace("verify-full", "require") }, /verify-full/],
+  [{ SMTP_URL: hosted.SMTP_URL }, /SMTP_URL/],
+  [{ CRON_SECRET: hosted.CRON_SECRET }, /CRON_SECRET/],
+  [{ RESEND_API_KEY: "placeholder" }, /RESEND_API_KEY/],
+  [{ TEST_PROVISION_DATABASE_URL: "placeholder" }, /TEST_PROVISION_DATABASE_URL/],
+  [{ MIGRATION_DATABASE_URL: "placeholder" }, /MIGRATION_DATABASE_URL/],
+  [{ AUTH_REGISTRATION_ENABLED: "true" }, /AUTH_REGISTRATION_ENABLED/],
+  [{ TRAVEL_REQUEST_SUBMISSION_ENABLED: "true" }, /TRAVEL_REQUEST_SUBMISSION_ENABLED/],
+  [{ SUPPLIER_APPLICATION_SUBMISSION_ENABLED: "true" }, /SUPPLIER_APPLICATION_SUBMISSION_ENABLED/],
+  [{ GHUMIOO_OTP_LOCAL_SIMULATION: "true" }, /GHUMIOO_OTP_LOCAL_SIMULATION/],
+  [{ GHUMIOO_HOSTED_NOTIFICATIONS: "true" }, /GHUMIOO_HOSTED_NOTIFICATIONS/],
+] as const)("rejects unsafe staging settings (%j)", (override, reason) => {
+  expect(() => readFoundationConfig({ ...staging, ...override })).toThrow(reason);
+});

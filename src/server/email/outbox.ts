@@ -46,7 +46,8 @@ export async function cancelMail(client: PoolClient, source: string) {
 
 export async function drainMail() {
   const settings = foundationConfig();
-  if (!settings) return;
+  const smtp = settings?.smtp;
+  if (!smtp) return;
   const pool = database();
   const closed = await pool.query(`UPDATE transactional_email SET state = 'failed', payload = NULL, updated_at = now()
     WHERE state = 'queued' AND (expires_at <= now()
@@ -64,7 +65,7 @@ export async function drainMail() {
   );
   const summary = { claimed: rows.length, closed: closed.rowCount ?? 0 };
   if (!rows.length) return summary;
-  const transport = smtpTransport(settings.smtp);
+  const transport = smtpTransport(smtp);
   const outcomes = await Promise.allSettled(rows.map(async ({ id, kind, payload, attempts }) => {
     try {
       const { to, link, code } = mailData.parse(unseal("mail", id, payload));
@@ -74,7 +75,7 @@ export async function drainMail() {
       const result = await transport.sendMail({
         from: { name: "Ghumioo", address: settings.AUTH_FROM_EMAIL },
         to, subject, textEncoding: "quoted-printable",
-        headers: settings.smtp.hostname === "smtp.resend.com" ? { "Resend-Idempotency-Key": id } : undefined,
+        headers: smtp.hostname === "smtp.resend.com" ? { "Resend-Idempotency-Key": id } : undefined,
         messageId: `<${id}@${settings.AUTH_FROM_EMAIL.split("@")[1]}>`,
         text: `Ghumioo\n\n${body}${details}\n\n${link}\n\nIf you didn’t request this email, you can ignore it unless the message asks you to secure your account.`,
         html: `<!doctype html><html lang="en"><body style="font:16px/1.5 system-ui,sans-serif;color:#172744"><main style="max-width:560px;margin:24px auto;padding:24px"><p style="font-weight:bold">Ghumioo</p><h1 style="font-size:24px">${subject}</h1><p>${body}</p>${code ? `<p>Invitation code: <strong>${escape(code)}</strong></p>` : ""}<p><a href="${escape(link)}" style="color:#1b4a93;font-weight:bold">${action}</a></p></main></body></html>`,

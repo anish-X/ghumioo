@@ -1,4 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
+import { getCountries } from "libphonenumber-js/max";
 vi.mock("server-only", () => ({}));
 import {
   actionRequiresVerifiedContacts,
@@ -48,6 +49,7 @@ describe("mobile phone normalization and validation", () => {
     const countries = getCountryCallingOptions();
     expect(countries[0]?.code).toBe("NP");
     expect(countries[0]?.callingCode).toBe("+977");
+    expect(countries.map(({ code }) => code).sort()).toEqual(getCountries().sort());
 
     const variants = [
       ["9800000042", undefined],

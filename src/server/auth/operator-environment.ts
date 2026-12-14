@@ -13,7 +13,7 @@ export function operatorEnvironment(settings?: ReturnType<typeof readFoundationC
       inProcessTest: env.VITEST === "true",
     } as const;
   }
-  if (resolved.origin.hostname !== "localhost" || resolved.smtp.protocol !== "smtp:" ||
+  if (resolved.origin.hostname !== "localhost" || resolved.smtp?.protocol !== "smtp:" ||
       resolved.smtp.username || resolved.smtp.password ||
       !["localhost", "127.0.0.1", "[::1]"].includes(resolved.smtp.hostname)) return;
   const development = env.NODE_ENV === "development" && resolved.database.host === "127.0.0.1:55432" &&

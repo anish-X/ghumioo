@@ -101,6 +101,52 @@ async function addVirtualAuthenticator(cdp: CDPSession) {
   return result.authenticatorId;
 }
 
+test("registers the same country options before and after hydration on desktop and touch", async ({ browser }) => {
+  for (const [width, height] of [[1440, 900], [768, 1024], [390, 844]] as const) {
+    const touch = width <= 768;
+    const context = await browser.newContext({
+      viewport: { width, height }, isMobile: touch, hasTouch: touch,
+      extraHTTPHeaders: app.headersFor(app.newIp()),
+    });
+    try {
+      // Model the server/browser region-name difference that broke hydration.
+      await context.addInitScript(() => {
+        const of = Intl.DisplayNames.prototype.of;
+        Intl.DisplayNames.prototype.of = function (code) {
+          return code === "FK" ? "Falkland Islands (Islas Malvinas)" : of.call(this, code);
+        };
+      });
+      const page = await context.newPage();
+      const errors: string[] = [];
+      page.on("pageerror", error => errors.push(error.message));
+      const response = await page.goto(`${app.baseURL}/register`);
+      expect(await response?.text()).toMatch(/<option value="FK">Falkland Islands/);
+      const country = page.getByRole("combobox", { name: "Country calling code" });
+      await expect(country).toHaveValue("NP");
+      await expect(country.locator('option[value="FK"]')).toHaveText("Falkland Islands (+500)");
+      await checkAccessibilityAndLayout(page, `registration-deterministic-${width}`);
+
+      if (touch) {
+        await country.selectOption("IN");
+      } else {
+        await country.focus();
+        await country.press("ArrowDown");
+        await country.press("Enter");
+      }
+      await expect(country).toHaveValue("IN");
+      await expect(page.getByLabel("Mobile number")).toHaveAttribute("placeholder", "Enter your mobile number");
+      const submit = page.getByRole("button", { name: "Continue" });
+      if (touch) await submit.tap();
+      else await submit.press("Enter");
+      await expect(page.getByRole("alert").first()).toContainText("Enter your mobile number.");
+      await expect(country.locator('option[value="FK"]')).toHaveText("Falkland Islands (+500)");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }
+});
+
 test("Journey 1: New customer registration validates mandatory mobile, completes dual verification across desktop and mobile viewports", async ({ page }) => {
   const consoleErrors: string[] = [];
   page.on("console", (msg) => {

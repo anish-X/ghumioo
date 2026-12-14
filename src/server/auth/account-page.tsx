@@ -27,7 +27,7 @@ type EntryMode = Exclude<AccountFormMode, "change">;
 async function LocalMailbox() {
   if (process.env.NODE_ENV !== "development") return null;
   const config = foundationConfig();
-  if (!config?.demo && (config?.smtp.hostname !== "127.0.0.1" || config.smtp.port !== "1025")) return null;
+  if (!config || (!config.demo && (config.smtp?.hostname !== "127.0.0.1" || config.smtp.port !== "1025"))) return null;
   const inbox = config.demo ? localDemo.inbox : "http://127.0.0.1:8025/";
   const reachable = await fetch(inbox, { cache: "no-store", signal: AbortSignal.timeout(800) }).then((response) => response.ok).catch(() => false);
   return (

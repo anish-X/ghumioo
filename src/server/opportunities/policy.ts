@@ -10,7 +10,7 @@ export function testOpportunityAccessEnabled() {
   if (process.env.OPPORTUNITY_ISOLATED_TEST_ENABLED !== "true" || process.env.AUTH_LOCAL_TEST_MODE !== "true") return false;
   const config = foundationConfig();
   return Boolean(config?.local && loopback.has(config.database.hostname)
-    && /^\/[a-z0-9_]+_test$/i.test(config.database.pathname) && loopback.has(config.smtp.hostname));
+    && /^\/[a-z0-9_]+_test$/i.test(config.database.pathname) && config.smtp && loopback.has(config.smtp.hostname));
 }
 
 export function customerQuotationComparisonEnabled() {
