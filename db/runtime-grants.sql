@@ -240,6 +240,11 @@ GRANT EXECUTE ON FUNCTION sync_supplier_contact_from_verified_personal(text, int
 GRANT SELECT ON notification_operator TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION lock_notification_operator(text) TO :"runtime_role";
 
+-- Direct mock queue access belongs only to disposable fixture databases.
+SELECT current_database() ~* '^[a-z0-9_]+_test$' AS otp_fixture_database,
+  to_regclass('public.phone_otp_dispatch_receipt') IS NOT NULL AS otp_dispatch_schema \gset
+\if :otp_dispatch_schema
+\if :otp_fixture_database
 -- Phase 6.3R.3B.1A local authentication OTP. Activation and balance controls remain migration-owner-only.
 GRANT SELECT ON phone_otp_mock_control, phone_otp_dispatch_job, phone_otp_dispatch_receipt TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION lock_phone_otp_mock_control() TO :"runtime_role";
@@ -252,3 +257,14 @@ GRANT INSERT (job_id, fence, outcome, code, provider_message_id, reported_credit
 
 -- Phase 6.3R.3B.1B explicit provider binding for local mock jobs and receipts.
 GRANT INSERT (mock_provider) ON phone_otp_dispatch_job, phone_otp_dispatch_receipt TO :"runtime_role";
+\else
+REVOKE ALL ON phone_otp_mock_control, phone_otp_dispatch_job, phone_otp_dispatch_receipt FROM :"runtime_role";
+REVOKE EXECUTE ON FUNCTION lock_phone_otp_mock_control() FROM :"runtime_role";
+REVOKE INSERT (id, challenge_id, purpose, account_key, recipient_key, template_id, template_version,
+  max_segments, created_at, expires_at, encrypted_payload, mock_provider),
+  UPDATE (encrypted_payload, state, reason, fence, lease_until, admitted_at, reserved_segments, reserved_paisa)
+  ON phone_otp_dispatch_job FROM :"runtime_role";
+REVOKE INSERT (job_id, fence, outcome, code, provider_message_id, reported_credits, network, mock_provider)
+  ON phone_otp_dispatch_receipt FROM :"runtime_role";
+\endif
+\endif

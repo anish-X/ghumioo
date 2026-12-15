@@ -20,10 +20,21 @@ import { readContactVerificationState, type AccountContactSummary } from "./cont
 import { allowAuthAttempt } from "./limiter";
 import { computeOtpDigest, generateNumericOtp, verifyOtpDigest } from "./otp-crypto";
 import { verifyPassword } from "./password";
-import { enqueueLocalOtpDispatch, isLocalOtpMockDestination, localOtpDispatchConfig, localOtpMockRequested, localOtpRecipientAuthorized } from "./otp-dispatch/local";
+import { enqueueLocalOtpDispatch, isLocalOtpMockDestination, localOtpDispatchConfig, localOtpRecipientAuthorized } from "./otp-dispatch/local";
+import { otpExecutionMode } from "./otp-dispatch/execution";
+import { enqueueOtpRehearsal, otpRehearsalConfig, otpRehearsalRecipient } from "./otp-dispatch/rehearsal";
 import { dispatchSimulatedOtp } from "./simulated-otp";
 
 const securityPath = "/account/security";
+
+export class OtpRehearsalUnavailable extends Error {}
+
+function otpVerificationEnabled(env: NodeJS.ProcessEnv) {
+  const mode = otpExecutionMode(env);
+  if (mode === "hosted-rehearsal") return Boolean(otpRehearsalConfig(env));
+  if (mode === "disabled" || (mode === "local-fixture" && !localOtpDispatchConfig())) return false;
+  return evaluateOtpSimulationGate(env, foundationConfig()).allowed;
+}
 
 export type ActiveChallengeSummary = {
   challengeId: string;
@@ -195,8 +206,6 @@ export function readPhoneVerificationPageState(headers: Headers): Promise<PhoneV
       [actor.id, preferredPurpose],
     );
 
-    const gate = evaluateOtpSimulationGate(process.env, foundationConfig());
-
     return {
       serverTimeMs: Date.now(),
       email: actor.email,
@@ -214,7 +223,7 @@ export function readPhoneVerificationPageState(headers: Headers): Promise<PhoneV
             maxAttempts: challenge.max_attempts,
           }
         : null,
-      otpSimulationAvailable: gate.allowed,
+      otpSimulationAvailable: otpVerificationEnabled(process.env),
     };
   });
 }
@@ -265,25 +274,31 @@ export async function updateUnverifiedPhone(
   );
 }
 
-async function otpDeliveryFor(client: PoolClient, e164: string): Promise<
-  | { ok: true; mock: ReturnType<typeof localOtpDispatchConfig> }
+async function otpDeliveryFor(client: PoolClient, accountId: string, e164: string): Promise<
+  | { ok: true; mock?: NonNullable<ReturnType<typeof localOtpDispatchConfig>>;
+      rehearsal?: NonNullable<ReturnType<typeof otpRehearsalConfig>> }
   | Extract<RequestOtpOutcome, { ok: false }>
 > {
   const env = process.env;
-  const gate = evaluateOtpSimulationGate(env, foundationConfig());
-  const wantsMock = localOtpMockRequested() && e164.startsWith("+977");
-  const mock = wantsMock ? localOtpDispatchConfig() : null;
-  if (!gate.allowed || (wantsMock && !mock)) {
-    return {
-      ok: false,
-      status: 503,
-      code: "OTP_DELIVERY_DISABLED",
-      message: "Mobile verification code delivery is currently unavailable in this environment.",
-    };
+  const mode = otpExecutionMode(env);
+  const disabled = {
+    ok: false,
+    status: 503,
+    code: "OTP_DELIVERY_DISABLED",
+    message: "Mobile verification code delivery is currently unavailable in this environment.",
+  } as const;
+  if (mode === "hosted-rehearsal") {
+    const rehearsal = otpRehearsalConfig(env);
+    if (!rehearsal || !await otpRehearsalRecipient(client, rehearsal, accountId, e164)) return disabled;
+    return { ok: true, rehearsal };
   }
 
+  if (mode === "disabled" || !evaluateOtpSimulationGate(env, foundationConfig()).allowed) return disabled;
+  const mock = mode === "local-fixture" ? localOtpDispatchConfig() : null;
+  if (mode === "local-fixture" && !mock) return disabled;
+  const nepalMock = e164.startsWith("+977") ? mock : null;
   if (!isSimulatedOtpFixtureDestination(e164, env.GHUMIOO_OTP_SIM_ALLOWLIST) ||
-      (mock && (!isLocalOtpMockDestination(e164) || !await localOtpRecipientAuthorized(client, e164)))) {
+      (nepalMock && (!isLocalOtpMockDestination(e164) || !await localOtpRecipientAuthorized(client, e164)))) {
     return {
       ok: false,
       status: 400,
@@ -292,7 +307,7 @@ async function otpDeliveryFor(client: PoolClient, e164: string): Promise<
     };
   }
 
-  return { ok: true, mock };
+  return { ok: true, mock: nepalMock ?? undefined };
 }
 
 async function issueChallengeWithinLock(
@@ -306,7 +321,7 @@ async function issueChallengeWithinLock(
   clientIp: string,
 ): Promise<RequestOtpOutcome> {
   const env = process.env;
-  const deliveryMode = await otpDeliveryFor(client, targetPhoneE164);
+  const deliveryMode = await otpDeliveryFor(client, actor.id, targetPhoneE164);
   if (!deliveryMode.ok) return deliveryMode;
 
   const policy = buildOtpPolicyConfig(env);
@@ -422,7 +437,12 @@ async function issueChallengeWithinLock(
     ],
   );
 
-  if (deliveryMode.mock) {
+  if (deliveryMode.rehearsal) {
+    const queued = await enqueueOtpRehearsal(client, {
+      challengeId, userId: actor.id, purpose, phoneE164: targetPhoneE164, otp,
+    }, deliveryMode.rehearsal);
+    if (!queued) throw new OtpRehearsalUnavailable();
+  } else if (deliveryMode.mock) {
     await enqueueLocalOtpDispatch(client, {
       challengeId, userId: actor.id, purpose, phoneE164: targetPhoneE164, otp, createdAt, expiresAt,
     }, deliveryMode.mock);
@@ -609,7 +629,7 @@ export async function startPhoneChange(
       }
 
       // Validate delivery before changing the pending replacement.
-      const deliveryMode = await otpDeliveryFor(client, input.phone.e164);
+      const deliveryMode = await otpDeliveryFor(client, actor.id, input.phone.e164);
       if (!deliveryMode.ok) return deliveryMode;
 
       // Avoid leaking ownership while preventing unsolicited OTPs to numbers already verified elsewhere.
@@ -725,8 +745,7 @@ export async function verifyPhoneOtp(
   clientIp: string,
 ): Promise<VerifyOtpOutcome> {
   const env = process.env;
-  const gate = evaluateOtpSimulationGate(env, foundationConfig());
-  if (!gate.allowed) {
+  if (!otpVerificationEnabled(env)) {
     return {
       ok: false,
       status: 503,

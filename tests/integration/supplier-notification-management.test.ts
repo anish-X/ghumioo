@@ -1380,7 +1380,12 @@ describe("Phase 6.3B.3B.1B Supplier Notification Management", () => {
 
       await migrate();
       expect((await history()).rows).toEqual(retained);
-      expect((await upgPool.query("SELECT count(*)::int AS n FROM ghumioo_migrations")).rows[0].n).toBe(36);
+      const ledger = await upgPool.query<{ name: string }>("SELECT name FROM ghumioo_migrations ORDER BY id");
+      expect(ledger.rows.slice(31).map(({ name }) => name)).toEqual([
+        "032_notification_closeout_hardening", "033_mandatory_contact_verification",
+        "034_supplier_notification_management", "035_local_otp_dispatch", "036_sparrow_mock_otp",
+        "037_hosted_otp_contract",
+      ]);
       expect((await upgPool.query(`SELECT "emailVerified" FROM "user" WHERE id='legacy32'`)).rows)
         .toEqual([{ emailVerified: true }]);
       expect((await upgPool.query("SELECT DISTINCT delivery_mode FROM supplier_notification_job")).rows)

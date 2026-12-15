@@ -27,6 +27,7 @@ import {
 import { PasswordPolicyError } from "@/server/auth/password";
 import {
   cancelPhoneChange,
+  OtpRehearsalUnavailable,
   requestPhoneOtp,
   startPhoneChange,
   updateUnverifiedPhone,
@@ -354,6 +355,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/auth
     }
   } catch (error) {
     if (error instanceof SyntaxError || error instanceof z.ZodError) return json(400, "INVALID_INPUT");
+    if (error instanceof OtpRehearsalUnavailable) return json(503, "OTP_DELIVERY_DISABLED");
     if (error instanceof PasswordPolicyError) return json(error.code === "WEAK_PASSWORD" ? 400 : 503, error.code);
     if (error instanceof FoundationError) return json(
       error.code === "unauthenticated" ? 401 : error.code === "forbidden" ? 403 : error.code === "conflict" ? 409 : 400,

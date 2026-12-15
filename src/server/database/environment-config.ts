@@ -159,5 +159,6 @@ export function readFoundationConfig(env: NodeJS.ProcessEnv) {
     }
   }
   return { database, origin, smtp, local, demo, preview, vercel, staging, isolatedTest, emailCanary,
-    registrationEnabled: local || env.AUTH_REGISTRATION_ENABLED === "true" || Boolean(emailCanary), ...settings };
+    registrationEnabled: env.GHUMIOO_OTP_EXECUTION_MODE !== "hosted-rehearsal" &&
+      (local || env.AUTH_REGISTRATION_ENABLED === "true" || Boolean(emailCanary)), ...settings };
 }

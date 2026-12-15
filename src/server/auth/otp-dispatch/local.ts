@@ -6,24 +6,16 @@ import { isSimulatedOtpFixtureDestination } from "@/features/accounts/phone";
 import { foundationConfig } from "@/server/database/environment";
 import { computeDestinationDigest, deriveOtpSubkey } from "../otp-crypto";
 import { domesticNepalMobile, mobileOtpTemplate } from "./template";
+import { otpExecutionMode } from "./execution";
 
 export type OtpMockProvider = "aakash" | "sparrow";
 
 const secretPattern = /^[a-f0-9]{64}$/i;
 
-export function localOtpMockRequested() {
-  return process.env.GHUMIOO_OTP_AAKASH_MOCK === "true" || process.env.GHUMIOO_OTP_SPARROW_MOCK === "true";
-}
-
 export function localOtpDispatchConfig() {
   const env = process.env;
-  const aakash = env.GHUMIOO_OTP_AAKASH_MOCK === "true";
+  if (otpExecutionMode(env) !== "local-fixture") return null;
   const sparrow = env.GHUMIOO_OTP_SPARROW_MOCK === "true";
-  if (aakash === sparrow || (env.NODE_ENV !== "development" && env.NODE_ENV !== "test") ||
-      env.VERCEL || env.VERCEL_ENV || env.VERCEL_TARGET_ENV || env.GHUMIOO_DEPLOYMENT_STAGE ||
-      Object.entries(env).some(([name, value]) => /(?:aakash|sparrow).*(?:token|key|secret)/i.test(name) && Boolean(value?.trim()))) {
-    return null;
-  }
   const config = foundationConfig();
   if (!evaluateOtpSimulationGate(env, config).allowed || !config ||
       !["postgres:", "postgresql:"].includes(config.database.protocol) || !config.database.username ||
@@ -67,32 +59,45 @@ export type OtpDispatchBinding = {
   userId: string;
   purpose: OtpPurpose;
   phoneE164: string;
+  activationId?: string;
 };
 
 function payloadContext(binding: OtpDispatchBinding, provider: OtpMockProvider) {
+  if (binding.activationId) return Buffer.from(JSON.stringify([
+    "hosted-otp-rehearsal-v1", binding.activationId, provider, binding.id, binding.challengeId,
+    binding.userId, binding.purpose, binding.phoneE164,
+  ]));
   return Buffer.from(JSON.stringify([
     `${provider}-otp-mock-v1`, binding.id, binding.challengeId, binding.userId, binding.purpose, binding.phoneE164,
   ]));
 }
 
 export function openOtpDispatchPayload(binding: OtpDispatchBinding, sealed: Buffer, secret: string, provider: OtpMockProvider = "aakash") {
-  const decipher = createDecipheriv("aes-256-gcm", deriveOtpSubkey(secret, provider === "sparrow" ? "sparrow-outbox" : "aakash-outbox"), sealed.subarray(0, 12), { authTagLength: 16 });
+  const decipher = createDecipheriv("aes-256-gcm", dispatchKey(secret, provider, binding.activationId), sealed.subarray(0, 12), { authTagLength: 16 });
   decipher.setAAD(payloadContext(binding, provider));
   decipher.setAuthTag(sealed.subarray(12, 28));
   return Buffer.concat([decipher.update(sealed.subarray(28)), decipher.final()]).toString("ascii");
 }
 
+function dispatchKey(secret: string, provider: OtpMockProvider, activationId?: string) {
+  return deriveOtpSubkey(secret, activationId ? "hosted-rehearsal-outbox" : provider === "sparrow" ? "sparrow-outbox" : "aakash-outbox");
+}
+
+export function sealOtpDispatchPayload(binding: OtpDispatchBinding, otp: string, secret: string, provider: OtpMockProvider) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", dispatchKey(secret, provider, binding.activationId), iv, { authTagLength: 16 });
+  cipher.setAAD(payloadContext(binding, provider));
+  const ciphertext = Buffer.concat([cipher.update(otp, "ascii"), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), ciphertext]);
+}
+
 export async function enqueueLocalOtpDispatch(
   client: PoolClient,
-  input: Omit<OtpDispatchBinding, "id"> & { otp: string; createdAt: Date; expiresAt: Date },
+  input: Omit<OtpDispatchBinding, "id" | "activationId"> & { otp: string; createdAt: Date; expiresAt: Date },
   config: NonNullable<ReturnType<typeof localOtpDispatchConfig>>,
 ) {
   const id = randomUUID();
-  const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", deriveOtpSubkey(config.encryptionSecret, config.provider === "sparrow" ? "sparrow-outbox" : "aakash-outbox"), iv, { authTagLength: 16 });
-  cipher.setAAD(payloadContext({ ...input, id }, config.provider));
-  const ciphertext = Buffer.concat([cipher.update(input.otp, "ascii"), cipher.final()]);
-  const encrypted = Buffer.concat([iv, cipher.getAuthTag(), ciphertext]);
+  const encrypted = sealOtpDispatchPayload({ ...input, id }, input.otp, config.encryptionSecret, config.provider);
   await client.query(
     `INSERT INTO phone_otp_dispatch_job
        (id, challenge_id, purpose, account_key, recipient_key, template_id, template_version,
