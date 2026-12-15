@@ -55,6 +55,11 @@ next-env.d.ts
 !/docs/production/
 /docs/production/*
 !/docs/production/*.md
+!/docs/production/phase-6/
+/docs/production/phase-6/*
+!/docs/production/phase-6/6.3R3B0-acceptance-and-sms-readiness/
+/docs/production/phase-6/6.3R3B0-acceptance-and-sms-readiness/*
+!/docs/production/phase-6/6.3R3B0-acceptance-and-sms-readiness/*.md
 !/docs/production/evidence/
 /docs/production/evidence/*
 !/docs/production/evidence/*.png

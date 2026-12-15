@@ -1,3 +1,4 @@
+import "./register-ts-alias.mjs";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -5,10 +6,10 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { Client } from "pg";
-import { localDemo, localDemoPreview, readFoundationConfig } from "../src/server/database/environment-config.ts";
 import { provisionDemoGeography } from "./local-demo-geography.mjs";
 import { createDemoAccounts, seedDemo } from "./local-demo-seed.mjs";
 
+const { localDemo, localDemoPreview, readFoundationConfig } = await import("../src/server/database/environment-config.ts");
 process.chdir(fileURLToPath(new URL("../", import.meta.url)));
 process.umask(0o077);
 const state = resolve(".local-demo");

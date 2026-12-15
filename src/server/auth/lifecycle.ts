@@ -247,17 +247,16 @@ export async function updatePendingRegistrationPhone(
 
 export async function completeRegistration(token: string, name: string, password: string) {
   const challenge = await lookup("register", token);
-  const boundPhone = challenge.context.phoneE164
-    ? parseMobileNumber(challenge.context.phoneE164, challenge.context.phoneCountry)
-    : null;
-  if (!boundPhone?.ok) {
-    throw new FoundationError("invalid", "A valid mobile number is required. Request a new verification link with your mobile number.");
-  }
   await validateNewPassword(password);
   const hash = await hashPassword(password);
   return transaction(async (client) => {
     await requireStagingChallengeDelivery(client, challenge, "verify");
     await lockEmail(client, challenge.destination);
+    // A mobile correction may have committed while the password was being checked.
+    const boundPhone = await readPendingChallengePhone(client, challenge.subject, challenge.id);
+    if (!boundPhone) {
+      throw new FoundationError("invalid", "A valid mobile number is required. Request a new verification link with your mobile number.");
+    }
     const existing = await findUser(client, challenge.destination, "email");
     if (existing?.emailVerified || existing?.status === "suspended") throw new FoundationError("invalid", "This link is unavailable.");
     await consume(client, challenge);
@@ -292,7 +291,7 @@ export async function completeRegistration(token: string, name: string, password
          pending_phone_country = NULL,
          pending_phone_requested_at = NULL,
          updated_at = clock_timestamp()`,
-      [id, boundPhone.value.e164, boundPhone.value.country],
+      [id, boundPhone.e164, boundPhone.country],
     );
     await invalidateActivePhoneChallenges(client, id, false);
     await record(client, id, "user.email_verified");

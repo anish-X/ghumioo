@@ -1,0 +1,22 @@
+# SMS integration contract and architecture
+
+Use the existing modular monolith and PostgreSQL. Application events create transactional jobs. A bounded authorized worker claims durable rows and calls a purpose-scoped adapter using approved configuration. The adapter returns transport evidence. The application owns challenge state, consent, identity and authorization.
+
+## Reuse and required changes
+
+- Keep the current phone normalization, digest, OTP limits, identity generations and single-use transaction. Include the verified recipient binding in the dispatch check. Preserve `phone_otp_sim_outbox` and the existing fixture adapters unchanged as simulation contracts.
+- The supplier notification adapter interface and stored contracts are explicitly simulated. The OTP path writes its encrypted simulation outbox inside request handling. A credential swap cannot make either live. In the next authorized phase, add an OTP-specific durable dispatch intent linked to its challenge and committed with issuance, borrowing existing leases, claim/fence patterns and PostgreSQL controls. For supplier notification delivery later, extend the existing worker's mode, provider name and result contracts through explicit typing and forward database grants/constraints. Avoid attaching account OTP to the supplier-opportunity intent or consent table.
+- Keep four purpose lanes. Authentication OTP is user initiated and time sensitive. Account security alerts preserve existing Resend routing until an SMS-specific consent and template are approved. Supplier opportunities use the existing eligible designated primary and Nepal time window. Booking/transaction messages need separate release rules and inventory/payment gates. Use one recipient and one purpose per provider request.
+- Define a normalized command with job ID, purpose, canonical recipient, template/version, sealed body or template inputs, hard expiry, stable dispatch key, timeout and policy scope. Validate the Nepal E.164 and derive the domestic 10-digit number only at the provider boundary. Store the digest and a short-lived encrypted OTP payload separately, binding encryption to job/challenge/purpose. Clear ciphertext on expiry, consumption or terminal outcome per the approved reconciliation policy.
+- Revalidate challenge status, current identity/number generations, recipient allowlist in staging, destination, expiry, worker claim token and activation/pause just before admission. Claim via a short transaction and `SKIP LOCKED`, record pass/fencing token and reserve worst-case segments against transactional global, purpose, account and day budget counters before releasing the lock. Send outside the transaction, commit sanitized outcome only under the matching fence. Prevent stale pulses and repeated sends. An admitted request may finish after pause.
+
+## Adapter result and failure contract
+
+| Result | Application behavior |
+| --- | --- |
+| Accepted with provider ID | Record immutable acceptance and provider ID under the active fence. Keep handset delivery and challenge consumption independent. |
+| Explicit terminal rejection | Stop and record a stable reason code. Invalid destination, credential/config errors and balance exhaustion need distinct remediation. |
+| Explicit guaranteed pre-acceptance throttle or transient rejection | Retry only within the agreed provider contract, bounded attempts and budget, before expiry and with current authorization. For OTP, prefer a new user-initiated challenge after cooldown for unresolved sends. |
+| Uncertain outcome | Treat timeout, connection drop after request, malformed acceptance, unknown 5xx, or crash after dispatch admission as ambiguous when acceptance is possible. Quarantine and keep the reservation. Reconcile using a verified provider ID or a provider-supported lookup. No automated retry or manual re-send of the same ambiguous SMS. |
+
+Persist receipt state separately and process signed callbacks only if an official verified callback contract exists. Otherwise poll bounded date windows or use a controlled manual reconciliation queue. Match against stored provider ID and fence state without replaying sends. Log opaque IDs and classifications, keep token and provider payloads server-only, and ensure reports that echo SMS content are immediately redacted. Apply approved retention and restricted DB roles. Preserve separate emergency pause, application and provider credit limits and production authorization. No live configuration or adapter was added in this phase.

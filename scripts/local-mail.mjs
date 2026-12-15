@@ -1,7 +1,8 @@
+import "./register-ts-alias.mjs";
 import { createServer } from "node:http";
 import { SMTPServer } from "smtp-server";
-import { localDemo } from "../src/server/database/environment-config.ts";
 
+const { localDemo } = await import("../src/server/database/environment-config.ts");
 if (process.env.NODE_ENV === "production") throw new Error("The local mailbox is development-only.");
 const mode = process.argv[2];
 const demo = mode === "--demo";

@@ -1,9 +1,10 @@
+import "./register-ts-alias.mjs";
 import { createRequire } from "node:module";
 const { loadEnvConfig } = createRequire(import.meta.resolve("next/package.json"))("@next/env");
 import { smtpTransport } from "../src/server/email/transport.ts";
 import { Client } from "pg";
-import { readFoundationConfig } from "../src/server/database/environment-config.ts";
 
+const { readFoundationConfig } = await import("../src/server/database/environment-config.ts");
 const report = (message) => console.log(message);
 const fail = (message) => { report(message); process.exitCode = 1; };
 const { loadedEnvFiles } = loadEnvConfig(process.cwd(), true, { info() {}, error() {} });

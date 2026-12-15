@@ -1,5 +1,22 @@
 # Ghumioo environment variables
 
+## Current protected staging
+
+Use the existing `ghumioo` project and the exact custom target `staging`. Standard Preview guidance below applies to ordinary non-staging environments only.
+
+| Scope | Variable names and behavior |
+| --- | --- |
+| Base | `GHUMIOO_DEPLOYMENT_STAGE=staging`, Vercel-provided `VERCEL` and `VERCEL_TARGET_ENV`, `BETTER_AUTH_URL=https://staging.ghumioo.com`, `DATABASE_URL`, `GHUMIOO_STAGING_DATABASE_HOST`, `BETTER_AUTH_SECRET`, independent `AUTH_MAIL_KEY`, `AUTH_FROM_EMAIL`. Use the pinned TLS pooler and restricted runtime role. Confirm region `sin1`. |
+| Closed registration and transports | Generic `SMTP_URL`, `RESEND_API_KEY`, `CRON_SECRET`, `AUTH_OTP_SECRET`, archived Sparrow variable names, migration and test connections are forbidden on this profile. The generic `AUTH_REGISTRATION_ENABLED`, commercial intake, live OTP, hosted/live notifications, geographic verification and fixture flags must stay closed. Existing sign-in uses the active verified-email identity and does not require SMS. |
+| Historical Phase 3A canary | The scoped variables are `GHUMIOO_STAGING_AUTH_EMAIL_` with suffixes `CANARY`, `DOMAIN`, `FROM`, `REPLY_TO`, `RECIPIENTS`, `START_MS`, `END_MS`, `MAX_ATTEMPTS`, `CHANGE_WARNING`, `CHANGED_NOTICE`, plus `GHUMIOO_STAGING_RESEND_KEY` and `GHUMIOO_STAGING_EMAIL_DISPATCH_HASH`. These 12 names belong to the removed temporary canary. All are guarded by the staging profile, window, database pause and allowlist. The exact Zoho Reply-To is required by the current staging validator. |
+| Historical hosted worker rehearsal | `GHUMIOO_STAGING_REHEARSAL_DATABASE`, `GHUMIOO_STAGING_REHEARSAL_EXPIRES_MS` and `GHUMIOO_STAGING_REHEARSAL_BEARER_SHA256` scope the historical protected route to its dedicated simulated test database and short authorization window. Keep the rehearsal closed during any email canary. |
+| Local OTP and supplier workers | Existing `GHUMIOO_OTP_LOCAL_SIMULATION`, `GHUMIOO_OTP_PROVIDER=simulated`, independent `AUTH_OTP_SECRET` and `GHUMIOO_NOTIFICATION_WORKER_LOCAL_SIMULATION` support isolated tests and simulated workers. Aakash SMS is the intended future live provider. No Aakash environment variable is implemented or authorized. |
+| Production | Preserve staged activation, existing app switches, Resend SMTP and Zoho Reply-To requirement, and owner-approved auth origin. The current implementation only configures explicit Reply-To on the canary path. Confirm live domain assignment and any new production Reply-To and scheduler work before rollout. |
+
+[Current setup](vercel-setup-guide.md) · [Closure evidence](phase-6/6.3R3B0-acceptance-and-sms-readiness/01_PHASE_3A_INDEPENDENT_ACCEPTANCE_AUDIT.md) · [SMS readiness](phase-6/6.3R3B0-acceptance-and-sms-readiness/05_AAKASH_SMS_PROVIDER_ASSESSMENT.md)
+
+## General account configuration
+
 Set each hosted value in Vercel under **Project Settings → Environment Variables**, scoped to the intended target. The Preview column refers to a protected account-enabled preview. A storefront-only preview can omit the foundation configuration. Generate separate secrets and use separate infrastructure for each account-enabled environment. New Vercel values take effect on a new deployment. [Vercel environment settings](https://vercel.com/docs/environment-variables)
 
 | Name | Purpose | Example | Where to obtain it | Production | Preview | Local development | Sensitive |
@@ -31,10 +48,10 @@ The Neon URL must use `sslmode=verify-full`. If the copied URI contains a differ
 | `GHUMIOO_GEO_FIXTURES`, `GHUMIOO_GEO_BATCH_SIZE`, `GHUMIOO_AUTO_QUOTATION_FIXTURES`, `GHUMIOO_HOTEL_QUOTATION_FIXTURES`, `GHUMIOO_FAKE_SMS_RESULT` | Synthetic matching, publication and notice settings | `automatic`, `12`, `true`, `true`, unset | Demo launcher or test harness | Local fixtures only | No |
 | `AUTH_LOCAL_TEST_MODE`, `OPPORTUNITY_ISOLATED_TEST_ENABLED`, `GHUMIOO_ANONYMOUS_OFFER_FIXTURES` | Isolated testing capabilities | `true` in the test harness as needed | Local test harness | Isolated loopback tests only | No |
 
-Keep maintenance, test and demo values out of both hosted targets. A protected external scheduler can also use a separately generated Vercel Automation Bypass secret as the `x-vercel-protection-bypass` header. Store that value in the scheduler’s secret store. Use a preview-only Vercel project when you need to limit the bypass credential to preview infrastructure. [Vercel automation bypass](https://vercel.com/docs/deployment-protection/methods-to-bypass-deployment-protection/protection-bypass-automation)
+Keep maintenance, test and demo values out of both hosted targets. The December 8 automation-bypass and preview-project instructions are superseded for the existing project. Keep scheduler and provider credentials absent from protected staging pending a separate operational review. [Scheduling readiness](phase-6/6.3R3B0-acceptance-and-sms-readiness/09_HOSTED_SCHEDULING_AND_WEBAUTHN_READINESS.md)
 
 ## Phase 6.3R.1 local verification
 
 Development uses its generated loopback runtime configuration. Disposable integration tests require distinct runtime and migration URLs on one loopback database ending in `_test`. The migration rehearsal also uses `TEST_PROVISION_DATABASE_URL` for a dedicated non-superuser database creator with membership in the test migration role. Supply it only to the test runner. Re-running `pnpm dev:setup` provisions the role for the generated development test configuration. The persistent local demo has its own database, ports and opt-in launcher. The owner walkthrough uses its own test database, mailbox, OTP secret and genuine localhost WebAuthn.
 
-The simulation default for routine SMS is 07:00 inclusive to 22:00 exclusive Nepal time. OTP and eligible email operate independently. Production registration, travel request submission, supplier submission, hosted matching, provider delivery and scheduled workers stay closed. Staging and commercial production each require separate authentication, mail and OTP secrets, TLS roles and explicit activation decisions. The protected staging proposal is in the local Phase 6.3R.1 handoff.
+The simulation default for routine SMS is 07:00 inclusive to 22:00 exclusive Nepal time. OTP and eligible email operate independently. Production registration, travel request submission, supplier submission, hosted matching, provider delivery and scheduled workers stay closed. Staging and commercial production each require separate authentication, mail and OTP secrets, TLS roles and explicit activation decisions. The current protected staging configuration is listed at the top of this inventory.

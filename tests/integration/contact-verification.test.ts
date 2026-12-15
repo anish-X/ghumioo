@@ -182,6 +182,52 @@ describe("mandatory registration contacts and pending challenge security", () =>
     }, ip);
     expect(legacyBypass.status).toBe(400);
   });
+
+  test("uses the pending mobile correction committed while registration completion waits", async () => {
+    const email = fixtureAddress();
+    const ip = app.newIp();
+    const phone = await app.fixturePhone();
+    const correctedPhone = await app.fixturePhone();
+    const name = "Concurrent Mobile Correction";
+    const started = await app.authPost("sign-up/email", { email, name, phone, phoneCountry: "NP" }, ip);
+    expect(started.status).toBe(200);
+    const link = new URL(await app.mailLink(email, "/verify-email/confirm"));
+
+    const correction = await app.admin.connect();
+    try {
+      await correction.query("BEGIN");
+      await correction.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 51))", [email]);
+      const { rows: [blocker] } = await correction.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+      const completing = app.authPost("complete-registration", {
+        token: link.hash.slice(1), name, newPassword: fixturePassword,
+      }, ip);
+      try {
+        await expect.poll(async () => {
+          const { rowCount } = await app.admin.query(
+            "SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND $1 = ANY(pg_blocking_pids(pid))",
+            [blocker!.pid],
+          );
+          return rowCount;
+        }, { timeout: 5000 }).toBe(1);
+        const updated = await correction.query(
+          `UPDATE auth_challenge SET context = context || jsonb_build_object('phoneE164', $2::text)
+            WHERE purpose = 'register' AND subject = $1`, [email, correctedPhone],
+        );
+        expect(updated.rowCount).toBe(1);
+        await correction.query("COMMIT");
+      } finally {
+        await correction.query("ROLLBACK");
+        const completed = await completing;
+        expect(completed.status).toBe(200);
+      }
+    } finally {
+      correction.release();
+    }
+    const contact = await app.admin.query(
+      "SELECT phone_e164, phone_verified_at FROM user_contact WHERE user_id = $1", [await idFor(email)],
+    );
+    expect(contact.rows).toEqual([{ phone_e164: correctedPhone, phone_verified_at: null }]);
+  });
 });
 
 describe("OTP challenge lifecycle, abuse prevention, concurrency, and ownership uniqueness", () => {
