@@ -144,3 +144,7 @@ references/
 
 # Compact sanitized cross-checkout handoff. Detailed audit evidence stays local.
 !/docs/PHASE_6_HANDOFF.md
+
+!/docs/production/phase-6/6.3R3B1B-closure/
+/docs/production/phase-6/6.3R3B1B-closure/*
+!/docs/production/phase-6/6.3R3B1B-closure/*.md
