@@ -80,3 +80,33 @@ it.each([
 ] as const)("rejects unsafe staging settings (%j)", (override, reason) => {
   expect(() => readFoundationConfig({ ...staging, ...override })).toThrow(reason);
 });
+
+const canary = {
+  GHUMIOO_STAGING_AUTH_EMAIL_CANARY: "true",
+  GHUMIOO_STAGING_AUTH_EMAIL_FROM: "accounts@mail.ghumioo.com",
+  GHUMIOO_STAGING_AUTH_EMAIL_DOMAIN: "mail.ghumioo.com",
+  GHUMIOO_STAGING_AUTH_EMAIL_REPLY_TO: "inbox@example.test",
+  GHUMIOO_STAGING_AUTH_EMAIL_RECIPIENTS: "one@example.test,two@example.test",
+  GHUMIOO_STAGING_AUTH_EMAIL_START_MS: "1800000000000",
+  GHUMIOO_STAGING_AUTH_EMAIL_END_MS: "1800003600000",
+  GHUMIOO_STAGING_AUTH_EMAIL_MAX_ATTEMPTS: "10",
+  GHUMIOO_STAGING_RESEND_KEY: "re_fixture_only_stage_key",
+  GHUMIOO_STAGING_EMAIL_DISPATCH_HASH: "e".repeat(64),
+} as const;
+
+it("allows only the dedicated staging Resend settings while ordinary SMTP stays disabled", () => {
+  const settings = readFoundationConfig({ ...staging, ...canary });
+  expect(settings).toMatchObject({ staging: true, registrationEnabled: true, smtp: undefined,
+    emailCanary: { smtp: { hostname: "smtp.resend.com", protocol: "smtps:", port: "465" },
+      policy: { sender: canary.GHUMIOO_STAGING_AUTH_EMAIL_FROM, replyTo: canary.GHUMIOO_STAGING_AUTH_EMAIL_REPLY_TO, total: 10 } } });
+  for (const override of [{ GHUMIOO_STAGING_AUTH_EMAIL_MAX_ATTEMPTS: "51" },
+    { GHUMIOO_STAGING_AUTH_EMAIL_END_MS: "1800900000000" }, { GHUMIOO_STAGING_RESEND_KEY: undefined },
+    { GHUMIOO_STAGING_AUTH_EMAIL_FROM: "accounts@example.test" }, { GHUMIOO_STAGING_EMAIL_DISPATCH_HASH: "weak" },
+    { GHUMIOO_STAGING_AUTH_EMAIL_DOMAIN: "ghumioo.com" }, { GHUMIOO_STAGING_AUTH_EMAIL_REPLY_TO: undefined },
+    { GHUMIOO_STAGING_AUTH_EMAIL_RECIPIENTS: "one@example.test,ONE@example.test" },
+    { GHUMIOO_STAGING_REHEARSAL_DATABASE: "ghumioo_2c1_0123456789ab_test" },
+    { SMTP_URL: hosted.SMTP_URL }, { GHUMIOO_LIVE_OTP_DELIVERY: "true" }]) {
+    expect(() => readFoundationConfig({ ...staging, ...canary, ...override })).toThrow();
+  }
+  expect(() => readFoundationConfig({ ...hosted, ...canary })).toThrow(/protected staging email canary/);
+});

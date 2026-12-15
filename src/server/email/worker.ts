@@ -15,7 +15,8 @@ export async function cleanMailAndAuthState() {
 export function startMailWorker() {
   if (processState.ghumiooMailWorker || !process.env.DATABASE_URL) return;
   try {
-    if (!foundationConfig()) return;
+    const settings = foundationConfig();
+    if (!settings || settings.staging) return;
   } catch {
     console.error("Transactional email worker configuration is unavailable.");
     return;

@@ -1,103 +1,138 @@
 import "server-only";
-import { createHmac } from "node:crypto";
-import { z } from "zod";
+import { createHash, createHmac } from "node:crypto";
+import type { PoolClient } from "pg";
 import { authKey } from "@/server/auth/protected-data";
 import { database, transaction } from "@/server/database/connection";
+import {
+  stagingCanaryDayMs, stagingCanaryLimits, stagingCanaryOrigin, stagingCanaryPrefix,
+  type StagingEmailCanary,
+} from "./staging-canary-config";
 
-const address = z.email();
-const origin = "https://staging.ghumioo.com";
-const namespace = "staging-email-canary:v1:";
-const pauseKey = `${namespace}enabled`;
-const dayMs = 86_400_000;
-const limits = { total: 50, day: 20, recipient: 8, account: 8 } as const;
-const kindByPurpose = { verify: "register", reset: "reset", email_change: "change_email" } as const;
-const pathByKind = { verify: "/verify-email/confirm", reset: "/reset-password", email_change: "/verify-email/change" } as const;
+export { stagingEmailCanary } from "./staging-canary-config";
+const pauseKey = `${stagingCanaryPrefix}enabled`;
+const totalKey = `${stagingCanaryPrefix}total`;
+const kindByPurpose = { verify: "register", reset: "reset", email_change: "change_email", email_change_requested: "change_email" } as const;
+const pathByKind = { verify: "/verify-email/confirm", reset: "/reset-password", email_change: "/verify-email/change", email_change_requested: "/account/security" } as const;
 type Kind = keyof typeof kindByPurpose;
-type Canary = { recipients: ReadonlySet<string>; sender: string; start: number; end: number };
-type Mail = { id: string; source: string | null; kind: string; to: string; link: string; queuedAt?: number };
+type Mail = { id: string; source: string | null; kind: string; to: string; link: string; queuedAt?: number;
+  emailChange?: { account: string; previous: string; current: string } };
 
-export function stagingEmailCanary(env: NodeJS.ProcessEnv, smtp: URL, from: string): Canary | null {
-  if (env.VERCEL !== "1" || env.VERCEL_TARGET_ENV !== "staging" || env.GHUMIOO_DEPLOYMENT_STAGE !== "staging" ||
-      env.GHUMIOO_STAGING_AUTH_EMAIL_CANARY !== "true" || smtp.protocol !== "smtps:" || smtp.hostname !== "smtp.resend.com" ||
-      (smtp.port && smtp.port !== "465") || smtp.username !== "resend" || !smtp.password) return null;
+const dayBucket = (now: number) => Math.floor((now + 345 * 60_000) / stagingCanaryDayMs);
+const fingerprint = (value: string) => createHmac("sha256", authKey("limits"))
+  .update(`${stagingCanaryPrefix}${value}`).digest("hex");
 
-  const sender = env.GHUMIOO_STAGING_AUTH_EMAIL_FROM;
-  const recipients = (env.GHUMIOO_STAGING_AUTH_EMAIL_RECIPIENTS ?? "").split(",").map(value => value.trim().toLowerCase());
-  const start = Number(env.GHUMIOO_STAGING_AUTH_EMAIL_START_MS);
-  const end = Number(env.GHUMIOO_STAGING_AUTH_EMAIL_END_MS);
-  if (!sender || sender !== from || !address.safeParse(sender).success || !sender.endsWith("@ghumioo.com") ||
-      recipients.length > 3 || recipients.some(value => !address.safeParse(value).success) ||
-      new Set(recipients).size !== recipients.length || !Number.isSafeInteger(start) || start <= 0 ||
-      !Number.isSafeInteger(end) || end <= start || end - start > 7 * dayMs) return null;
-  return { recipients: new Set(recipients), sender, start, end };
-}
-
-export async function stagingEmailCanaryEnabled(canary: Canary) {
-  const { rowCount } = await database().query(
-    `SELECT 1 FROM "rateLimit" WHERE id = $1 AND count = 1 AND "lastRequest" = $2
-       AND clock_timestamp() >= to_timestamp($2::double precision / 1000)
-       AND clock_timestamp() < to_timestamp($3::double precision / 1000)`,
-    [pauseKey, canary.start, canary.end],
+async function activeWindow(canary: StagingEmailCanary, client?: PoolClient, lock = false) {
+  const { rows: [control] } = await (client ?? database()).query<{ now: string }>(
+    `SELECT (extract(epoch FROM clock_timestamp()) * 1000)::bigint AS now
+       FROM "rateLimit" WHERE id = $1 AND count = 1 AND "lastRequest" = $2${lock ? " FOR UPDATE" : ""}`,
+    [pauseKey, canary.start],
   );
-  return rowCount === 1;
+  const now = Number(control?.now);
+  return now >= canary.start && now < canary.end ? now : null;
 }
 
-export type StagingCanaryOutcome = "paused" | "suppressed" | "budget" | "repeated" | "accepted" | "uncertain";
+function buckets(canary: StagingEmailCanary, now: number, recipient?: string, account?: string): [string, number][] {
+  const day = dayBucket(now);
+  const entries: [string, number][] = [[totalKey, canary.total], [`${stagingCanaryPrefix}day:${day}`, stagingCanaryLimits.day]];
+  if (recipient) entries.push([`${stagingCanaryPrefix}recipient:${day}:${fingerprint(recipient)}`, stagingCanaryLimits.recipient]);
+  if (account) entries.push([`${stagingCanaryPrefix}account:${day}:${fingerprint(account)}`, stagingCanaryLimits.account]);
+  return entries;
+}
 
-export async function deliverStagingCanaryMail(canary: Canary, mail: Mail, send: () => Promise<void>): Promise<StagingCanaryOutcome> {
-  const { id, kind, to, link, source, queuedAt } = mail;
+export async function stagingEmailCanaryEnabled(canary: StagingEmailCanary, recipient?: string, client?: PoolClient) {
+  if (recipient && !canary.recipients.has(recipient)) return false;
+  const now = await activeWindow(canary, client);
+  if (now === null) return false;
+  const caps = buckets(canary, now, recipient);
+  const { rows } = await (client ?? database()).query<{ id: string; count: number }>(
+    `SELECT id, count FROM "rateLimit" WHERE id = ANY($1::text[])`, [caps.map(([key]) => key)],
+  );
+  return !caps.some(([key, cap]) => rows.some(row => row.id === key && row.count >= cap));
+}
+
+export async function reserveStagingEmailInvocation(canary: StagingEmailCanary, nonce: string) {
+  return transaction(async client => {
+    const now = await activeWindow(canary, client, true);
+    if (now === null) return false;
+    const prefix = `${stagingCanaryPrefix}invocation:${canary.start}:`;
+    const { rowCount } = await client.query(
+      `INSERT INTO "rateLimit" (id, key, count, "lastRequest")
+       SELECT $1, $1, 1, $2 WHERE (SELECT count(*) FROM "rateLimit" WHERE key LIKE $3) < 120
+       ON CONFLICT (id) DO NOTHING`, [`${prefix}${nonce}`, now, `${prefix}%`],
+    );
+    return rowCount === 1;
+  });
+}
+
+export type StagingCanaryOutcome = "paused" | "waiting" | "suppressed" | "budget" | "repeated" | "accepted" | "rejected" | "uncertain";
+
+export async function deliverStagingCanaryMail(canary: StagingEmailCanary, mail: Mail, send: () => Promise<void | "rejected">): Promise<StagingCanaryOutcome> {
+  const { id, kind, to, link, source, queuedAt, emailChange } = mail;
   const recipient = to.toLowerCase();
-  if (!Object.hasOwn(kindByPurpose, kind) || !canary.recipients.has(recipient) || !source ||
+  const changed = kind === "email_changed";
+  if ((!changed && !Object.hasOwn(kindByPurpose, kind)) || !canary.recipients.has(recipient) || !source ||
       !queuedAt || queuedAt < canary.start || queuedAt >= canary.end) return "suppressed";
+  const warning = kind === "email_change_requested";
+  if ((warning || kind === "email_change") && !canary.emailChange) return "suppressed";
+  const notice = changed || warning;
+  if (changed && (!canary.postChange || !emailChange ||
+      ![emailChange.previous, emailChange.current].includes(recipient))) return "suppressed";
   const url = new URL(link);
-  if (url.origin !== origin || url.username || url.password || url.pathname !== pathByKind[kind as Kind]) return "suppressed";
+  const path = changed ? "/account/security" : pathByKind[kind as Kind];
+  if (url.origin !== stagingCanaryOrigin || url.username || url.password || url.search || url.pathname !== path ||
+      (notice ? Boolean(url.hash) : !/^#[A-Za-z0-9_-]{43}$/.test(url.hash))) return "suppressed";
+  const tokenDigest = notice ? null : createHash("sha256").update(url.hash.slice(1)).digest();
 
-  const attemptKey = `${namespace}attempt:${id}`;
+  const attemptKey = `${stagingCanaryPrefix}attempt:${id}`;
   const reservation = await transaction(async client => {
-    const { rows: [control] } = await client.query<{ open: boolean; now: string }>(
-      `SELECT count = 1 AND "lastRequest" = $2 AS open,
-              (extract(epoch FROM clock_timestamp()) * 1000)::bigint AS now
-         FROM "rateLimit" WHERE id = $1 FOR UPDATE`, [pauseKey, canary.start],
-    );
-    const now = Number(control?.now);
-    if (!control?.open || now < canary.start || now >= canary.end) return "paused";
+    const now = await activeWindow(canary, client, true);
+    if (now === null) return "paused";
 
-    const { rows: [challenge] } = await client.query<{ subject: string }>(
-      `SELECT subject FROM auth_challenge WHERE id = $1 AND purpose = $2
-          AND lower(destination) = $3 AND expires_at > clock_timestamp()`, [source, kindByPurpose[kind as Kind], recipient],
+    const { rows: [proof] } = changed && emailChange ? await client.query<{ subject: string }>(
+      `SELECT u.id AS subject FROM "user" u WHERE u.id = $1 AND lower(u.email) = $2 AND u.status = 'active' AND u."emailVerified"
+         AND NOT EXISTS (SELECT 1 FROM auth_challenge WHERE id = $3)
+         AND (SELECT count(DISTINCT kind) FROM transactional_email WHERE source_id = $3
+           AND kind IN ('email_change', 'email_change_requested') AND state = 'accepted' AND application_origin = $4) = 2`,
+      [emailChange.account, emailChange.current, source, stagingCanaryOrigin],
+    ) : await client.query<{ subject: string }>(
+      `SELECT c.subject FROM auth_challenge c LEFT JOIN "user" u ON u.id = c.subject AND u.status = 'active' AND u."emailVerified"
+         WHERE c.id = $1 AND c.purpose = $2 AND c.expires_at > clock_timestamp()
+         AND (CASE WHEN $4::bytea IS NULL THEN lower(u.email) = $3 AND lower(c.destination) <> $3
+                   ELSE c.token_digest = $4 AND lower(c.destination) = $3 END)
+         AND (c.purpose = 'register' OR u.id IS NOT NULL)
+         AND (c.purpose <> 'reset' OR lower(u.email) = lower(c.destination))`, [source, kindByPurpose[kind as Kind], recipient, tokenDigest],
     );
-    if (!challenge) return "suppressed";
-    const fingerprint = (value: string) => createHmac("sha256", authKey("limits")).update(`${namespace}${value}`).digest("hex");
-    const day = Math.floor((now + 345 * 60_000) / dayMs);
-    const account = kind === "verify" ? recipient : challenge.subject;
-    const buckets: [string, number][] = [
-      [`${namespace}total`, limits.total],
-      [`${namespace}day:${day}`, limits.day],
-      [`${namespace}recipient:${day}:${fingerprint(recipient)}`, limits.recipient],
-      [`${namespace}account:${day}:${fingerprint(account)}`, limits.account],
-    ];
+    if (!proof) return "suppressed";
+    if (kind === "email_change") {
+      const warningAccepted = await client.query(`SELECT 1 FROM transactional_email
+        WHERE source_id = $1 AND kind = 'email_change_requested' AND state = 'accepted'
+          AND application_origin = $2`, [source, stagingCanaryOrigin]);
+      if (!warningAccepted.rowCount) return "waiting";
+    }
+    const caps = buckets(canary, now, recipient, kind === "verify" ? recipient : proof.subject);
     const { rows: current } = await client.query<{ id: string; count: number }>(
-      `SELECT id, count FROM "rateLimit" WHERE id = ANY($1::text[])`, [[attemptKey, ...buckets.map(([key]) => key)]],
+      `SELECT id, count FROM "rateLimit" WHERE id = ANY($1::text[])`, [[attemptKey, ...caps.map(([key]) => key)]],
     );
-    if (current.some(row => row.id === attemptKey)) return "repeated";
-    if (buckets.some(([key, cap]) => current.some(row => row.id === key && row.count >= cap))) return "budget";
+    const prior = current.find(row => row.id === attemptKey);
+    if (prior) return prior.count === 2 ? "accepted" : "repeated";
+    if (caps.some(([key, cap]) => current.some(row => row.id === key && row.count >= cap))) return "budget";
     await client.query(
       `INSERT INTO "rateLimit" (id, key, count, "lastRequest")
        SELECT key, key, 1, $2 FROM unnest($1::text[]) AS key
        ON CONFLICT (id) DO UPDATE SET count = "rateLimit".count + 1, "lastRequest" = EXCLUDED."lastRequest"`,
-      [[attemptKey, ...buckets.map(([key]) => key)], now],
+      [[attemptKey, ...caps.map(([key]) => key)], now],
     );
     return "reserved";
   });
   if (reservation !== "reserved") return reservation;
 
-  let status: "accepted" | "uncertain" = "accepted";
+  let status: "accepted" | "uncertain" | "rejected" = "accepted";
   try {
-    await send();
+    if (await send() === "rejected") status = "rejected";
   } catch {
     status = "uncertain";
   }
   await database().query(`UPDATE "rateLimit" SET count = $2 WHERE id = $1 AND count = 1`,
-    [attemptKey, status === "accepted" ? 2 : 3]);
+    [attemptKey, status === "accepted" ? 2 : status === "uncertain" ? 3 : 4]);
   return status;
 }

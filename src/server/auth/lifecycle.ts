@@ -6,6 +6,7 @@ import { maskPhoneE164, parseMobileNumber, type NormalizedMobileNumber } from "@
 import { database, transaction } from "@/server/database/connection";
 import { foundationConfig } from "@/server/database/environment";
 import { cancelMail, queueMail } from "@/server/email/outbox";
+import { stagingEmailCanaryEnabled } from "@/server/email/staging-canary";
 import { FoundationError, withActor } from "./authorization";
 import { allowAuthAttempt } from "./limiter";
 import { hashPassword, validateNewPassword, verifyPassword } from "./password";
@@ -24,6 +25,27 @@ const digest = (token: string) => createHash("sha256").update(token).digest();
 const security = "/account/security";
 
 const expiry = (minutes: number) => new Date(Date.now() + minutes * 60_000);
+
+async function stagingAccountMailAvailable(client: PoolClient, email: string, emailChange = false) {
+  const settings = foundationConfig();
+  if (!settings?.staging) return true;
+  const policy = settings.emailCanary?.policy;
+  return Boolean(policy && (!emailChange || policy.emailChange) && await stagingEmailCanaryEnabled(policy, email, client));
+}
+
+async function requireStagingChallengeDelivery(client: PoolClient, challenge: Challenge, kind: string) {
+  const settings = foundationConfig();
+  if (!settings?.staging) return;
+  const policy = settings.emailCanary?.policy;
+  if (!policy?.recipients.has(challenge.destination) || (kind === "email_change" && !policy.emailChange)) {
+    throw new FoundationError("forbidden", "This protected account operation is closed.");
+  }
+  const { rowCount } = await client.query(`SELECT 1 FROM transactional_email
+    WHERE source_id = $1 AND kind = $2 AND state = 'accepted' AND application_origin = $3
+      AND updated_at >= to_timestamp($4::double precision / 1000)`,
+  [challenge.id, kind, settings.origin.origin, policy.start]);
+  if (!rowCount) throw new FoundationError("invalid", "This link is unavailable.");
+}
 
 function appLink(path: string, token?: string) {
   const url = new URL(path, foundationConfig()!.origin);
@@ -147,6 +169,7 @@ export async function startRegistration(
   const owned = previous?.email === email ? previous.id : undefined;
   const policy = buildOtpPolicyConfig(process.env);
   const outcome = await transaction(async (client) => {
+    if (!await stagingAccountMailAvailable(client, email)) throw new FoundationError("forbidden", "Protected registration is closed for this request.");
     const correction = previous?.id && previous.email !== email ? previous : undefined;
     const addresses = correction ? [email, correction.email].sort() : [email];
     for (const address of addresses) await lockEmail(client, address);
@@ -206,6 +229,7 @@ export async function updatePendingRegistrationPhone(
   }
   const phoneMasked = maskPhoneE164(phone.e164);
   const updated = await transaction(async (client) => {
+    if (!await stagingAccountMailAvailable(client, previous.email)) throw new FoundationError("forbidden", "Protected registration is closed for this request.");
     await lockEmail(client, previous.email);
     const { rowCount } = await client.query(
       `UPDATE auth_challenge
@@ -232,6 +256,7 @@ export async function completeRegistration(token: string, name: string, password
   await validateNewPassword(password);
   const hash = await hashPassword(password);
   return transaction(async (client) => {
+    await requireStagingChallengeDelivery(client, challenge, "verify");
     await lockEmail(client, challenge.destination);
     const existing = await findUser(client, challenge.destination, "email");
     if (existing?.emailVerified || existing?.status === "suspended") throw new FoundationError("invalid", "This link is unavailable.");
@@ -277,6 +302,7 @@ export async function completeRegistration(token: string, name: string, password
 
 export async function startReset(email: string, next: string) {
   await transaction(async (client) => {
+    if (!await stagingAccountMailAvailable(client, email)) return;
     if (!await allowAuthAttempt("request-password-reset", "destination", email, 1, 60, client)
       || !await allowAuthAttempt("reset-hour", "destination", email, 5, 3600, client)) return;
     const user = await findUser(client, email, "email");
@@ -291,6 +317,7 @@ export async function completeReset(token: string, password: string) {
   await validateNewPassword(password);
   const hash = await hashPassword(password);
   return transaction(async (client) => {
+    await requireStagingChallengeDelivery(client, challenge, "reset");
     const user = await findUser(client, challenge.subject, "id");
     if (!user?.emailVerified || user.status !== "active" || user.email !== challenge.destination) {
       throw new FoundationError("invalid", "This link is unavailable.");
@@ -314,6 +341,9 @@ export async function completeReset(token: string, password: string) {
 
 export async function startEmailChange(headers: Headers, email: string, password: string) {
   await withActor(headers, async (client, actor) => {
+    if (!await stagingAccountMailAvailable(client, email, true) || !await stagingAccountMailAvailable(client, actor.email, true)) {
+      throw new FoundationError("forbidden", "Protected email change is closed for this request.");
+    }
     const { rows: [credential] } = await client.query<{ password: string }>(
       `SELECT password FROM account WHERE "userId" = $1 AND "providerId" = 'credential'`, [actor.id],
     );
@@ -335,6 +365,7 @@ export async function startEmailChange(headers: Headers, email: string, password
 export async function completeEmailChange(token: string) {
   const challenge = await lookup("change_email", token);
   await transaction(async (client) => {
+    await requireStagingChallengeDelivery(client, challenge, "email_change");
     await lockEmail(client, challenge.destination);
     const user = await findUser(client, challenge.subject, "id");
     if (!user?.emailVerified || user.status !== "active") throw new FoundationError("invalid", "This link is unavailable.");
@@ -349,8 +380,10 @@ export async function completeEmailChange(token: string) {
     await invalidateActivePhoneChallenges(client, user.id, true);
     await client.query('DELETE FROM "session" WHERE "userId" = $1', [user.id]);
     await record(client, user.id, "user.email_changed");
+    const canary = foundationConfig()?.emailCanary?.policy;
     for (const to of [user.email, challenge.destination]) {
-      await queueMail(client, "email_changed", { to, link: appLink(security) }, expiry(1440));
+      const emailChange = canary?.postChange ? { account: user.id, previous: user.email, current: challenge.destination } : undefined;
+      await queueMail(client, "email_changed", { to, link: appLink(security), emailChange }, expiry(1440), emailChange ? challenge.id : undefined);
     }
   });
 }

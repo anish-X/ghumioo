@@ -6,7 +6,8 @@ import { database } from "@/server/database/connection";
 import { foundationConfig } from "@/server/database/environment";
 import { seal, unseal } from "@/server/auth/protected-data";
 import { smtpTransport } from "./transport";
-import { deliverStagingCanaryMail, stagingEmailCanary, stagingEmailCanaryEnabled } from "./staging-canary";
+import { deliverStagingCanaryMail, stagingEmailCanaryEnabled, type StagingCanaryOutcome } from "./staging-canary";
+import type { StagingEmailCanary } from "./staging-canary-config";
 
 const copy = {
   verify: ["Verify your Ghumioo email", "Open this link to confirm your email address and choose your password.", "Continue registration"],
@@ -22,7 +23,8 @@ const copy = {
 
 type Kind = keyof typeof copy;
 const maxAttempts = 6;
-const mailData = z.object({ to: z.email(), link: z.url(), code: z.string().optional(), queuedAt: z.number().int().optional() });
+const mailData = z.object({ to: z.email(), link: z.url(), code: z.string().optional(), queuedAt: z.number().int().optional(),
+  emailChange: z.object({ account: z.string(), previous: z.email(), current: z.email() }).optional() });
 type Mail = z.infer<typeof mailData>;
 
 const escape = (text: string) => text.replace(/[&<>"']/g, (character) => ({
@@ -47,54 +49,88 @@ export async function cancelMail(client: PoolClient, source: string) {
 
 export async function drainMail() {
   const settings = foundationConfig();
-  const smtp = settings?.smtp;
-  if (!smtp) return;
-  const canary = settings.staging ? stagingEmailCanary(process.env, smtp, settings.AUTH_FROM_EMAIL) : null;
-  if (settings.staging && (!canary || !await stagingEmailCanaryEnabled(canary))) return;
+  if (settings?.smtp && !settings.staging) return drain(settings, settings.smtp);
+}
+
+export async function drainStagingCanaryMail() {
+  const settings = foundationConfig();
+  if (!settings?.staging || !settings.emailCanary || !await stagingEmailCanaryEnabled(settings.emailCanary.policy)) return;
+  return drain(settings, settings.emailCanary.smtp, settings.emailCanary.policy);
+}
+
+async function drain(
+  settings: NonNullable<ReturnType<typeof foundationConfig>>,
+  smtp: URL,
+  canary?: StagingEmailCanary,
+) {
   const pool = database();
-  const closed = await pool.query(`UPDATE transactional_email SET state = 'failed', payload = NULL, updated_at = now()
+  const closed = canary ? 0 : (await pool.query(`UPDATE transactional_email SET state = 'failed', payload = NULL, updated_at = now()
     WHERE state = 'queued' AND (expires_at <= now()
       OR (application_origin = $1 AND attempts >= $2 AND available_at <= now()))`,
-  [settings.origin.origin, maxAttempts]);
+  [settings.origin.origin, maxAttempts])).rowCount ?? 0;
+  const kinds = canary ? (canary.emailChange
+    ? ["verify", "reset", "email_change", "email_change_requested", ...(canary.postChange ? ["email_changed"] : [])]
+    : ["verify", "reset"]) : null;
   const { rows } = await pool.query<{ id: string; source_id: string | null; kind: Kind; payload: string; attempts: number }>(
     `WITH ready AS (
        SELECT id FROM transactional_email
         WHERE application_origin = $1 AND state = 'queued' AND available_at <= now() AND expires_at > now() AND attempts < $2
-         ORDER BY available_at, id LIMIT 4 FOR UPDATE SKIP LOCKED
+          AND ($3::text[] IS NULL OR kind = ANY($3))
+         ORDER BY ($3::text[] IS NOT NULL AND kind = 'email_change_requested') DESC, available_at, id
+         LIMIT $4 FOR UPDATE SKIP LOCKED
      )
      UPDATE transactional_email m SET attempts = m.attempts + 1, available_at = now() + interval '45 seconds'
        FROM ready WHERE ready.id = m.id RETURNING m.id, m.source_id, m.kind, m.payload, m.attempts`,
-    [settings.origin.origin, maxAttempts],
+    [settings.origin.origin, maxAttempts, kinds, canary ? 1 : 4],
   );
-  const summary = { claimed: rows.length, closed: closed.rowCount ?? 0 };
+  const summary: { claimed: number; closed: number; canary?: {
+    id: string; kind: Kind; outcome: StagingCanaryOutcome; queuedAt?: number; providerStartedAt?: number; providerFinishedAt?: number;
+  } } = { claimed: rows.length, closed };
   if (!rows.length) return summary;
   const transport = smtpTransport(smtp);
   const outcomes = await Promise.allSettled(rows.map(async ({ id, source_id, kind, payload, attempts }) => {
     try {
-      const { to, link, code, queuedAt } = mailData.parse(unseal("mail", id, payload));
+      const { to, link, code, queuedAt, emailChange } = mailData.parse(unseal("mail", id, payload));
       if (new URL(link).origin !== settings.origin.origin) throw new Error("Invalid mail origin");
       const [subject, body, action] = copy[kind];
       const details = code ? `\n\nInvitation code: ${code}` : "";
+      const sender = canary?.sender ?? settings.AUTH_FROM_EMAIL;
+      let providerStartedAt: number | undefined;
+      let providerFinishedAt: number | undefined;
       const send = async () => {
-        const result = await transport.sendMail({
-          from: { name: "Ghumioo", address: settings.AUTH_FROM_EMAIL },
-          to, subject, textEncoding: "quoted-printable",
-          headers: smtp.hostname === "smtp.resend.com" ? { "Resend-Idempotency-Key": id } : undefined,
-          messageId: `<${id}@${settings.AUTH_FROM_EMAIL.split("@")[1]}>`,
-          text: `Ghumioo\n\n${body}${details}\n\n${link}\n\nIf you didn’t request this email, you can ignore it unless the message asks you to secure your account.`,
-          html: `<!doctype html><html lang="en"><body style="font:16px/1.5 system-ui,sans-serif;color:#172744"><main style="max-width:560px;margin:24px auto;padding:24px"><p style="font-weight:bold">Ghumioo</p><h1 style="font-size:24px">${subject}</h1><p>${body}</p>${code ? `<p>Invitation code: <strong>${escape(code)}</strong></p>` : ""}<p><a href="${escape(link)}" style="color:#1b4a93;font-weight:bold">${action}</a></p></main></body></html>`,
-        });
-        if (result.accepted.length !== 1) throw new Error("SMTP recipient was not accepted");
+        if (canary) providerStartedAt = Date.now();
+        try {
+          const result = await transport.sendMail({
+            from: { name: "Ghumioo", address: sender }, replyTo: canary?.replyTo,
+            to, subject, textEncoding: "quoted-printable",
+            headers: smtp.hostname === "smtp.resend.com" ? { "Resend-Idempotency-Key": id } : undefined,
+            messageId: `<${id}@${sender.split("@")[1]}>`,
+            text: `Ghumioo\n\n${body}${details}\n\n${link}\n\nIf you didn’t request this email, you can ignore it unless the message asks you to secure your account.`,
+            html: `<!doctype html><html lang="en"><body style="font:16px/1.5 system-ui,sans-serif;color:#172744"><main style="max-width:560px;margin:24px auto;padding:24px"><p style="font-weight:bold">Ghumioo</p><h1 style="font-size:24px">${subject}</h1><p>${body}</p>${code ? `<p>Invitation code: <strong>${escape(code)}</strong></p>` : ""}<p><a href="${escape(link)}" style="color:#1b4a93;font-weight:bold">${action}</a></p></main></body></html>`,
+          });
+          if (result.accepted.length !== 1 || (canary && result.accepted[0]?.toLowerCase() !== to.toLowerCase())) {
+            throw new Error("SMTP recipient acceptance was not confirmed");
+          }
+        } catch (error) {
+          const responseCode = (error as { responseCode?: number }).responseCode;
+          if (canary && typeof responseCode === "number" && Number.isInteger(responseCode) && responseCode >= 400 && responseCode < 600) {
+            return "rejected" as const;
+          }
+          throw error;
+        } finally {
+          if (canary) providerFinishedAt = Date.now();
+        }
       };
       if (canary) {
-        const outcome = await deliverStagingCanaryMail(canary, { id, source: source_id, kind, to, link, queuedAt }, send);
-        if (outcome === "paused") {
+        const outcome = await deliverStagingCanaryMail(canary, { id, source: source_id, kind, to, link, queuedAt, emailChange }, send);
+        summary.canary = { id, kind, outcome, queuedAt, providerStartedAt, providerFinishedAt };
+        if (outcome === "paused" || outcome === "waiting") {
           await pool.query(`UPDATE transactional_email SET attempts = attempts - 1
             WHERE id = $1 AND attempts = $2 AND state = 'queued'`, [id, attempts]);
           return;
         }
         if (outcome !== "accepted") {
-          const state = outcome === "uncertain" || outcome === "repeated" ? "failed" : "cancelled";
+          const state = outcome === "uncertain" || outcome === "repeated" || outcome === "rejected" ? "failed" : "cancelled";
           await pool.query(`UPDATE transactional_email SET state = $3, payload = NULL, updated_at = now()
             WHERE id = $1 AND attempts = $2 AND state = 'queued'`, [id, attempts, state]);
           return;

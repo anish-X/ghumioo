@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { stagingCanaryConfiguration } from "@/server/email/staging-canary-config";
 
 const loopbackHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const stagingCredentials = [
@@ -64,6 +65,18 @@ export function readFoundationConfig(env: NodeJS.ProcessEnv) {
     const unsafe = stagingCredentials.find(key => env[key]?.trim()) ??
       stagingClosedFlags.find(key => env[key] === "true");
     if (unsafe) throw new FoundationConfigError(`Remove ${unsafe} from the protected staging configuration.`);
+  }
+  const emailCanary = staging ? stagingCanaryConfiguration(env) : null;
+  const canarySettingsPresent = env.GHUMIOO_STAGING_AUTH_EMAIL_CANARY === "true" || Boolean(
+    env.GHUMIOO_STAGING_RESEND_KEY || env.GHUMIOO_STAGING_EMAIL_DISPATCH_HASH ||
+    Object.keys(env).some(key => key.startsWith("GHUMIOO_STAGING_AUTH_EMAIL_") &&
+      key !== "GHUMIOO_STAGING_AUTH_EMAIL_CANARY" && env[key]?.trim()),
+  );
+  if (canarySettingsPresent && !emailCanary) {
+    throw new FoundationConfigError("Incomplete or misplaced protected staging email canary configuration.");
+  }
+  if (emailCanary && env.GHUMIOO_STAGING_REHEARSAL_DATABASE) {
+    throw new FoundationConfigError("The hosted worker rehearsal must stay closed during the email canary.");
   }
   if (preview && (!demo || env.NODE_ENV !== "production")) throw new Error("Local demo preview requires explicit production demo configuration.");
   if (demo && env.NODE_ENV !== "development" && !preview) throw new Error("Local demo mode requires development or an explicit loopback preview.");
@@ -145,6 +158,6 @@ export function readFoundationConfig(env: NodeJS.ProcessEnv) {
       throw new FoundationConfigError("The public application requires PostgreSQL sslmode=verify-full.");
     }
   }
-  return { database, origin, smtp, local, demo, preview, vercel, staging, isolatedTest,
-    registrationEnabled: local || env.AUTH_REGISTRATION_ENABLED === "true", ...settings };
+  return { database, origin, smtp, local, demo, preview, vercel, staging, isolatedTest, emailCanary,
+    registrationEnabled: local || env.AUTH_REGISTRATION_ENABLED === "true" || Boolean(emailCanary), ...settings };
 }

@@ -38,6 +38,7 @@ import { database } from "@/server/database/connection";
 import { foundationConfig } from "@/server/database/environment";
 import { operatorEnvironment } from "@/server/auth/operator-environment";
 import { executeOperatorCommand, operatorCommandInput } from "@/server/auth/operator-commands";
+import { stagingEmailCanaryEnabled } from "@/server/email/staging-canary";
 
 const paths = new Set([
   "sign-up/email",
@@ -179,7 +180,10 @@ export async function POST(request: Request, { params }: RouteContext<"/api/auth
     if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") ?? "")) return json(415, "CONTENT_TYPE");
     if (path === "operator" && (operatorEnvironment(settings)?.mode !== "webauthn" ||
       request.headers.get("host") !== settings.origin.host)) return json(404, "NOT_FOUND");
-    if (!settings.registrationEnabled && registrationPaths.has(path)) return json(403, "REGISTRATION_CLOSED");
+    if (registrationPaths.has(path) && (!settings.registrationEnabled || (settings.staging &&
+      (!settings.emailCanary || !await stagingEmailCanaryEnabled(settings.emailCanary.policy))))) {
+      return json(403, "REGISTRATION_CLOSED");
+    }
     const headers = new Headers(request.headers);
     const ip = settings.AUTH_TRUSTED_IP_HEADER ? headers.get(settings.AUTH_TRUSTED_IP_HEADER) ?? "" : "127.0.0.1";
     if (!isIP(ip)) return json(403, "INGRESS");
