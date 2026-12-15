@@ -25,7 +25,8 @@ export async function withUpgradeDatabase(
          FROM pg_roles WHERE rolname = current_user`,
     );
     if (!roles.rows[0]?.allowed) throw new Error("Use a dedicated non-superuser disposable test provisioner.");
-    await admin.query(`CREATE DATABASE ${name} OWNER ${escapeIdentifier(decodeURIComponent(migration.username))}`);
+    await admin.query(`CREATE DATABASE ${name} OWNER ${escapeIdentifier(decodeURIComponent(migration.username))}
+      TEMPLATE template0 ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C'`);
     // Cleanup is armed only after this invocation successfully created its own child.
     try {
       await admin.query(`REVOKE ALL ON DATABASE ${name} FROM PUBLIC`);

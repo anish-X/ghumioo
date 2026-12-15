@@ -100,8 +100,9 @@ test("workspace opens once by touch and remains isolated across browser sessions
     await workspace.tap();
     await expect(supplierPage).toHaveURL(origin + path);
     const navigation = supplierPage.getByRole("navigation", { name: "Supplier workspace" });
-    await navigation.locator("summary").press("Enter");
-    const opportunities = navigation.getByRole("link", { name: "Opportunities", exact: true });
+    const mobileMenu = navigation.locator("details");
+    await mobileMenu.locator("summary").press("Enter");
+    const opportunities = mobileMenu.getByRole("link", { name: "Opportunities", exact: true });
     await opportunities.press("Enter");
     await expect(supplierPage).toHaveURL(origin + path + "/requests/customer");
     expect(await supplierPage.locator("main").count()).toBe(1);

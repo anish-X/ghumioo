@@ -239,3 +239,16 @@ GRANT EXECUTE ON FUNCTION sync_supplier_contact_from_verified_personal(text, int
 -- Least-privilege operator capability checks; runtime cannot grant or mutate capabilities.
 GRANT SELECT ON notification_operator TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION lock_notification_operator(text) TO :"runtime_role";
+
+-- Phase 6.3R.3B.1A local authentication OTP. Activation and balance controls remain migration-owner-only.
+GRANT SELECT ON phone_otp_mock_control, phone_otp_dispatch_job, phone_otp_dispatch_receipt TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION lock_phone_otp_mock_control() TO :"runtime_role";
+GRANT INSERT (id, challenge_id, purpose, account_key, recipient_key, template_id, template_version,
+  max_segments, created_at, expires_at, encrypted_payload) ON phone_otp_dispatch_job TO :"runtime_role";
+GRANT UPDATE (encrypted_payload, state, reason, fence, lease_until, admitted_at, reserved_segments, reserved_paisa)
+  ON phone_otp_dispatch_job TO :"runtime_role";
+GRANT INSERT (job_id, fence, outcome, code, provider_message_id, reported_credits, network)
+  ON phone_otp_dispatch_receipt TO :"runtime_role";
+
+-- Phase 6.3R.3B.1B explicit provider binding for local mock jobs and receipts.
+GRANT INSERT (mock_provider) ON phone_otp_dispatch_job, phone_otp_dispatch_receipt TO :"runtime_role";

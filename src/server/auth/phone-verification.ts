@@ -20,6 +20,7 @@ import { readContactVerificationState, type AccountContactSummary } from "./cont
 import { allowAuthAttempt } from "./limiter";
 import { computeOtpDigest, generateNumericOtp, verifyOtpDigest } from "./otp-crypto";
 import { verifyPassword } from "./password";
+import { enqueueLocalOtpDispatch, isLocalOtpMockDestination, localOtpDispatchConfig, localOtpMockRequested, localOtpRecipientAuthorized } from "./otp-dispatch/local";
 import { dispatchSimulatedOtp } from "./simulated-otp";
 
 const securityPath = "/account/security";
@@ -35,6 +36,7 @@ export type ActiveChallengeSummary = {
 };
 
 export type PhoneVerificationPageState = {
+  serverTimeMs: number;
   email: string;
   displayName: string;
   isPlatformAdministrator: boolean;
@@ -196,6 +198,7 @@ export function readPhoneVerificationPageState(headers: Headers): Promise<PhoneV
     const gate = evaluateOtpSimulationGate(process.env, foundationConfig());
 
     return {
+      serverTimeMs: Date.now(),
       email: actor.email,
       displayName: profile?.display_name ?? actor.name,
       isPlatformAdministrator: Boolean(adminCheck.rowCount),
@@ -262,6 +265,36 @@ export async function updateUnverifiedPhone(
   );
 }
 
+async function otpDeliveryFor(client: PoolClient, e164: string): Promise<
+  | { ok: true; mock: ReturnType<typeof localOtpDispatchConfig> }
+  | Extract<RequestOtpOutcome, { ok: false }>
+> {
+  const env = process.env;
+  const gate = evaluateOtpSimulationGate(env, foundationConfig());
+  const wantsMock = localOtpMockRequested() && e164.startsWith("+977");
+  const mock = wantsMock ? localOtpDispatchConfig() : null;
+  if (!gate.allowed || (wantsMock && !mock)) {
+    return {
+      ok: false,
+      status: 503,
+      code: "OTP_DELIVERY_DISABLED",
+      message: "Mobile verification code delivery is currently unavailable in this environment.",
+    };
+  }
+
+  if (!isSimulatedOtpFixtureDestination(e164, env.GHUMIOO_OTP_SIM_ALLOWLIST) ||
+      (mock && (!isLocalOtpMockDestination(e164) || !await localOtpRecipientAuthorized(client, e164)))) {
+    return {
+      ok: false,
+      status: 400,
+      code: "DESTINATION_NOT_ALLOWLISTED",
+      message: "Only approved synthetic test mobile numbers can receive simulated verification codes in Stage 1.",
+    };
+  }
+
+  return { ok: true, mock };
+}
+
 async function issueChallengeWithinLock(
   client: PoolClient,
   actor: { id: string; name: string; email: string },
@@ -273,24 +306,8 @@ async function issueChallengeWithinLock(
   clientIp: string,
 ): Promise<RequestOtpOutcome> {
   const env = process.env;
-  const gate = evaluateOtpSimulationGate(env, foundationConfig());
-  if (!gate.allowed) {
-    return {
-      ok: false,
-      status: 503,
-      code: "OTP_DELIVERY_DISABLED",
-      message: "Mobile verification code delivery is currently unavailable in this environment.",
-    };
-  }
-
-  if (!isSimulatedOtpFixtureDestination(targetPhoneE164, env.GHUMIOO_OTP_SIM_ALLOWLIST)) {
-    return {
-      ok: false,
-      status: 400,
-      code: "DESTINATION_NOT_ALLOWLISTED",
-      message: "Only approved synthetic test mobile numbers can receive simulated verification codes in Stage 1.",
-    };
-  }
+  const deliveryMode = await otpDeliveryFor(client, targetPhoneE164);
+  if (!deliveryMode.ok) return deliveryMode;
 
   const policy = buildOtpPolicyConfig(env);
   const { rows: [clock] } = await client.query<{ now: Date }>("SELECT clock_timestamp() AS now");
@@ -405,35 +422,41 @@ async function issueChallengeWithinLock(
     ],
   );
 
-  const delivery = await dispatchSimulatedOtp(
-    client,
-    {
-      challengeId,
-      userId: actor.id,
-      purpose,
-      phoneE164: targetPhoneE164,
-      otp,
-      createdAt,
-      expiresAt,
-    },
-    env,
-  );
-
-  if (!delivery.ok) {
-    // Mark challenge invalidated so no un-dispatched challenge lingers active.
-    await client.query(
-      `UPDATE phone_verification_challenge SET status = 'invalidated', updated_at = clock_timestamp() WHERE id = $1`,
-      [challengeId],
+  if (deliveryMode.mock) {
+    await enqueueLocalOtpDispatch(client, {
+      challengeId, userId: actor.id, purpose, phoneE164: targetPhoneE164, otp, createdAt, expiresAt,
+    }, deliveryMode.mock);
+  } else {
+    const delivery = await dispatchSimulatedOtp(
+      client,
+      {
+        challengeId,
+        userId: actor.id,
+        purpose,
+        phoneE164: targetPhoneE164,
+        otp,
+        createdAt,
+        expiresAt,
+      },
+      env,
     );
-    return {
-      ok: false,
-      status: delivery.code === "DESTINATION_NOT_ALLOWLISTED" ? 400 : 503,
-      code: delivery.code,
-      message:
-        delivery.code === "DESTINATION_NOT_ALLOWLISTED"
-          ? "Only approved synthetic test mobile numbers can receive simulated verification codes in Stage 1."
-          : "We could not send a verification code right now. Please try again shortly.",
-    };
+
+    if (!delivery.ok) {
+      // Mark challenge invalidated so no un-dispatched challenge lingers active.
+      await client.query(
+        `UPDATE phone_verification_challenge SET status = 'invalidated', updated_at = clock_timestamp() WHERE id = $1`,
+        [challengeId],
+      );
+      return {
+        ok: false,
+        status: delivery.code === "DESTINATION_NOT_ALLOWLISTED" ? 400 : 503,
+        code: delivery.code,
+        message:
+          delivery.code === "DESTINATION_NOT_ALLOWLISTED"
+            ? "Only approved synthetic test mobile numbers can receive simulated verification codes in Stage 1."
+            : "We could not send a verification code right now. Please try again shortly.",
+      };
+    }
   }
 
   const maskedPhone = maskPhoneE164(targetPhoneE164);
@@ -585,26 +608,9 @@ export async function startPhoneChange(
         throw new FoundationError("invalid", "Enter a different mobile number.");
       }
 
-      // Check destination allowlist / simulation gate BEFORE mutating pending state so a closed
-      // environment fails cleanly without leaving half-configured pending state.
-      const env = process.env;
-      const gate = evaluateOtpSimulationGate(env, foundationConfig());
-      if (!gate.allowed) {
-        return {
-          ok: false,
-          status: 503,
-          code: "OTP_DELIVERY_DISABLED",
-          message: "Mobile verification code delivery is currently unavailable in this environment.",
-        };
-      }
-      if (!isSimulatedOtpFixtureDestination(input.phone.e164, env.GHUMIOO_OTP_SIM_ALLOWLIST)) {
-        return {
-          ok: false,
-          status: 400,
-          code: "DESTINATION_NOT_ALLOWLISTED",
-          message: "Only approved synthetic test mobile numbers can receive simulated verification codes in Stage 1.",
-        };
-      }
+      // Validate delivery before changing the pending replacement.
+      const deliveryMode = await otpDeliveryFor(client, input.phone.e164);
+      if (!deliveryMode.ok) return deliveryMode;
 
       // Avoid leaking ownership while preventing unsolicited OTPs to numbers already verified elsewhere.
       const existingOwner = await client.query<{ user_id: string }>(

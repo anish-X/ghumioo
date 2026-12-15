@@ -60,6 +60,12 @@ next-env.d.ts
 !/docs/production/phase-6/6.3R3B0-acceptance-and-sms-readiness/
 /docs/production/phase-6/6.3R3B0-acceptance-and-sms-readiness/*
 !/docs/production/phase-6/6.3R3B0-acceptance-and-sms-readiness/*.md
+!/docs/production/phase-6/6.3R3B1A-local-aakash-otp/
+/docs/production/phase-6/6.3R3B1A-local-aakash-otp/*
+!/docs/production/phase-6/6.3R3B1A-local-aakash-otp/*.md
+!/docs/production/phase-6/6.3R3B1B-sparrow-connectivity/
+/docs/production/phase-6/6.3R3B1B-sparrow-connectivity/*
+!/docs/production/phase-6/6.3R3B1B-sparrow-connectivity/*.md
 !/docs/production/evidence/
 /docs/production/evidence/*
 !/docs/production/evidence/*.png

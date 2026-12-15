@@ -131,9 +131,18 @@ beforeAll(async () => {
   );
 });
 
+let boundaryImportId: string | undefined;
+
 afterAll(async () => {
-  await app?.close();
-  vi.unstubAllEnvs();
+  try {
+    // This suite imports a partial Gandaki polygon. Later serial suites need their own boundary context.
+    if (boundaryImportId) {
+      await app.admin.query("DELETE FROM geographic_admin_boundary WHERE import_id = $1", [boundaryImportId]);
+    }
+  } finally {
+    await app?.close();
+    vi.unstubAllEnvs();
+  }
 });
 
 async function grantWebAuthnAssurance(userId: string, verifiedSecondsAgo: number) {
@@ -196,7 +205,8 @@ test("Phase 6.3B.2A end-to-end: quarantine, idempotent repeat import, accuracy b
     parentPlaceKey: p.parentPlaceKey ? `${p.parentPlaceKey}-${runSuffix}` : null,
     externalId: `${p.externalId}-${runSuffix}`,
   }));
-  const boundaries = parseOknpDistrictGeoJson(sampleBoundariesGeoJson);
+  const boundaries = parseOknpDistrictGeoJson(sampleBoundariesGeoJson)
+    .map(boundary => ({ ...boundary, districtKey: `${boundary.districtKey}-${runSuffix}` }));
   const uncertainPlace = places.find((p) => p.verificationStatus === "uncertain")!;
   expect(uncertainPlace).toBeDefined();
 
@@ -270,6 +280,7 @@ test("Phase 6.3B.2A end-to-end: quarantine, idempotent repeat import, accuracy b
       [synthKey],
     );
     await client.query("COMMIT");
+    boundaryImportId = b1.importId;
 
     expect(firstImport.inserted).toBe(places.length);
     expect(firstImport.quarantined).toBe(2);

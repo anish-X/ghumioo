@@ -53,7 +53,7 @@ ALTER ROLE ghumioo_migrator PASSWORD '${dev_migration}';
 ALTER ROLE ghumioo_test_app PASSWORD '${test_app}';
 ALTER ROLE ghumioo_test_migrator PASSWORD '${test_migration}';
 SELECT 'CREATE DATABASE ghumioo_dev OWNER ghumioo_migrator' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname='ghumioo_dev') \gexec
-SELECT 'CREATE DATABASE ghumioo_test OWNER ghumioo_test_migrator' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname='ghumioo_test') \gexec
+SELECT 'CREATE DATABASE ghumioo_test OWNER ghumioo_test_migrator TEMPLATE template0 ENCODING ''UTF8'' LC_COLLATE ''C'' LC_CTYPE ''C''' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname='ghumioo_test') \gexec
 REVOKE ALL ON DATABASE ghumioo_dev, ghumioo_test FROM PUBLIC;
 GRANT CONNECT ON DATABASE ghumioo_dev TO ghumioo_app;
 GRANT CONNECT ON DATABASE ghumioo_test TO ghumioo_test_app;

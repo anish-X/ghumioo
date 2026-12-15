@@ -1362,7 +1362,7 @@ describe("Phase 6.3B.3B.1B Supplier Notification Management", () => {
         [[accJobId, ambJobId]]);
       const retained = (await history()).rows;
 
-      // Now run Migration 034 + runtime-grants.sql!
+      // Apply 034 and later forward migrations, then apply current runtime grants.
       execFileSync("node", ["scripts/migrate.mjs"], {
         env: { ...process.env, MIGRATION_DATABASE_URL: upgMigUrl.href },
         stdio: "pipe",
@@ -1380,7 +1380,7 @@ describe("Phase 6.3B.3B.1B Supplier Notification Management", () => {
 
       await migrate();
       expect((await history()).rows).toEqual(retained);
-      expect((await upgPool.query("SELECT count(*)::int AS n FROM ghumioo_migrations")).rows[0].n).toBe(34);
+      expect((await upgPool.query("SELECT count(*)::int AS n FROM ghumioo_migrations")).rows[0].n).toBe(36);
       expect((await upgPool.query(`SELECT "emailVerified" FROM "user" WHERE id='legacy32'`)).rows)
         .toEqual([{ emailVerified: true }]);
       expect((await upgPool.query("SELECT DISTINCT delivery_mode FROM supplier_notification_job")).rows)

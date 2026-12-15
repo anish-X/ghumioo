@@ -11,6 +11,7 @@ import { OtpInput } from "./otp-input";
 import { PhoneField, validateClientPhone } from "./phone-field";
 
 export type PhoneSecurityState = {
+  serverTimeMs: number;
   phoneStatus: "missing" | "unverified" | "verified" | "pending_replacement";
   phoneMasked: string | null;
   phoneCountry: string | null;
@@ -46,14 +47,18 @@ export function PhoneSecurityControls({ initial }: { initial: PhoneSecurityState
   const [otpError, setOtpError] = useState("");
   const [pending, setPending] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean }>();
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [nowMs, setNowMs] = useState(initial.serverTimeMs);
   const effectiveCooldownTarget = challenge?.resendAvailableAt ? new Date(challenge.resendAvailableAt).getTime() : 0;
   const resendRemaining =
     effectiveCooldownTarget > nowMs ? Math.max(0, Math.ceil((effectiveCooldownTarget - nowMs) / 1000)) : 0;
 
   useEffect(() => {
-    if (!effectiveCooldownTarget || effectiveCooldownTarget <= Date.now()) return;
-    const timer = setInterval(() => setNowMs(Date.now()), 500);
+    if (!effectiveCooldownTarget) return;
+    const timer = setInterval(() => {
+      const now = Date.now();
+      setNowMs(now);
+      if (now >= effectiveCooldownTarget) clearInterval(timer);
+    }, 500);
     return () => clearInterval(timer);
   }, [effectiveCooldownTarget]);
 
@@ -96,7 +101,7 @@ export function PhoneSecurityControls({ initial }: { initial: PhoneSecurityState
         setNowMs(Date.now());
         setFeedback({
           error: false,
-          text: `Enter the 6-digit verification code sent to ${result.maskedPhone}. Your existing verified number remains active until confirmation.`,
+          text: `Enter the 6-digit verification code for ${result.maskedPhone}. Your existing verified number remains active until confirmation.`,
         });
       } else {
         setFeedback({

@@ -196,6 +196,20 @@ test("Journey 1: New customer registration validates mandatory mobile, completes
   await expect(page.getByLabel("6-digit verification code")).toBeVisible();
   await expect(page.getByText("Resend code in", { exact: false })).toBeVisible();
 
+  // Hydrate an active challenge after the server-rendered countdown has changed.
+  const scripts = "**/_next/static/**/*.js";
+  await page.route(scripts, async route => {
+    await new Promise(resolve => setTimeout(resolve, 1200));
+    await route.continue();
+  });
+  try {
+    await page.reload({ waitUntil: "networkidle" });
+    await expect(page.getByText("Resend code in", { exact: false })).toBeVisible();
+    expect(consoleErrors).toEqual([]);
+  } finally {
+    await page.unroute(scripts);
+  }
+
   // Capture at 1280x800 laptop and 390x844 mobile
   await page.setViewportSize({ width: 1280, height: 800 });
   await checkAccessibilityAndLayout(page, "03-laptop-1280-verify-phone");

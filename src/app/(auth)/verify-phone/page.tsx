@@ -31,6 +31,7 @@ export default async function VerifyPhonePage({
     >
       <PhoneVerificationFlow
         initial={{
+          serverTimeMs: state.serverTimeMs,
           phoneStatus: state.contact.phoneStatus,
           phoneMasked: state.contact.phoneMasked,
           phoneCountry: state.contact.phoneCountry,

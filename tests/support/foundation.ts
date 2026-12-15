@@ -150,6 +150,10 @@ export async function startFoundation(
   }
 
   try {
+    const { rows: [encoding] } = await admin.query<{ server_encoding: string }>("SHOW server_encoding");
+    if (encoding?.server_encoding !== "UTF8") {
+      throw new Error("Provision the disposable test database from template0 with UTF8 encoding.");
+    }
     await admin.query("SELECT 1 FROM ghumioo_migrations");
     await app.query('SELECT 1 FROM "user"');
     await launch();

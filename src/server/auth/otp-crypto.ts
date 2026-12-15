@@ -32,7 +32,7 @@ export function generateNumericOtp(digits = 6): string {
   return randomInt(0, max).toString().padStart(digits, "0");
 }
 
-export function deriveOtpSubkey(secret: string, subpurpose: "digest" | "destination" | "sim-outbox"): Buffer {
+export function deriveOtpSubkey(secret: string, subpurpose: "digest" | "destination" | "sim-outbox" | "aakash-outbox" | "sparrow-outbox"): Buffer {
   if (!secret || secret.length < 32) {
     throw new Error("AUTH_OTP_SECRET must be at least 32 characters.");
   }

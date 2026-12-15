@@ -90,7 +90,7 @@ export function OtpInput({
         </p>
       ) : (
         <p id={`${id}-hint`} className="text-xs text-muted-foreground">
-          Enter or paste the 6-digit code sent to your mobile number.
+          Enter or paste the 6-digit code for your mobile number.
         </p>
       )}
     </div>

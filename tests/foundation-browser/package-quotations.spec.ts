@@ -380,6 +380,7 @@ test("traveller and agencies confirm and accept one exact whole package through 
 
       await pressPackageButton(selectCard("NPR 70,000.00"));
       await pressPackageButton(customer.getByRole("button",{ name:"Request availability confirmation" }));
+      await expect(customer.getByText(/agency is checking availability/)).toBeVisible();
       await other.reload();
       await other.getByLabel("Tours & Experiences start date").fill("2099-08-10");
       await other.getByLabel("Tours & Experiences end date").fill("2099-08-10");

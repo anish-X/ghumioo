@@ -55,6 +55,7 @@ export default async function AccountSecurityPage({
       )}
       <PhoneSecurityControls
         initial={{
+          serverTimeMs: phoneState.serverTimeMs,
           phoneStatus: phoneState.contact.phoneStatus,
           phoneMasked: phoneState.contact.phoneMasked,
           phoneCountry: phoneState.contact.phoneCountry,

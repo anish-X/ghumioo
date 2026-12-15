@@ -10,6 +10,7 @@ import { OtpInput } from "./otp-input";
 import { PhoneField, validateClientPhone } from "./phone-field";
 
 export type SerializedPhoneVerificationState = {
+  serverTimeMs: number;
   phoneStatus: "missing" | "unverified" | "verified" | "pending_replacement";
   phoneMasked: string | null;
   phoneCountry: string | null;
@@ -54,7 +55,7 @@ export function PhoneVerificationFlow({
   const [otpError, setOtpError] = useState("");
   const [pending, setPending] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean }>();
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [nowMs, setNowMs] = useState(initial.serverTimeMs);
   const [overrideCooldownUntil, setOverrideCooldownUntil] = useState<number | null>(null);
 
   const effectiveCooldownTarget =
@@ -65,8 +66,12 @@ export function PhoneVerificationFlow({
     effectiveCooldownTarget > nowMs ? Math.max(0, Math.ceil((effectiveCooldownTarget - nowMs) / 1000)) : 0;
 
   useEffect(() => {
-    if (!effectiveCooldownTarget || effectiveCooldownTarget <= Date.now()) return;
-    const timer = setInterval(() => setNowMs(Date.now()), 500);
+    if (!effectiveCooldownTarget) return;
+    const timer = setInterval(() => {
+      const now = Date.now();
+      setNowMs(now);
+      if (now >= effectiveCooldownTarget) clearInterval(timer);
+    }, 500);
     return () => clearInterval(timer);
   }, [effectiveCooldownTarget]);
 
@@ -273,7 +278,7 @@ export function PhoneVerificationFlow({
       <div className="space-y-1">
         <p className="text-body text-muted-foreground">
           {challenge
-            ? "Enter the 6-digit verification code sent to"
+            ? "Enter the 6-digit verification code for"
             : "Confirm ownership of your mobile number"}
         </p>
         <p className="text-card-title font-title tracking-wide">{maskedPhone}</p>
