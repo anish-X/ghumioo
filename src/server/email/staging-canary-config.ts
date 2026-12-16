@@ -5,6 +5,7 @@ export const stagingCanaryPrefix = "staging-email-canary:v1:";
 export const productionCanaryOrigin = "https://ghumioo.com";
 export const productionCanaryPrefix = "production-email-canary:v1:";
 export const stagingCanaryDayMs = 86_400_000;
+export const canaryMaxWindowMs = 60 * 60_000;
 export const stagingCanaryLimits = { total: 50, day: 20, recipient: 8, account: 8 } as const;
 const address = z.email();
 
@@ -27,21 +28,23 @@ function canaryPolicy(env: NodeJS.ProcessEnv, smtp: URL, from: string, scope: "s
   const start = Number(get("START_MS"));
   const end = Number(get("END_MS"));
   const isProduction = scope === "production";
+  if (!isProduction && (get("CHANGE_WARNING")?.trim() || get("CHANGED_NOTICE")?.trim())) return null;
   const maxAttempts = isProduction ? 12 : stagingCanaryLimits.total;
   const total = Number(get("MAX_ATTEMPTS") ?? (isProduction ? NaN : maxAttempts));
-  const maxWindow = isProduction ? 60 * 60_000 : 7 * stagingCanaryDayMs;
   if (!/^(?:[a-z0-9]+(?:-[a-z0-9]+)*\.)*ghumioo\.com$/.test(domain) ||
       !sender || sender !== from || !address.safeParse(sender).success || !sender.endsWith(`@${domain}`) ||
       (replyTo !== undefined && !address.safeParse(replyTo).success) ||
       recipients.length > 3 || recipients.some(value => !address.safeParse(value).success) ||
       new Set(recipients).size !== recipients.length || !Number.isSafeInteger(start) || start <= 0 ||
-      !Number.isSafeInteger(end) || end <= start || end - start > maxWindow ||
+      !Number.isSafeInteger(end) || end <= start || end - start > canaryMaxWindowMs ||
       !Number.isInteger(total) || total < 1 || total > maxAttempts) return null;
-  return { recipients: new Set(recipients), sender, replyTo, start, end, total,
+  return { recipients: new Set(recipients), sender, replyTo, start, end, total, lifetimeTotal: maxAttempts,
     origin: isProduction ? productionCanaryOrigin : stagingCanaryOrigin,
     prefix: isProduction ? productionCanaryPrefix : stagingCanaryPrefix,
     invocationLimit: isProduction ? 24 : 120,
-    emailChange: get("CHANGE_WARNING") === "true", postChange: get("CHANGED_NOTICE") === "true" };
+    allowVerify: isProduction,
+    emailChange: isProduction && get("CHANGE_WARNING") === "true",
+    postChange: isProduction && get("CHANGED_NOTICE") === "true" };
 }
 
 export type EmailCanaryPolicy = NonNullable<ReturnType<typeof canaryPolicy>>;

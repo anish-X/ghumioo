@@ -26,6 +26,11 @@ const security = "/account/security";
 
 const expiry = (minutes: number) => new Date(Date.now() + minutes * 60_000);
 
+function registrationAllowed() {
+  const settings = foundationConfig();
+  return Boolean(settings?.registrationEnabled && (!settings.emailCanaryRequired || settings.emailCanary?.policy.allowVerify));
+}
+
 async function accountMailAvailable(client: PoolClient, email: string, emailChange = false) {
   const settings = foundationConfig();
   if (!settings?.emailCanaryRequired) return true;
@@ -37,7 +42,9 @@ async function requireCanaryChallengeDelivery(client: PoolClient, challenge: Cha
   const settings = foundationConfig();
   if (!settings?.emailCanaryRequired) return;
   const policy = settings.emailCanary?.policy;
-  if (!policy?.recipients.has(challenge.destination) || (kind === "email_change" && !policy.emailChange)) {
+  if (!policy?.recipients.has(challenge.destination) ||
+      (kind === "verify" && (!settings.registrationEnabled || !policy.allowVerify)) ||
+      (kind === "email_change" && !policy.emailChange)) {
     throw new FoundationError("forbidden", "This protected account operation is closed.");
   }
   const { rowCount } = await client.query(`SELECT 1 FROM transactional_email
@@ -169,7 +176,7 @@ export async function startRegistration(
   const owned = previous?.email === email ? previous.id : undefined;
   const policy = buildOtpPolicyConfig(process.env);
   const outcome = await transaction(async (client) => {
-    if (!await accountMailAvailable(client, email)) throw new FoundationError("forbidden", "Protected registration is closed for this request.");
+    if (!registrationAllowed() || !await accountMailAvailable(client, email)) throw new FoundationError("forbidden", "Protected registration is closed for this request.");
     const correction = previous?.id && previous.email !== email ? previous : undefined;
     const addresses = correction ? [email, correction.email].sort() : [email];
     for (const address of addresses) await lockEmail(client, address);
@@ -229,7 +236,7 @@ export async function updatePendingRegistrationPhone(
   }
   const phoneMasked = maskPhoneE164(phone.e164);
   const updated = await transaction(async (client) => {
-    if (!await accountMailAvailable(client, previous.email)) throw new FoundationError("forbidden", "Protected registration is closed for this request.");
+    if (!registrationAllowed() || !await accountMailAvailable(client, previous.email)) throw new FoundationError("forbidden", "Protected registration is closed for this request.");
     await lockEmail(client, previous.email);
     const { rowCount } = await client.query(
       `UPDATE auth_challenge
@@ -246,6 +253,7 @@ export async function updatePendingRegistrationPhone(
 }
 
 export async function completeRegistration(token: string, name: string, password: string) {
+  if (!registrationAllowed()) throw new FoundationError("forbidden", "Protected registration is closed for this request.");
   const challenge = await lookup("register", token);
   await validateNewPassword(password);
   const hash = await hashPassword(password);

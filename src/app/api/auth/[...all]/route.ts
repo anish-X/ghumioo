@@ -184,7 +184,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/auth
     if (path === "operator" && (operatorEnvironment(settings)?.mode !== "webauthn" ||
       request.headers.get("host") !== settings.origin.host)) return json(404, "NOT_FOUND");
     if (registrationPaths.has(path) && (!settings.registrationEnabled || (settings.emailCanaryRequired &&
-      (!settings.emailCanary || !await emailCanaryEnabled(settings.emailCanary.policy))))) {
+      (!settings.emailCanary || !settings.emailCanary.policy.allowVerify || !await emailCanaryEnabled(settings.emailCanary.policy))))) {
       return json(403, "REGISTRATION_CLOSED");
     }
     const headers = new Headers(request.headers);

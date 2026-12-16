@@ -73,9 +73,11 @@ async function drain(
     WHERE state = 'queued' AND (expires_at <= now()
       OR (application_origin = $1 AND attempts >= $2 AND available_at <= now()))`,
   [settings.origin.origin, maxAttempts])).rowCount ?? 0;
-  const kinds = canary ? (canary.emailChange
-    ? ["verify", "reset", "email_change", "email_change_requested", ...(canary.postChange ? ["email_changed"] : [])]
-    : ["verify", "reset"]) : null;
+  const kinds = canary ? [
+    ...(canary.allowVerify ? ["verify"] : []),
+    "reset",
+    ...(canary.emailChange ? ["email_change", "email_change_requested", ...(canary.postChange ? ["email_changed"] : [])] : []),
+  ] : null;
   const { rows } = await pool.query<{ id: string; source_id: string | null; kind: Kind; payload: string; attempts: number }>(
     `WITH ready AS (
        SELECT id FROM transactional_email

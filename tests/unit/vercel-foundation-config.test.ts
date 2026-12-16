@@ -95,13 +95,25 @@ const canary = {
   GHUMIOO_STAGING_EMAIL_DISPATCH_HASH: "e".repeat(64),
 } as const;
 
-it("allows only the dedicated staging Resend settings while ordinary SMTP stays disabled", () => {
+it("allows only a recovery-only 60-minute staging Resend canary while registration and ordinary SMTP stay disabled", () => {
   const settings = readFoundationConfig({ ...staging, ...canary });
-  expect(settings).toMatchObject({ staging: true, registrationEnabled: true, smtp: undefined,
+  expect(settings).toMatchObject({ staging: true, registrationEnabled: false, smtp: undefined,
     emailCanary: { smtp: { hostname: "smtp.resend.com", protocol: "smtps:", port: "465" },
-      policy: { sender: canary.GHUMIOO_STAGING_AUTH_EMAIL_FROM, replyTo: canary.GHUMIOO_STAGING_AUTH_EMAIL_REPLY_TO, total: 10 } } });
+      policy: { sender: canary.GHUMIOO_STAGING_AUTH_EMAIL_FROM, replyTo: canary.GHUMIOO_STAGING_AUTH_EMAIL_REPLY_TO,
+        total: 10, lifetimeTotal: 50, allowVerify: false, emailChange: false, postChange: false } } });
+  expect(readFoundationConfig({ ...staging, ...canary, GHUMIOO_STAGING_AUTH_EMAIL_MAX_ATTEMPTS: "1" })).toMatchObject({
+    staging: true, registrationEnabled: false, emailCanary: { policy: { total: 1, lifetimeTotal: 50, allowVerify: false } },
+  });
   for (const override of [{ GHUMIOO_STAGING_AUTH_EMAIL_MAX_ATTEMPTS: "51" },
-    { GHUMIOO_STAGING_AUTH_EMAIL_END_MS: "1800900000000" }, { GHUMIOO_STAGING_RESEND_KEY: undefined },
+    { GHUMIOO_STAGING_AUTH_EMAIL_MAX_ATTEMPTS: "0" },
+    { GHUMIOO_STAGING_AUTH_EMAIL_END_MS: "1800003600001" },
+    { GHUMIOO_STAGING_AUTH_EMAIL_END_MS: "1800000000000" },
+    { GHUMIOO_STAGING_AUTH_EMAIL_END_MS: "1799999999999" },
+    { GHUMIOO_STAGING_AUTH_EMAIL_END_MS: "1800900000000" },
+    { GHUMIOO_STAGING_AUTH_EMAIL_CHANGE_WARNING: "true" },
+    { GHUMIOO_STAGING_AUTH_EMAIL_CHANGED_NOTICE: "true" },
+    { AUTH_REGISTRATION_ENABLED: "true" },
+    { GHUMIOO_STAGING_RESEND_KEY: undefined },
     { GHUMIOO_STAGING_AUTH_EMAIL_FROM: "accounts@example.test" }, { GHUMIOO_STAGING_EMAIL_DISPATCH_HASH: "weak" },
     { GHUMIOO_STAGING_AUTH_EMAIL_DOMAIN: "ghumioo.com" }, { GHUMIOO_STAGING_AUTH_EMAIL_REPLY_TO: undefined },
     { GHUMIOO_STAGING_AUTH_EMAIL_RECIPIENTS: "one@example.test,ONE@example.test" },
@@ -133,7 +145,12 @@ it("requires a finite, separately configured production canary and keeps public 
   });
   expect(readFoundationConfig({ ...production, ...canary })).toMatchObject({
     emailCanaryRequired: true, registrationEnabled: false,
-    emailCanary: { policy: { origin: production.BETTER_AUTH_URL, prefix: "production-email-canary:v1:", invocationLimit: 24, total: 12 } },
+    emailCanary: { policy: { origin: production.BETTER_AUTH_URL, prefix: "production-email-canary:v1:",
+      invocationLimit: 24, total: 12, lifetimeTotal: 12, allowVerify: true } },
+  });
+  expect(readFoundationConfig({ ...production, ...canary, AUTH_REGISTRATION_ENABLED: "true" })).toMatchObject({
+    emailCanaryRequired: true, registrationEnabled: true,
+    emailCanary: { policy: { allowVerify: true } },
   });
   for (const override of [
     { VERCEL_TARGET_ENV: "preview" }, { BETTER_AUTH_URL: "https://ghumioo.vercel.app" },

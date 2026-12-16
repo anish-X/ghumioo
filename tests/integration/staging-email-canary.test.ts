@@ -64,19 +64,26 @@ async function fixture(to: string, subject = to, kind: "verify" | "reset" = "ver
     link: `https://staging.ghumioo.com/${kind === "verify" ? "verify-email/confirm" : "reset-password"}#${token}` };
 }
 
-async function enable() {
-  await database().query(`INSERT INTO "rateLimit" (id, key, count, "lastRequest") VALUES ($1, $1, 1, $2)`, [`${namespace}enabled`, start]);
+async function enable(windowStart = start) {
+  await database().query(
+    `INSERT INTO "rateLimit" (id, key, count, "lastRequest") VALUES ($1, $1, 1, $2)
+     ON CONFLICT (id) DO UPDATE SET count = 1, "lastRequest" = EXCLUDED."lastRequest"`,
+    [`${namespace}enabled`, windowStart],
+  );
 }
 
-test("suppresses missing consent scope, unrelated destinations, sender substitution and historical messages", async () => {
+test("suppresses missing consent scope, registration verify mail, unrelated destinations, sender substitution and historical messages", async () => {
   expect(stagingEmailCanary({ ...env, VERCEL_TARGET_ENV: "production" }, smtp, sender)).toBeNull();
   expect(stagingEmailCanary({ ...env, GHUMIOO_STAGING_AUTH_EMAIL_RECIPIENTS: "" }, smtp, sender)).toBeNull();
+  expect(stagingEmailCanary({ ...env, GHUMIOO_STAGING_AUTH_EMAIL_END_MS: String(start + 3_600_001) }, smtp, sender)).toBeNull();
   expect(stagingEmailCanary(env, smtp, "other@ghumioo.com")).toBeNull();
   expect(stagingEmailCanary(env, new URL("smtps://resend:fixture-only@smtp.example.test"), sender)).toBeNull();
-  const msg = await fixture(inboxes[0]!);
+  const verifyMsg = await fixture(inboxes[0]!, inboxes[0]!, "verify");
+  const msg = await fixture(inboxes[0]!, randomUUID(), "reset");
   const send = vi.fn();
-  for (const altered of [{ to: "outside@example.test" }, { link: "https://ghumioo.com/verify-email/confirm" },
-    { queuedAt: start - 1 }, { kind: "invitation" }]) {
+  expect(await deliverCanaryMail(canary, verifyMsg, send)).toBe("suppressed");
+  for (const altered of [{ to: "outside@example.test" }, { link: "https://ghumioo.com/reset-password" },
+    { queuedAt: start - 1 }, { kind: "invitation" }, { kind: "password_changed" }]) {
     expect(await deliverCanaryMail(canary, { ...msg, ...altered }, send)).toBe("suppressed");
   }
   expect(await deliverCanaryMail(canary, msg, send)).toBe("paused");
@@ -125,15 +132,28 @@ test("per-account limits survive a destination change and the lifetime cap preve
   expect(send).toHaveBeenCalledTimes(9);
 });
 
-test("duplicate invocations are fenced, pause blocks admission and a replaced link cannot dispatch", async () => {
+test("duplicate invocations are fenced, pause and window boundaries block admission and a replaced link cannot dispatch", async () => {
   await enable();
   const nonce = randomUUID();
   expect((await Promise.all([reserveEmailCanaryInvocation(canary, nonce), reserveEmailCanaryInvocation(canary, nonce)])).sort())
     .toEqual([false, true]);
   expect(await reserveEmailCanaryInvocation({ ...canary, end: Date.now() - 1 }, randomUUID())).toBe(false);
-  const first = await fixture(inboxes[0]!);
-  const second = await fixture(inboxes[1]!);
+  const futureStart = Date.now() + 60_000;
+  const futureCanary = stagingEmailCanary({
+    ...env,
+    GHUMIOO_STAGING_AUTH_EMAIL_START_MS: String(futureStart),
+    GHUMIOO_STAGING_AUTH_EMAIL_END_MS: String(futureStart + 3_600_000),
+  }, smtp, sender)!;
+  expect(await emailCanaryEnabled(futureCanary)).toBe(false);
+  expect(await reserveEmailCanaryInvocation(futureCanary, randomUUID())).toBe(false);
+  const first = await fixture(inboxes[0]!, randomUUID(), "reset");
+  const second = await fixture(inboxes[1]!, randomUUID(), "reset");
   const send = vi.fn(async () => undefined);
+  await enable(futureStart);
+  expect(await emailCanaryEnabled(futureCanary)).toBe(false);
+  expect(await reserveEmailCanaryInvocation(futureCanary, randomUUID())).toBe(false);
+  expect(await deliverCanaryMail(futureCanary, { ...first, queuedAt: futureStart + 1_000 }, send)).toBe("paused");
+  await enable(start);
   expect(await deliverCanaryMail(canary, { ...first, link: second.link }, send)).toBe("suppressed");
   let began!: () => void;
   let finish!: () => void;
@@ -146,6 +166,93 @@ test("duplicate invocations are fenced, pause blocks admission and a replaced li
   finish();
   expect(await inFlight).toBe("accepted");
   expect(send).not.toHaveBeenCalled();
+});
+
+test("enforces an independent per-window attempt cap while preserving the historical lifetime counter and 50-attempt ceiling", async () => {
+  await database().query(
+    `INSERT INTO "rateLimit" (id, key, count, "lastRequest") VALUES ($1, $1, 7, $2)`,
+    [`${namespace}total`, start - 10_000],
+  );
+  await enable(start);
+  const oneAttemptEnv = { ...env, GHUMIOO_STAGING_AUTH_EMAIL_MAX_ATTEMPTS: "1" };
+  const windowed = stagingEmailCanary(oneAttemptEnv, smtp, sender)!;
+  expect(await emailCanaryEnabled(windowed, inboxes[0])).toBe(true);
+
+  const resetMsg = await fixture(inboxes[0]!, randomUUID(), "reset");
+  const send = vi.fn(async () => undefined);
+  const concurrent = await Promise.all(
+    Array.from({ length: 5 }, () => deliverCanaryMail(windowed, { ...resetMsg, id: randomUUID() }, send)),
+  );
+  expect(concurrent.filter(outcome => outcome === "accepted")).toHaveLength(1);
+  expect(concurrent.filter(outcome => outcome === "budget")).toHaveLength(4);
+  expect(send).toHaveBeenCalledTimes(1);
+
+  const lifetimeRow = await database().query<{ count: number }>(
+    `SELECT count FROM "rateLimit" WHERE id = $1`, [`${namespace}total`],
+  );
+  const windowRow = await database().query<{ count: number }>(
+    `SELECT count FROM "rateLimit" WHERE id = $1`, [`${namespace}window:${start}`],
+  );
+  expect(lifetimeRow.rows[0]?.count).toBe(8);
+  expect(windowRow.rows[0]?.count).toBe(1);
+
+  // Re-deriving policy from env (simulated process restart / redeploy) still enforces the durable window cap.
+  const restarted = stagingEmailCanary(oneAttemptEnv, smtp, sender)!;
+  expect(await emailCanaryEnabled(restarted, inboxes[0])).toBe(false);
+  expect(await deliverCanaryMail(restarted, { ...resetMsg, id: randomUUID() }, send)).toBe("budget");
+  expect(send).toHaveBeenCalledTimes(1);
+
+  // Explicit rejection and ambiguous failure consume the window budget without releasing it.
+  const nextStart = start + 1_000;
+  await enable(nextStart);
+  const rejectedWindow = stagingEmailCanary({
+    ...oneAttemptEnv,
+    GHUMIOO_STAGING_AUTH_EMAIL_START_MS: String(nextStart),
+    GHUMIOO_STAGING_AUTH_EMAIL_END_MS: String(nextStart + 3_600_000),
+  }, smtp, sender)!;
+  expect(await deliverCanaryMail(rejectedWindow, { ...resetMsg, id: randomUUID(), queuedAt: nextStart + 1_000 }, async () => "rejected"))
+    .toBe("rejected");
+  expect(await deliverCanaryMail(rejectedWindow, { ...resetMsg, id: randomUUID(), queuedAt: nextStart + 1_000 }, send))
+    .toBe("budget");
+
+  const uncertainStart = start + 2_000;
+  await enable(uncertainStart);
+  const uncertainWindow = stagingEmailCanary({
+    ...oneAttemptEnv,
+    GHUMIOO_STAGING_AUTH_EMAIL_START_MS: String(uncertainStart),
+    GHUMIOO_STAGING_AUTH_EMAIL_END_MS: String(uncertainStart + 3_600_000),
+  }, smtp, sender)!;
+  const quarantined = { ...resetMsg, id: randomUUID(), queuedAt: uncertainStart + 1_000 };
+  expect(await deliverCanaryMail(uncertainWindow, quarantined, async () => { throw new Error("timeout"); })).toBe("uncertain");
+  expect(await deliverCanaryMail(uncertainWindow, quarantined, send)).toBe("repeated");
+  expect(await deliverCanaryMail(uncertainWindow, { ...quarantined, id: randomUUID() }, send)).toBe("budget");
+  expect(send).toHaveBeenCalledTimes(1);
+
+  // Lifetime ceiling of 50 remains effective across distinct activation windows.
+  await database().query(`UPDATE "rateLimit" SET count = 49 WHERE id = $1`, [`${namespace}total`]);
+  const ceilingStart = start + 3_000;
+  await enable(ceilingStart);
+  const ceilingWindow = stagingEmailCanary({
+    ...env,
+    GHUMIOO_STAGING_AUTH_EMAIL_START_MS: String(ceilingStart),
+    GHUMIOO_STAGING_AUTH_EMAIL_END_MS: String(ceilingStart + 3_600_000),
+    GHUMIOO_STAGING_AUTH_EMAIL_MAX_ATTEMPTS: "5",
+  }, smtp, sender)!;
+  expect(await deliverCanaryMail(ceilingWindow, { ...resetMsg, id: randomUUID(), queuedAt: ceilingStart + 1_000 }, send))
+    .toBe("accepted");
+  expect(await deliverCanaryMail(ceilingWindow, { ...resetMsg, id: randomUUID(), queuedAt: ceilingStart + 1_000 }, send))
+    .toBe("budget");
+  const afterCeilingStart = start + 4_000;
+  await enable(afterCeilingStart);
+  const afterCeilingWindow = stagingEmailCanary({
+    ...oneAttemptEnv,
+    GHUMIOO_STAGING_AUTH_EMAIL_START_MS: String(afterCeilingStart),
+    GHUMIOO_STAGING_AUTH_EMAIL_END_MS: String(afterCeilingStart + 3_600_000),
+  }, smtp, sender)!;
+  expect(await emailCanaryEnabled(afterCeilingWindow, inboxes[0])).toBe(false);
+  expect(await deliverCanaryMail(afterCeilingWindow, { ...resetMsg, id: randomUUID(), queuedAt: afterCeilingStart + 1_000 }, send))
+    .toBe("budget");
+  expect(send).toHaveBeenCalledTimes(2);
 });
 
 test("email change needs explicit prior-address authorization and acceptance of the warning first", async () => {

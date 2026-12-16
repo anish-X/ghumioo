@@ -31,7 +31,11 @@ async function activeWindow(canary: EmailCanaryPolicy, client?: PoolClient, lock
 function buckets(canary: EmailCanaryPolicy, now: number, recipient?: string, account?: string): [string, number][] {
   const day = dayBucket(now);
   const { prefix } = canary;
-  const entries: [string, number][] = [[`${prefix}total`, canary.total], [`${prefix}day:${day}`, stagingCanaryLimits.day]];
+  const entries: [string, number][] = [
+    [`${prefix}total`, canary.lifetimeTotal ?? stagingCanaryLimits.total],
+    [`${prefix}window:${canary.start}`, canary.total],
+    [`${prefix}day:${day}`, stagingCanaryLimits.day],
+  ];
   if (recipient) entries.push([`${prefix}recipient:${day}:${fingerprint(prefix, recipient)}`, stagingCanaryLimits.recipient]);
   if (account) entries.push([`${prefix}account:${day}:${fingerprint(prefix, account)}`, stagingCanaryLimits.account]);
   return entries;
@@ -70,6 +74,7 @@ export async function deliverCanaryMail(canary: EmailCanaryPolicy, mail: Mail, s
   const changed = kind === "email_changed";
   if ((!changed && !Object.hasOwn(kindByPurpose, kind)) || !canary.recipients.has(recipient) || !source ||
       !queuedAt || queuedAt < canary.start || queuedAt >= canary.end) return "suppressed";
+  if (kind === "verify" && !canary.allowVerify) return "suppressed";
   const warning = kind === "email_change_requested";
   if ((warning || kind === "email_change") && !canary.emailChange) return "suppressed";
   const notice = changed || warning;

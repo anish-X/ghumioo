@@ -16,7 +16,7 @@ export async function accountAvailability(host: string | null) {
     }
     await database().query(`SELECT transactional_email.application_origin FROM "user", "session", account, "rateLimit", auth_challenge, transactional_email WHERE false`);
     const registrationEnabled = settings.emailCanaryRequired
-      ? Boolean(settings.registrationEnabled && settings.emailCanary && await emailCanaryEnabled(settings.emailCanary.policy))
+      ? Boolean(settings.registrationEnabled && settings.emailCanary?.policy.allowVerify && await emailCanaryEnabled(settings.emailCanary.policy))
       : settings.registrationEnabled;
     return { enabled: true, registrationEnabled } as const;
   } catch (error) {

@@ -170,5 +170,5 @@ export function readFoundationConfig(env: NodeJS.ProcessEnv) {
   return { database, origin, smtp, local, demo, preview, vercel, staging, isolatedTest, emailCanary,
     emailCanaryRequired,
     registrationEnabled: env.GHUMIOO_OTP_EXECUTION_MODE !== "hosted-rehearsal" &&
-      (local || Boolean(stagingCanary) || (env.AUTH_REGISTRATION_ENABLED === "true" && (!emailCanaryRequired || Boolean(emailCanary)))), ...settings };
+      (local || (env.AUTH_REGISTRATION_ENABLED === "true" && (!emailCanaryRequired || Boolean(emailCanary)))), ...settings };
 }
