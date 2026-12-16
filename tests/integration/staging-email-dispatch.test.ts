@@ -14,7 +14,7 @@ const token = randomBytes(32).toString("base64url");
 
 vi.mock("@/server/database/environment", () => ({
   foundationConfig: () => ({
-    staging: true, vercel: true, database: isolatedTestDatabase(process.env.TEST_DATABASE_URL),
+    staging: true, vercel: true, emailCanaryRequired: true, database: isolatedTestDatabase(process.env.TEST_DATABASE_URL),
     origin: new URL(fixture.origin), AUTH_FROM_EMAIL: "baseline@example.test",
     AUTH_MAIL_KEY: "e".repeat(64), BETTER_AUTH_SECRET: "a".repeat(64),
     emailCanary: {
@@ -57,7 +57,7 @@ test.each([
   fixture.origin = origin;
   vi.stubEnv("VERCEL_TARGET_ENV", stage);
   const legacySecret = "c".repeat(64);
-  vi.stubEnv("CRON_SECRET", stage === "production" ? legacySecret : undefined);
+  vi.stubEnv("CRON_SECRET", legacySecret);
   expect((await GET(new Request(`${fixture.origin}/api/internal/email`, {
     headers: { authorization: `Bearer ${legacySecret}`, host: new URL(origin).host },
   }))).status).toBe(404);

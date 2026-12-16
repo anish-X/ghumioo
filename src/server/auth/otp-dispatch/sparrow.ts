@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { domesticNepalMobile, matchesMobileOtpMessage, renderMobileOtp } from "./template";
+import { domesticNepalMobile, matchesMobileOtpMessage, mobileOtpTemplate, renderMobileOtp } from "./template";
 
 const sendEndpoint = "https://api.sparrowsms.com/v2/sms/";
 const creditEndpoint = "https://api.sparrowsms.com/v2/credit/";
@@ -53,6 +53,8 @@ export type SparrowMockResult =
   | { status: "accepted"; code: "queued" }
   | { status: "rejected"; code: Rejection }
   | { status: "ambiguous"; code: Ambiguous };
+
+type LiveSparrowResult = SparrowMockResult | { status: "unavailable"; code: "disabled" | "configuration" | "invalid_message" };
 
 const errorResponse = z.strictObject({ response_code: z.number().int(), response: z.string().min(1).max(512) });
 const sendResponse = z.strictObject({
@@ -111,11 +113,70 @@ export function dispatchSparrowMock(request: SparrowRequest, fixture: SparrowMoc
       !matchesMobileOtpMessage(text)) {
     throw new Error("Invalid Sparrow mock-only request.");
   }
-  const result = decode(fixture);
+  return classifySparrowSend(fixture);
+}
+
+function classifySparrowSend(exchange: SparrowMockExchange): SparrowMockResult {
+  const result = decode(exchange);
   if (!result.ok) return { status: "ambiguous", code: result.code };
   if (result.status === 200 && sendResponse.safeParse(result.body).success) return { status: "accepted", code: "queued" };
   const code = result.status === 403 ? rejection(result.body) : undefined;
   return code ? { status: "rejected", code } : { status: "ambiguous", code: "unrecognized_response" };
+}
+
+async function readBoundedResponse(response: Response) {
+  const reader = response.body?.getReader();
+  if (!reader) return "";
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let text = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) return text + decoder.decode();
+      bytes += value.byteLength;
+      if (bytes > maxResponseBytes) {
+        await reader.cancel();
+        return null;
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+// Transport only. A live worker must claim, admit and fence a single approved OTP before calling it.
+export async function sendSparrowOtp(
+  e164: string, otp: string, env: Readonly<Record<string, string | undefined>> = process.env, request = fetch,
+): Promise<LiveSparrowResult> {
+  if (env.GHUMIOO_LIVE_OTP_DELIVERY !== "true") return { status: "unavailable", code: "disabled" };
+  const token = env.SPARROW_SMS_TOKEN;
+  const sender = env.GHUMIOO_SPARROW_OTP_SENDER;
+  if (!token || token.trim() !== token || !/^[\x21-\x7e]{1,512}$/.test(token) || token === mockToken || !sender || /^demo$/i.test(sender) ||
+      !/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,31}$/.test(sender) || sender.trim() !== sender) {
+    return { status: "unavailable", code: "configuration" };
+  }
+  const to = domesticNepalMobile(e164);
+  if (!to || otp.length !== 6 || !/^[0-9]{6}$/.test(otp)) return { status: "unavailable", code: "invalid_message" };
+  const text = renderMobileOtp(otp, mobileOtpTemplate, mobileOtpTemplate.segmentBudget);
+  const signal = AbortSignal.timeout(timeoutMs);
+  try {
+    const response = await request(sendEndpoint, {
+      method: "POST", redirect: "error", cache: "no-store", signal,
+      body: new URLSearchParams({ token, from: sender, to, text }),
+    });
+    if (response.status === 429) {
+      await response.body?.cancel();
+      return { status: "ambiguous", code: "throttled" };
+    }
+    const body = await readBoundedResponse(response);
+    return body === null ? { status: "ambiguous", code: "unrecognized_response" }
+      : classifySparrowSend({ kind: "http", status: response.status, body });
+  } catch (error) {
+    const timedOut = signal.aborted || (error instanceof DOMException && error.name === "TimeoutError");
+    return { status: "ambiguous", code: timedOut ? "timeout" : "connection_lost" };
+  }
 }
 
 export function readSparrowBalanceMock(request: SparrowRequest, fixture: SparrowMockExchange) {

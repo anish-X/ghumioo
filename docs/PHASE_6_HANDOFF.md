@@ -1,5 +1,9 @@
 # Ghumioo Phase 6 local handoff
 
+## Launch Phase 1F · Hosted integration
+
+**16 December 2026, Nepal time.** Clean intake `9ea7b16` contains Phase 1E. Neon MFA enforcement, the historical staging clone's 001–034 state, and two-way password isolation for both inherited logins were verified. The temporary branch and compute were removed. Exact historical timestamp semantics remain unconfirmed. Staging still uses the original protected artifact. Canonical DNS resolves, and owner-side certificate issuance is pending. Existing staging SMTP, cron and Sparrow keys are incompatible with the pinned protected source. The next release needs the bounded canary configuration and authorized recipient, with the public registration and supplier worker gates closed. Added a local Sparrow OTP transport without connecting it to a hosted worker. [Completion and host verification](production/launch/phase-1F-hosted-integration/00_COMPLETION_AND_FINDINGS.md)
+
 ## Launch Phase 1E execution
 
 **16 December 2026, Nepal time.** Neon settings and the Vercel project budget have been applied. The apex and www project mappings are attached and await external DNS. Protected staging remains at 001–034 on its original deployment. The candidate is still 4a58f562. Finish the isolated provider recovery and cleanup before requesting the reserved staging migration and runtime grants. The staged firewall change has its own Vercel confirmation step. Local WebAuthn, supplier boundaries, limited contact policy and production canary changes are separate from the staging candidate. [Execution and next actions](production/launch/phase-1E-execution/00_EXECUTION_STATUS.md)

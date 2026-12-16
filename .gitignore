@@ -170,3 +170,7 @@ references/
 /docs/production/launch/phase-1E-execution/evidence/*
 !/docs/production/launch/phase-1E-execution/evidence/*-operator-enrollment.png
 !/docs/production/launch/phase-1E-execution/evidence/tablet-operator-verification-required.png
+
+!/docs/production/launch/phase-1F-hosted-integration/
+/docs/production/launch/phase-1F-hosted-integration/*
+!/docs/production/launch/phase-1F-hosted-integration/*.md

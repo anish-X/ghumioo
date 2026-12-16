@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { buildSparrowBalanceMockRequest, buildSparrowOtpMockRequest, dispatchSparrowMock, readSparrowBalanceMock } from "@/server/auth/otp-dispatch/sparrow";
+import { buildSparrowBalanceMockRequest, buildSparrowOtpMockRequest, dispatchSparrowMock, readSparrowBalanceMock, sendSparrowOtp } from "@/server/auth/otp-dispatch/sparrow";
 import { mobileOtpTemplate } from "@/server/auth/otp-dispatch/template";
 
 vi.mock("server-only", () => ({}));
@@ -79,4 +79,54 @@ test("keeps send and credit fixtures offline and rejects request mutations", () 
   altered.body.set("token", "different-fixture");
   expect(() => dispatchSparrowMock(altered)).toThrow();
   expect(fetch).not.toHaveBeenCalled();
+});
+
+const liveFixture = {
+  GHUMIOO_LIVE_OTP_DELIVERY: "true",
+  SPARROW_SMS_TOKEN: "fixture-only-never-sent",
+  GHUMIOO_SPARROW_OTP_SENDER: "ApprovedFixture",
+};
+
+test("requires explicit live configuration and posts a single Nepal OTP without putting the credential in the URL", async () => {
+  const request = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(queued));
+  expect(await sendSparrowOtp(destination, "012345", { ...liveFixture, GHUMIOO_LIVE_OTP_DELIVERY: undefined }, request))
+    .toEqual({ status: "unavailable", code: "disabled" });
+  expect(await sendSparrowOtp(destination, "012345", { ...liveFixture, GHUMIOO_SPARROW_OTP_SENDER: "Demo" }, request))
+    .toEqual({ status: "unavailable", code: "configuration" });
+  expect(await sendSparrowOtp("+12025550142", "012345", liveFixture, request))
+    .toEqual({ status: "unavailable", code: "invalid_message" });
+  expect(await sendSparrowOtp(destination, "012345\n", liveFixture, request))
+    .toEqual({ status: "unavailable", code: "invalid_message" });
+  expect(request).not.toHaveBeenCalled();
+
+  expect(await sendSparrowOtp(destination, "012345", liveFixture, request)).toEqual({ status: "accepted", code: "queued" });
+  expect(request).toHaveBeenCalledExactlyOnceWith("https://api.sparrowsms.com/v2/sms/", expect.objectContaining({
+    method: "POST", redirect: "error", cache: "no-store", signal: expect.any(AbortSignal),
+  }));
+  const body = request.mock.calls[0]?.[1]?.body;
+  expect(body instanceof URLSearchParams && Object.fromEntries(body)).toEqual({
+    token: liveFixture.SPARROW_SMS_TOKEN, from: liveFixture.GHUMIOO_SPARROW_OTP_SENDER, to: "9800000042",
+    text: "Your Ghumioo verification code is 012345. Valid for 5 minutes. Do not share this code with anyone.",
+  });
+});
+
+test("classifies live provider errors without returning the body or retrying", async () => {
+  const request = vi.fn<typeof fetch>();
+  const cases = [
+    [Response.json({ response_code: 1001, response: "private" }, { status: 403 }), "rejected", "ip_restricted"],
+    [Response.json({ response_code: 1002, response: "private" }, { status: 403 }), "rejected", "authentication"],
+    [Response.json({ response_code: 1008, response: "private" }, { status: 403 }), "rejected", "invalid_sender"],
+    [Response.json({ response_code: 1013, response: "private" }, { status: 403 }), "rejected", "insufficient_credits"],
+    [new Response("private", { status: 429 }), "ambiguous", "throttled"],
+    [new Response("x".repeat(4097)), "ambiguous", "unrecognized_response"],
+    [new Response("private", { status: 502 }), "ambiguous", "unrecognized_response"],
+  ] as const;
+  for (const [response, status, code] of cases) {
+    request.mockResolvedValueOnce(response);
+    expect(await sendSparrowOtp(destination, "012345", liveFixture, request)).toEqual({ status, code });
+  }
+  request.mockRejectedValueOnce(new DOMException("private", "TimeoutError")).mockRejectedValueOnce(new Error("private"));
+  expect(await sendSparrowOtp(destination, "012345", liveFixture, request)).toEqual({ status: "ambiguous", code: "timeout" });
+  expect(await sendSparrowOtp(destination, "012345", liveFixture, request)).toEqual({ status: "ambiguous", code: "connection_lost" });
+  expect(request).toHaveBeenCalledTimes(cases.length + 2);
 });

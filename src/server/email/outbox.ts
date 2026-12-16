@@ -31,6 +31,11 @@ const escape = (text: string) => text.replace(/[&<>"']/g, (character) => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 })[character] ?? character);
 
+function smtpFailureStatus(error: unknown) {
+  const value = error && typeof error === "object" && "responseCode" in error ? error.responseCode : undefined;
+  return typeof value === "number" && Number.isInteger(value) && value >= 400 && value < 600 ? value : undefined;
+}
+
 export async function queueMail(client: PoolClient, kind: Kind, message: Mail, expiresAt: Date, source?: string) {
   const id = randomUUID();
   await client.query(
@@ -97,6 +102,7 @@ async function drain(
       const sender = canary?.sender ?? settings.AUTH_FROM_EMAIL;
       let providerStartedAt: number | undefined;
       let providerFinishedAt: number | undefined;
+      let smtpStatus: number | undefined;
       const send = async () => {
         if (canary) providerStartedAt = Date.now();
         try {
@@ -112,8 +118,8 @@ async function drain(
             throw new Error("SMTP recipient acceptance was not confirmed");
           }
         } catch (error) {
-          const responseCode = (error as { responseCode?: number }).responseCode;
-          if (canary && typeof responseCode === "number" && Number.isInteger(responseCode) && responseCode >= 400 && responseCode < 600) {
+          smtpStatus = smtpFailureStatus(error);
+          if (canary && smtpStatus !== undefined) {
             return "rejected" as const;
           }
           throw error;
@@ -131,6 +137,9 @@ async function drain(
         }
         if (outcome !== "accepted") {
           const state = outcome === "uncertain" || outcome === "repeated" || outcome === "rejected" ? "failed" : "cancelled";
+          if (outcome === "rejected" || outcome === "uncertain") {
+            console.warn("Email canary provider outcome.", { id, kind, outcome, smtpStatus });
+          }
           await pool.query(`UPDATE transactional_email SET state = $3, payload = NULL, updated_at = now()
             WHERE id = $1 AND attempts = $2 AND state = 'queued'`, [id, attempts, state]);
           return;
@@ -139,8 +148,8 @@ async function drain(
         await send();
       }
     } catch (error) {
-      const smtpCode = (error as { responseCode?: number }).responseCode;
-      const terminal = Boolean(canary) || attempts >= maxAttempts || (typeof smtpCode === "number" && smtpCode >= 500 && smtpCode < 600);
+      const smtpStatus = smtpFailureStatus(error);
+      const terminal = Boolean(canary) || attempts >= maxAttempts || (smtpStatus !== undefined && smtpStatus >= 500);
       await pool.query(
         `UPDATE transactional_email SET state = CASE WHEN $3 THEN 'failed' ELSE 'queued' END,
            payload = CASE WHEN $3 THEN NULL ELSE payload END, updated_at = now(),
@@ -148,7 +157,7 @@ async function drain(
          WHERE id = $1 AND attempts = $2 AND state = 'queued'`,
         [id, attempts, terminal, Math.min(15 * 2 ** (attempts - 1), 240)],
       );
-      console.warn("Transactional email dispatch failed.", { id, kind, attempts, terminal });
+      console.warn("Transactional email dispatch failed.", { id, kind, attempts, terminal, smtpStatus });
       return;
     }
     await pool.query(

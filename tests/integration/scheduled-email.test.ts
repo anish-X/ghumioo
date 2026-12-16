@@ -70,7 +70,13 @@ test("retries temporary failures with the same provider key, erases final payloa
   )).rows[0];
   sendMail.mockRejectedValueOnce(Object.assign(new Error("Private provider detail"), { responseCode: 450 }));
   const bearer = `Bearer ${secret}`;
+  const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
   const first = await runJob(bearer);
+  const warnings = warning.mock.calls.slice();
+  warning.mockRestore();
+  expect(warnings).toEqual([["Transactional email dispatch failed.", {
+    id: expect.any(String), kind: "verify", attempts: 1, terminal: false, smtpStatus: 450,
+  }]]);
   expect(first.headers.get("cache-control")).toBe("private, no-store");
   expect(await first.json()).toMatchObject({ ok: true, claimed: 1 });
   expect(await lookup(source)).toMatchObject({ state: "queued", attempts: 1 });

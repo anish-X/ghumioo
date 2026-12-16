@@ -69,6 +69,7 @@ it.each([
   [{ BETTER_AUTH_URL: "https://ghumioo.vercel.app" }, /BETTER_AUTH_URL/],
   [{ SMTP_URL: hosted.SMTP_URL }, /SMTP_URL/],
   [{ CRON_SECRET: hosted.CRON_SECRET }, /CRON_SECRET/],
+  [{ SPARROW_SMS_TOKEN: "placeholder" }, /SPARROW_SMS_TOKEN/],
   [{ RESEND_API_KEY: "placeholder" }, /RESEND_API_KEY/],
   [{ TEST_PROVISION_DATABASE_URL: "placeholder" }, /TEST_PROVISION_DATABASE_URL/],
   [{ MIGRATION_DATABASE_URL: "placeholder" }, /MIGRATION_DATABASE_URL/],
