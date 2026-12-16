@@ -1,5 +1,11 @@
 # Ghumioo Phase 6 local handoff
 
+## Phase 6.3R.3B.1C.2 protected staging release
+
+**15 December 2026, Nepal time. Checkpoint A completed read-only inspection and local preparation. Hosted recovery, migration and deployment are NO-GO.** The accepted release commit is `4a58f562a14ff17fd5aed1d14a42336a44b53be8`. The frozen lockfile, production build and 36 focused tests passed. Staging remains at Neon ledger 001–034 with the restricted pool, paused email canary and one retained notice. Vercel reports the same protected staging alias and production deployment IDs. The Free-plan recovery window is configured for six hours. The oldest usable point and a protected recovery target remain unverified. Source attribution for the existing CLI staging artifact remains unresolved. Archived revision `c5a34964` is the independently verified local fallback candidate.
+
+The next step is owner review of an existing protected, zero-additional-cost recovery target and separately authorized rehearsal, followed by fallback acceptance and distinct migration and deployment gates. There were zero hosted changes, deliveries, credits or additional spend. [Owner decision packet](production/phase-6/6.3R3B1C2-protected-staging-release/00_COMPLETION_AND_FINDINGS.md)
+
 ## Reviewed checkpoint
 
 13 December 2026, Nepal time. Phase 6.3R.1A records local acceptance of mandatory contact verification (`98d89a27d27318b3c1e4ca16b63ef1158993e109`), supplier notification management (`96fd8664dec795f5f55afdff84d0629ba2f35842`) and the committed remediation (`440be0df55412664a0338dca75071d455389c13d`). The remediation review covered all 29 paths between the latter two revisions. The reviewed candidate tree is `6f5de43b61784a869c04e2a3b8a4630810858a3c`. The latest independently documented historical acceptance before this checkpoint was `a495037`. See the [recovery record](RECOVERY_PROGRESS.md#phase-63r1a-final-owner-acceptance-and-git-closure).

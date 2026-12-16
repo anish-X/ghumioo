@@ -152,3 +152,7 @@ references/
 !/docs/production/phase-6/6.3R3B1C1-hosted-otp-rehearsal/
 /docs/production/phase-6/6.3R3B1C1-hosted-otp-rehearsal/*
 !/docs/production/phase-6/6.3R3B1C1-hosted-otp-rehearsal/*.md
+
+!/docs/production/phase-6/6.3R3B1C2-protected-staging-release/
+/docs/production/phase-6/6.3R3B1C2-protected-staging-release/*
+!/docs/production/phase-6/6.3R3B1C2-protected-staging-release/*.md
