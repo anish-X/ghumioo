@@ -303,7 +303,7 @@ export async function startReset(email: string, next: string) {
   await transaction(async (client) => {
     if (!await stagingAccountMailAvailable(client, email)) return;
     if (!await allowAuthAttempt("request-password-reset", "destination", email, 1, 60, client)
-      || !await allowAuthAttempt("reset-hour", "destination", email, 5, 3600, client)) return;
+      || !await allowAuthAttempt("reset-hour", "destination", email, 3, 3600, client)) return;
     const user = await findUser(client, email, "email");
     if (user?.emailVerified && user.status === "active") {
       await issue(client, "reset", user.id, user.email, { next }, expiry(30));

@@ -165,6 +165,32 @@ describe("database-backed authentication", () => {
     await expect(readProfile(renewed.session)).rejects.toMatchObject({ code: "unauthenticated" });
   });
 
+  test("admits three recovery requests per destination per hour without disclosing account status", async () => {
+    const [known, unknown] = [(await app.provision()).email, fixtureAddress()];
+    for (const email of [known, unknown]) {
+      const minuteKey = "auth-v1:" + createHmac("sha256", authKey("limits"))
+        .update(JSON.stringify(["request-password-reset", "destination", email])).digest("hex");
+      const challengeId = async () => (await app.admin.query<{ id: string }>(
+        "SELECT id FROM auth_challenge WHERE purpose = 'reset' AND destination = $1", [email],
+      )).rows[0]?.id;
+      let previous: string | undefined;
+      for (let attempt = 1; attempt <= 4; attempt++) {
+        await app.admin.query('UPDATE "rateLimit" SET "lastRequest" = 0 WHERE key = $1', [minuteKey]);
+        const response = await app.authPost("request-password-reset", { email }, app.newIp());
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({ status: true });
+        const current = await challengeId();
+        if (email === known && attempt <= 3) {
+          expect(current).toBeDefined();
+          expect(current).not.toBe(previous);
+        } else {
+          expect(current).toBe(previous);
+        }
+        previous = current;
+      }
+    }
+  });
+
   test("sends local recovery mail, constrains callbacks, revokes sessions and applies PostgreSQL throttling", async () => {
     const person = await app.provision();
     const reset = await app.authPost("request-password-reset", { email: person.email, next: "https://untrusted.example" }, person.ip);

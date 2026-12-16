@@ -1,5 +1,11 @@
 # Ghumioo Phase 6 local handoff
 
+## Launch Phase 1 continuation
+
+**16 December 2026, Nepal time. Owner review.** Launch Phase 1 continues 6.3R.3B.1C.2 and narrows initial commercial functionality to moderated Tours & Experiences listings and assisted enquiries. The disabled OTP candidate at `4a58f562a14ff17fd5aed1d14a42336a44b53be8` and staged 001–034 baseline are unchanged. Neon Launch, the 252,000 CU-second quota and six-hour configured history are verified. Staging remains protected at its existing deployment with seven accepted Resend reservations and one retained notice. Recovery rehearsal and disabled release remain gated. Production has no application schema, restricted role or production-scoped account configuration. No hosted settings, migrations, deployments or delivery changes occurred.
+
+Apply the approved contact, tenant, bidding, quotation and notification policies to future launch work. The next phase covers secure hosted WebAuthn and supplier operations. The live SMS canary remains a separate milestone. [Launch decisions and approval packet](production/launch/phase-1-infrastructure-and-accounts/00_COMPLETION_AND_FINDINGS.md)
+
 ## Phase 6.3R.3B.1C.2 protected staging release
 
 **15 December 2026, Nepal time. Checkpoint A completed read-only inspection and local preparation. Hosted recovery, migration and deployment are NO-GO.** The accepted release commit is `4a58f562a14ff17fd5aed1d14a42336a44b53be8`. The frozen lockfile, production build and 36 focused tests passed. Staging remains at Neon ledger 001–034 with the restricted pool, paused email canary and one retained notice. Vercel reports the same protected staging alias and production deployment IDs. The Free-plan recovery window is configured for six hours. The oldest usable point and a protected recovery target remain unverified. Source attribution for the existing CLI staging artifact remains unresolved. Archived revision `c5a34964` is the independently verified local fallback candidate.

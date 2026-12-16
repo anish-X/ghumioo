@@ -41,6 +41,8 @@ import { operatorEnvironment } from "@/server/auth/operator-environment";
 import { executeOperatorCommand, operatorCommandInput } from "@/server/auth/operator-commands";
 import { stagingEmailCanaryEnabled } from "@/server/email/staging-canary";
 
+export const maxDuration = 30;
+
 const paths = new Set([
   "sign-up/email",
   "sign-in/email",

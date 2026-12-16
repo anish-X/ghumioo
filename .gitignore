@@ -156,3 +156,9 @@ references/
 !/docs/production/phase-6/6.3R3B1C2-protected-staging-release/
 /docs/production/phase-6/6.3R3B1C2-protected-staging-release/*
 !/docs/production/phase-6/6.3R3B1C2-protected-staging-release/*.md
+
+!/docs/production/launch/
+/docs/production/launch/*
+!/docs/production/launch/phase-1-infrastructure-and-accounts/
+/docs/production/launch/phase-1-infrastructure-and-accounts/*
+!/docs/production/launch/phase-1-infrastructure-and-accounts/*.md
