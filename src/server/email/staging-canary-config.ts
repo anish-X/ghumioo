@@ -30,7 +30,7 @@ function canaryPolicy(env: NodeJS.ProcessEnv, smtp: URL, from: string, scope: "s
   const isProduction = scope === "production";
   if (!isProduction && (get("CHANGE_WARNING")?.trim() || get("CHANGED_NOTICE")?.trim())) return null;
   const maxAttempts = isProduction ? 12 : stagingCanaryLimits.total;
-  const total = Number(get("MAX_ATTEMPTS") ?? (isProduction ? NaN : maxAttempts));
+  const total = Number(get("MAX_ATTEMPTS") ?? NaN);
   if (!/^(?:[a-z0-9]+(?:-[a-z0-9]+)*\.)*ghumioo\.com$/.test(domain) ||
       !sender || sender !== from || !address.safeParse(sender).success || !sender.endsWith(`@${domain}`) ||
       (replyTo !== undefined && !address.safeParse(replyTo).success) ||

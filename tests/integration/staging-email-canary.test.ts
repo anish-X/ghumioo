@@ -17,6 +17,7 @@ const env = {
   GHUMIOO_STAGING_AUTH_EMAIL_DOMAIN: "ghumioo.com",
   GHUMIOO_STAGING_AUTH_EMAIL_RECIPIENTS: inboxes.join(","), GHUMIOO_STAGING_AUTH_EMAIL_START_MS: String(start),
   GHUMIOO_STAGING_AUTH_EMAIL_END_MS: String(start + 3_600_000),
+  GHUMIOO_STAGING_AUTH_EMAIL_MAX_ATTEMPTS: "50",
 } as const;
 const canary = stagingEmailCanary(env, smtp, sender)!;
 const sources: string[] = [];
@@ -75,6 +76,7 @@ async function enable(windowStart = start) {
 test("suppresses missing consent scope, registration verify mail, unrelated destinations, sender substitution and historical messages", async () => {
   expect(stagingEmailCanary({ ...env, VERCEL_TARGET_ENV: "production" }, smtp, sender)).toBeNull();
   expect(stagingEmailCanary({ ...env, GHUMIOO_STAGING_AUTH_EMAIL_RECIPIENTS: "" }, smtp, sender)).toBeNull();
+  expect(stagingEmailCanary({ ...env, GHUMIOO_STAGING_AUTH_EMAIL_MAX_ATTEMPTS: undefined }, smtp, sender)).toBeNull();
   expect(stagingEmailCanary({ ...env, GHUMIOO_STAGING_AUTH_EMAIL_END_MS: String(start + 3_600_001) }, smtp, sender)).toBeNull();
   expect(stagingEmailCanary(env, smtp, "other@ghumioo.com")).toBeNull();
   expect(stagingEmailCanary(env, new URL("smtps://resend:fixture-only@smtp.example.test"), sender)).toBeNull();

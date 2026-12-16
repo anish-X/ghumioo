@@ -104,7 +104,9 @@ it("allows only a recovery-only 60-minute staging Resend canary while registrati
   expect(readFoundationConfig({ ...staging, ...canary, GHUMIOO_STAGING_AUTH_EMAIL_MAX_ATTEMPTS: "1" })).toMatchObject({
     staging: true, registrationEnabled: false, emailCanary: { policy: { total: 1, lifetimeTotal: 50, allowVerify: false } },
   });
-  for (const override of [{ GHUMIOO_STAGING_AUTH_EMAIL_MAX_ATTEMPTS: "51" },
+  for (const override of [{ GHUMIOO_STAGING_AUTH_EMAIL_MAX_ATTEMPTS: undefined },
+    { GHUMIOO_STAGING_AUTH_EMAIL_MAX_ATTEMPTS: "" },
+    { GHUMIOO_STAGING_AUTH_EMAIL_MAX_ATTEMPTS: "51" },
     { GHUMIOO_STAGING_AUTH_EMAIL_MAX_ATTEMPTS: "0" },
     { GHUMIOO_STAGING_AUTH_EMAIL_END_MS: "1800003600001" },
     { GHUMIOO_STAGING_AUTH_EMAIL_END_MS: "1800000000000" },
