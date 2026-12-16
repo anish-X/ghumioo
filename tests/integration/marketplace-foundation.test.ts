@@ -165,6 +165,26 @@ describe("database-backed authentication", () => {
     await expect(readProfile(renewed.session)).rejects.toMatchObject({ code: "unauthenticated" });
   });
 
+  test("throttles repeated failed sign-in from one source without locking the account from another source", async () => {
+    const person = await app.provision();
+    const ip = app.newIp();
+    const credentials = { email: person.email, password: "Incorrect password 123" };
+    for (let attempt = 0; attempt < 4; attempt++) {
+      expect((await app.authPost("sign-in/email", credentials, ip)).status).toBe(401);
+    }
+    expect((await app.authPost("sign-in/email", { ...credentials, password: fixturePassword }, ip)).status).toBe(200);
+    expect((await app.authPost("sign-in/email", credentials, ip)).status).toBe(401);
+    expect((await app.authPost("sign-in/email", credentials, ip)).status).toBe(429);
+    expect((await app.authPost("sign-in/email", { ...credentials, password: fixturePassword }, app.newIp())).status).toBe(200);
+    expect((await app.authPost("sign-in/email", { email: outsider.email, password: fixturePassword }, ip)).status).toBe(200);
+
+    const key = "auth-v1:" + createHmac("sha256", authKey("limits"))
+      .update(JSON.stringify(["sign-in/email", "failed-pair", JSON.stringify([ip, person.email])])).digest("hex");
+    const expired = await app.admin.query('UPDATE "rateLimit" SET "lastRequest" = 0 WHERE key = $1', [key]);
+    expect(expired.rowCount).toBe(1);
+    expect((await app.authPost("sign-in/email", { ...credentials, password: fixturePassword }, ip)).status).toBe(200);
+  });
+
   test("admits three recovery requests per destination per hour without disclosing account status", async () => {
     const [known, unknown] = [(await app.provision()).email, fixtureAddress()];
     for (const email of [known, unknown]) {

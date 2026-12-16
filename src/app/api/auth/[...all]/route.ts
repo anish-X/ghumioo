@@ -5,7 +5,7 @@ import { z } from "zod";
 import { parseMobileNumber } from "@/features/accounts/phone";
 import { authentication } from "@/server/auth/provider";
 import { FoundationError } from "@/server/auth/authorization";
-import { allowAuthAttempt } from "@/server/auth/limiter";
+import { allowAuthAttempt, authLimitReached } from "@/server/auth/limiter";
 import {
   challengeToken,
   currentPassword,
@@ -39,7 +39,7 @@ import { database } from "@/server/database/connection";
 import { foundationConfig } from "@/server/database/environment";
 import { operatorEnvironment } from "@/server/auth/operator-environment";
 import { executeOperatorCommand, operatorCommandInput } from "@/server/auth/operator-commands";
-import { stagingEmailCanaryEnabled } from "@/server/email/staging-canary";
+import { emailCanaryEnabled } from "@/server/email/staging-canary";
 
 export const maxDuration = 30;
 
@@ -183,8 +183,8 @@ export async function POST(request: Request, { params }: RouteContext<"/api/auth
     if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") ?? "")) return json(415, "CONTENT_TYPE");
     if (path === "operator" && (operatorEnvironment(settings)?.mode !== "webauthn" ||
       request.headers.get("host") !== settings.origin.host)) return json(404, "NOT_FOUND");
-    if (registrationPaths.has(path) && (!settings.registrationEnabled || (settings.staging &&
-      (!settings.emailCanary || !await stagingEmailCanaryEnabled(settings.emailCanary.policy))))) {
+    if (registrationPaths.has(path) && (!settings.registrationEnabled || (settings.emailCanaryRequired &&
+      (!settings.emailCanary || !await emailCanaryEnabled(settings.emailCanary.policy))))) {
       return json(403, "REGISTRATION_CLOSED");
     }
     const headers = new Headers(request.headers);
@@ -207,13 +207,19 @@ export async function POST(request: Request, { params }: RouteContext<"/api/auth
     const input: unknown = await readInput(request);
     if (path === "sign-in/email") {
       const fields = login.parse(input);
+      const sourceAndDestination = JSON.stringify([address, fields.email]);
+      const retryWindow = 15 * 60;
       if (!await allowAuthAttempt(path, "ip", address, 10, 60)
-        || !await allowAuthAttempt(path, "destination", fields.email, 10, 60)) return json(429, "RATE_LIMITED");
-      return await providerRequest(path, headers, fields);
+        || !await allowAuthAttempt(path, "destination", fields.email, 10, 60)
+        || await authLimitReached(path, "failed-pair", sourceAndDestination, 5, retryWindow)) return json(429, "RATE_LIMITED");
+      const result = await providerRequest(path, headers, fields);
+      if (result.status === 401) await allowAuthAttempt(path, "failed-pair", sourceAndDestination, 5, retryWindow);
+      return result;
     }
     if (path === "sign-up/email" || path === "send-verification-email") {
       const fields = (path === "sign-up/email" ? signup : resendInput).parse(input);
-      if (!await allowAuthAttempt("register", "ip", address, 16, 60)) return json(429, "RATE_LIMITED");
+      if (!await allowAuthAttempt("register", "ip", address, 16, 60)
+        || (settings.vercel && !await allowAuthAttempt("register", "global", "all", 120, 60))) return json(429, "RATE_LIMITED");
       let parsedPhone = undefined;
       if (fields.phone !== undefined) {
         const result = parseMobileNumber(fields.phone, fields.phoneCountry);

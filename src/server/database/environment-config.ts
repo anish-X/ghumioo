@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { stagingCanaryConfiguration } from "@/server/email/staging-canary-config";
+import { productionCanaryConfiguration, productionCanaryOrigin, stagingCanaryConfiguration } from "@/server/email/staging-canary-config";
 
 const loopbackHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const stagingCredentials = [
@@ -66,16 +66,16 @@ export function readFoundationConfig(env: NodeJS.ProcessEnv) {
       stagingClosedFlags.find(key => env[key] === "true");
     if (unsafe) throw new FoundationConfigError(`Remove ${unsafe} from the protected staging configuration.`);
   }
-  const emailCanary = staging ? stagingCanaryConfiguration(env) : null;
+  const stagingCanary = staging ? stagingCanaryConfiguration(env) : null;
   const canarySettingsPresent = env.GHUMIOO_STAGING_AUTH_EMAIL_CANARY === "true" || Boolean(
     env.GHUMIOO_STAGING_RESEND_KEY || env.GHUMIOO_STAGING_EMAIL_DISPATCH_HASH ||
     Object.keys(env).some(key => key.startsWith("GHUMIOO_STAGING_AUTH_EMAIL_") &&
       key !== "GHUMIOO_STAGING_AUTH_EMAIL_CANARY" && env[key]?.trim()),
   );
-  if (canarySettingsPresent && !emailCanary) {
+  if (canarySettingsPresent && !stagingCanary) {
     throw new FoundationConfigError("Incomplete or misplaced protected staging email canary configuration.");
   }
-  if (emailCanary && env.GHUMIOO_STAGING_REHEARSAL_DATABASE) {
+  if (stagingCanary && env.GHUMIOO_STAGING_REHEARSAL_DATABASE) {
     throw new FoundationConfigError("The hosted worker rehearsal must stay closed during the email canary.");
   }
   if (preview && (!demo || env.NODE_ENV !== "production")) throw new Error("Local demo preview requires explicit production demo configuration.");
@@ -97,6 +97,15 @@ export function readFoundationConfig(env: NodeJS.ProcessEnv) {
     throw new FoundationConfigError(`Invalid marketplace foundation environment: ${fields.join(", ")}.`);
   }
   const { DATABASE_URL: database, BETTER_AUTH_URL: origin, SMTP_URL: smtp, ...settings } = parsed.data;
+  const production = vercel && (env.VERCEL_TARGET_ENV === "production" || origin.origin === productionCanaryOrigin);
+  const emailCanaryRequired = staging || production;
+  const emailCanary = stagingCanary ?? productionCanaryConfiguration(env, smtp, settings.AUTH_FROM_EMAIL);
+  const productionCanarySettingsPresent = Boolean(env.GHUMIOO_PRODUCTION_EMAIL_DISPATCH_HASH ||
+    Object.keys(env).some(key => key.startsWith("GHUMIOO_PRODUCTION_AUTH_EMAIL_") &&
+      (key === "GHUMIOO_PRODUCTION_AUTH_EMAIL_CANARY" ? env[key] === "true" : env[key]?.trim())));
+  if (productionCanarySettingsPresent && (!emailCanary || staging)) {
+    throw new FoundationConfigError("Incomplete or misplaced production email canary configuration.");
+  }
   if (!smtp && !staging) throw new FoundationConfigError("Invalid marketplace foundation environment: SMTP_URL.");
   if (staging) {
     if (database.hostname !== env.GHUMIOO_STAGING_DATABASE_HOST ||
@@ -144,7 +153,7 @@ export function readFoundationConfig(env: NodeJS.ProcessEnv) {
       throw new FoundationConfigError("Configure a separate AUTH_MAIL_KEY for transactional email encryption.");
     }
     if (vercel) {
-      if (!staging && (!validCronSecret(env.CRON_SECRET) || env.CRON_SECRET === settings.BETTER_AUTH_SECRET || env.CRON_SECRET === settings.AUTH_MAIL_KEY)) {
+      if (!emailCanaryRequired && (!validCronSecret(env.CRON_SECRET) || env.CRON_SECRET === settings.BETTER_AUTH_SECRET || env.CRON_SECRET === settings.AUTH_MAIL_KEY)) {
         throw new FoundationConfigError("Vercel accounts require a separate CRON_SECRET for email delivery.");
       }
       if (settings.AUTH_TRUSTED_IP_HEADER && settings.AUTH_TRUSTED_IP_HEADER !== "x-vercel-forwarded-for") {
@@ -159,6 +168,7 @@ export function readFoundationConfig(env: NodeJS.ProcessEnv) {
     }
   }
   return { database, origin, smtp, local, demo, preview, vercel, staging, isolatedTest, emailCanary,
+    emailCanaryRequired,
     registrationEnabled: env.GHUMIOO_OTP_EXECUTION_MODE !== "hosted-rehearsal" &&
-      (local || env.AUTH_REGISTRATION_ENABLED === "true" || Boolean(emailCanary)), ...settings };
+      (local || Boolean(stagingCanary) || (env.AUTH_REGISTRATION_ENABLED === "true" && (!emailCanaryRequired || Boolean(emailCanary)))), ...settings };
 }

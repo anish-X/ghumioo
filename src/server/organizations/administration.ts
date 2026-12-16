@@ -5,6 +5,7 @@ import { displayNameSchema } from "@/server/accounts/profile";
 import { FoundationError, requirePlatformAccess, requireUnconflictedOperator, withActor, type Actor } from "@/server/auth/authorization";
 import { revokeAccountChallenges } from "@/server/auth/lifecycle";
 import { audit } from "@/server/database/audit";
+import { foundationConfig } from "@/server/database/environment";
 import { lockOrganization, organizationId, parse, type Organization, type OperationalStatus, type VerificationStatus, type EligibilityStatus } from "./policy";
 
 const email = z.string().trim().toLowerCase().pipe(z.email().max(254));
@@ -59,6 +60,9 @@ export function createSupplierOrganization(headers: Headers, input: unknown) {
   return withActor(headers, async (client, actor) => {
     await requirePlatformAccess(client, actor, { assurance: "recent" });
     await requireUnconflictedOperator(client, actor);
+    if (!foundationConfig()?.local) {
+      throw new FoundationError("forbidden", "The supplier must submit an application from their own verified account.");
+    }
     const fields = parse(z.strictObject({ displayName: displayNameSchema, businessName: displayNameSchema, ownerEmail: email }), input);
     const { rows: [owner] } = await client.query<{ id: string }>(
       'SELECT id FROM "user" WHERE email = $1 AND status = \'active\' AND "emailVerified" FOR SHARE',

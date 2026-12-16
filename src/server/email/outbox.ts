@@ -6,8 +6,8 @@ import { database } from "@/server/database/connection";
 import { foundationConfig } from "@/server/database/environment";
 import { seal, unseal } from "@/server/auth/protected-data";
 import { smtpTransport } from "./transport";
-import { deliverStagingCanaryMail, stagingEmailCanaryEnabled, type StagingCanaryOutcome } from "./staging-canary";
-import type { StagingEmailCanary } from "./staging-canary-config";
+import { deliverCanaryMail, emailCanaryEnabled, type EmailCanaryOutcome } from "./staging-canary";
+import type { EmailCanaryPolicy } from "./staging-canary-config";
 
 const copy = {
   verify: ["Verify your Ghumioo email", "Open this link to confirm your email address and choose your password.", "Continue registration"],
@@ -49,19 +49,19 @@ export async function cancelMail(client: PoolClient, source: string) {
 
 export async function drainMail() {
   const settings = foundationConfig();
-  if (settings?.smtp && !settings.staging) return drain(settings, settings.smtp);
+  if (settings?.smtp && !settings.emailCanaryRequired) return drain(settings, settings.smtp);
 }
 
-export async function drainStagingCanaryMail() {
+export async function drainCanaryMail() {
   const settings = foundationConfig();
-  if (!settings?.staging || !settings.emailCanary || !await stagingEmailCanaryEnabled(settings.emailCanary.policy)) return;
+  if (!settings?.emailCanary || !await emailCanaryEnabled(settings.emailCanary.policy)) return;
   return drain(settings, settings.emailCanary.smtp, settings.emailCanary.policy);
 }
 
 async function drain(
   settings: NonNullable<ReturnType<typeof foundationConfig>>,
   smtp: URL,
-  canary?: StagingEmailCanary,
+  canary?: EmailCanaryPolicy,
 ) {
   const pool = database();
   const closed = canary ? 0 : (await pool.query(`UPDATE transactional_email SET state = 'failed', payload = NULL, updated_at = now()
@@ -84,7 +84,7 @@ async function drain(
     [settings.origin.origin, maxAttempts, kinds, canary ? 1 : 4],
   );
   const summary: { claimed: number; closed: number; canary?: {
-    id: string; kind: Kind; outcome: StagingCanaryOutcome; queuedAt?: number; providerStartedAt?: number; providerFinishedAt?: number;
+    id: string; kind: Kind; outcome: EmailCanaryOutcome; queuedAt?: number; providerStartedAt?: number; providerFinishedAt?: number;
   } } = { claimed: rows.length, closed };
   if (!rows.length) return summary;
   const transport = smtpTransport(smtp);
@@ -122,7 +122,7 @@ async function drain(
         }
       };
       if (canary) {
-        const outcome = await deliverStagingCanaryMail(canary, { id, source: source_id, kind, to, link, queuedAt, emailChange }, send);
+        const outcome = await deliverCanaryMail(canary, { id, source: source_id, kind, to, link, queuedAt, emailChange }, send);
         summary.canary = { id, kind, outcome, queuedAt, providerStartedAt, providerFinishedAt };
         if (outcome === "paused" || outcome === "waiting") {
           await pool.query(`UPDATE transactional_email SET attempts = attempts - 1

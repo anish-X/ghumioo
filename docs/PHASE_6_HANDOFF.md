@@ -1,5 +1,9 @@
 # Ghumioo Phase 6 local handoff
 
+## Launch Phase 1E execution
+
+**16 December 2026, Nepal time.** Neon settings and the Vercel project budget have been applied. The apex and www project mappings are attached and await external DNS. Protected staging remains at 001–034 on its original deployment. The candidate is still 4a58f562. Finish the isolated provider recovery and cleanup before requesting the reserved staging migration and runtime grants. The staged firewall change has its own Vercel confirmation step. Local WebAuthn, supplier boundaries, limited contact policy and production canary changes are separate from the staging candidate. [Execution and next actions](production/launch/phase-1E-execution/00_EXECUTION_STATUS.md)
+
 ## Launch Phase 1 continuation
 
 **16 December 2026, Nepal time. Owner review.** Launch Phase 1 continues 6.3R.3B.1C.2 and narrows initial commercial functionality to moderated Tours & Experiences listings and assisted enquiries. The disabled OTP candidate at `4a58f562a14ff17fd5aed1d14a42336a44b53be8` and staged 001–034 baseline are unchanged. Neon Launch, the 252,000 CU-second quota and six-hour configured history are verified. Staging remains protected at its existing deployment with seven accepted Resend reservations and one retained notice. Recovery rehearsal and disabled release remain gated. Production has no application schema, restricted role or production-scoped account configuration. No hosted settings, migrations, deployments or delivery changes occurred.

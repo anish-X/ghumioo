@@ -448,19 +448,18 @@ describe("OTP challenge lifecycle, abuse prevention, concurrency, and ownership 
 });
 
 describe("legacy account compatibility and transactional marketplace authorization", () => {
-  test("allows legacy/unverified accounts to sign in, save drafts, cancel/withdraw, and revoke access while blocking binding mutations", async () => {
+  test.each(["missing", "unverified"] as const)("enforces the limited policy for accounts with %s mobile status", async (phoneStatus) => {
     const admin = await app.provision(fixtureAddress(), "Auth Admin");
     await app.admin.query("INSERT INTO platform_administrator (user_id) VALUES ($1)", [await idFor(admin.email)]);
 
-    // Provision a user, then strip user_contact to simulate a true legacy account with no mobile record
     const legacy = await app.provision(fixtureAddress(), "Legacy Traveller", {}, { verifyPhone: false });
     const legacyId = await idFor(legacy.email);
-    await app.admin.query("DELETE FROM user_contact WHERE user_id = $1", [legacyId]);
+    if (phoneStatus === "missing") await app.admin.query("DELETE FROM user_contact WHERE user_id = $1", [legacyId]);
 
     // Legacy user signs in normally and reads profile with missing mobile status
     const signedIn = await app.signIn(legacy.email, legacy.ip);
     const profile = await readProfile(signedIn.session);
-    expect(profile.contact.phoneStatus).toBe("missing");
+    expect(profile.contact.phoneStatus).toBe(phoneStatus);
     expect(profile.contact.phoneVerified).toBe(false);
 
     // 1. Travel request draft creation & saving ALLOWED; submission BLOCKED; cancellation ALLOWED

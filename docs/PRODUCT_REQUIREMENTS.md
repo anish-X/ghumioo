@@ -2,6 +2,8 @@
 
 **Status** · The local demo supports exact-version acceptance and synthetic checkout orders for eligible consumer quotes. Production acceptance, payments, bookings and contact disclosure require separate approval. [Commercial readiness](recovery/164_PHASE_5C4_COMMERCIAL_READINESS.md) · [Checkout foundation](recovery/170_PHASE_5C4_1_CHECKOUT_CONTRACT.md)
 
+**Launch Phase 1E decision** · Email and mobile remain mandatory and independently verified. Email-verified, mobile-unverified customers can maintain their accounts, save drafts and use approved nonbinding features. Supplier submission, publication, binding marketplace actions, disclosure and privileged access retain their independent server-side gates. [Limited capability policy](production/launch/phase-1E-execution/05_ADMIN_SUPPLIER_AND_TOUR_PROGRESS.md)
+
 Ghumioo is a Nepal-first marketplace where travellers can discover, compare and book local travel services, or request private offers for a trip that needs customization. Suppliers manage what they sell and which requests they answer. Agencies use a separate workspace for bulk and multi-service procurement.
 
 ## Source decisions

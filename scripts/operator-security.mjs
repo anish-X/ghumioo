@@ -6,20 +6,24 @@ const scope = process.argv[2];
 const operation = process.argv[3];
 const email = process.argv[4]?.trim().toLowerCase();
 const confirmFlag = process.argv[5];
+const hosted = scope === "--production";
 
 if (process.env.NODE_ENV === "production" || process.env.VERCEL === "1" || process.env.GHUMIOO_LOCAL_DEMO === "true") {
   throw new Error("Hosted, production and persistent demo environments are disabled for local operator security maintenance.");
 }
 
-if ((scope !== "--local" && scope !== "--test") || (operation !== "enroll" && operation !== "recover") ||
+if ((!hosted && scope !== "--local" && scope !== "--test") || (operation !== "enroll" && operation !== "recover") ||
     !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
   throw new Error(
-    "Usage: node scripts/operator-security.mjs <--local|--test> <enroll|recover> <operator-email> [--confirm-recover=<operator-email>]",
+    "Usage: node scripts/operator-security.mjs <--local|--test|--production> <enroll|recover> <operator-email> [confirmation]",
   );
 }
 
-if (operation === "enroll" && process.argv.length !== 5) {
-  throw new Error("Bootstrap enrollment accepts no extra arguments.");
+if (operation === "enroll" && (hosted
+  ? process.argv.length !== 6 || confirmFlag !== `--confirm-enroll=${email}`
+  : process.argv.length !== 5)) {
+  throw new Error(hosted ? "Production enrollment requires --confirm-enroll=<operator-email>."
+    : "Bootstrap enrollment accepts no extra arguments.");
 }
 
 if (operation === "recover") {
@@ -30,12 +34,21 @@ if (operation === "recover") {
 
 const connectionString = process.env.MIGRATION_DATABASE_URL;
 if (!connectionString || !URL.canParse(connectionString)) {
-  throw new Error("Set MIGRATION_DATABASE_URL to the verified local migration owner connection.");
+  throw new Error("Set MIGRATION_DATABASE_URL to the verified direct migration owner connection.");
 }
 
 const target = new URL(connectionString);
-if (!["postgres:", "postgresql:"].includes(target.protocol) || !loopbackHosts.has(target.hostname) ||
-    !target.username || target.search || target.hash || target.pathname === "/ghumioo_demo") {
+if (!["postgres:", "postgresql:"].includes(target.protocol) || target.hash || !target.username) {
+  throw new Error("Operator security maintenance requires a PostgreSQL migration URL.");
+}
+if (hosted) {
+  if (target.hostname !== "ep-muddy-bar-bian8sh3.c-5.ap-southeast-1.aws.neon.tech" ||
+      (target.port && target.port !== "5432") || target.pathname !== "/neondb" ||
+      target.username !== "neondb_owner" || !target.password || target.search !== "?sslmode=verify-full" ||
+      process.env.DATABASE_URL || process.env.NODE_TLS_REJECT_UNAUTHORIZED === "0") {
+    throw new Error("Use the direct TLS-verified production owner URL from an owner-only shell without DATABASE_URL.");
+  }
+} else if (!loopbackHosts.has(target.hostname) || target.search || target.pathname === "/ghumioo_demo") {
   throw new Error("Operator security maintenance requires a bare loopback PostgreSQL migration URL.");
 }
 
@@ -46,7 +59,7 @@ if (scope === "--local") {
       (runtime && (runtime.host !== target.host || runtime.pathname !== target.pathname || runtime.username !== "ghumioo_app"))) {
     throw new Error("Local operator security maintenance requires the project-owned development database from pnpm dev:setup.");
   }
-} else if (!/^\/[a-z0-9_]+_test$/i.test(target.pathname)) {
+} else if (!hosted && !/^\/[a-z0-9_]+_test$/i.test(target.pathname)) {
   throw new Error("Test operator security maintenance requires a dedicated loopback _test database.");
 }
 

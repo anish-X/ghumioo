@@ -162,3 +162,11 @@ references/
 !/docs/production/launch/phase-1-infrastructure-and-accounts/
 /docs/production/launch/phase-1-infrastructure-and-accounts/*
 !/docs/production/launch/phase-1-infrastructure-and-accounts/*.md
+
+!/docs/production/launch/phase-1E-execution/
+/docs/production/launch/phase-1E-execution/*
+!/docs/production/launch/phase-1E-execution/*.md
+!/docs/production/launch/phase-1E-execution/evidence/
+/docs/production/launch/phase-1E-execution/evidence/*
+!/docs/production/launch/phase-1E-execution/evidence/*-operator-enrollment.png
+!/docs/production/launch/phase-1E-execution/evidence/tablet-operator-verification-required.png

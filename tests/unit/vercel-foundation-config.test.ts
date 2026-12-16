@@ -110,3 +110,33 @@ it("allows only the dedicated staging Resend settings while ordinary SMTP stays 
   }
   expect(() => readFoundationConfig({ ...hosted, ...canary })).toThrow(/protected staging email canary/);
 });
+
+it("requires a finite, separately configured production canary and keeps public signup closed by default", () => {
+  const production = {
+    ...hosted, VERCEL_TARGET_ENV: "production", BETTER_AUTH_URL: "https://ghumioo.com", CRON_SECRET: undefined,
+    SMTP_URL: "smtps://resend:re_fixture_only_prod_key@smtp.resend.com:465", AUTH_FROM_EMAIL: "accounts@ghumioo.com",
+  };
+  const canary = {
+    GHUMIOO_PRODUCTION_AUTH_EMAIL_CANARY: "true",
+    GHUMIOO_PRODUCTION_AUTH_EMAIL_FROM: production.AUTH_FROM_EMAIL,
+    GHUMIOO_PRODUCTION_AUTH_EMAIL_DOMAIN: "ghumioo.com",
+    GHUMIOO_PRODUCTION_AUTH_EMAIL_REPLY_TO: "replies@example.test",
+    GHUMIOO_PRODUCTION_AUTH_EMAIL_RECIPIENTS: "approved@example.test",
+    GHUMIOO_PRODUCTION_AUTH_EMAIL_START_MS: "1800000000000",
+    GHUMIOO_PRODUCTION_AUTH_EMAIL_END_MS: "1800003600000",
+    GHUMIOO_PRODUCTION_AUTH_EMAIL_MAX_ATTEMPTS: "12",
+    GHUMIOO_PRODUCTION_EMAIL_DISPATCH_HASH: "e".repeat(64),
+  };
+  expect(readFoundationConfig({ ...production, AUTH_REGISTRATION_ENABLED: "true" })).toMatchObject({
+    emailCanaryRequired: true, emailCanary: null, registrationEnabled: false,
+  });
+  expect(readFoundationConfig({ ...production, ...canary })).toMatchObject({
+    emailCanaryRequired: true, registrationEnabled: false,
+    emailCanary: { policy: { origin: production.BETTER_AUTH_URL, prefix: "production-email-canary:v1:", invocationLimit: 24, total: 12 } },
+  });
+  for (const override of [
+    { VERCEL_TARGET_ENV: "preview" }, { BETTER_AUTH_URL: "https://ghumioo.vercel.app" },
+    { GHUMIOO_PRODUCTION_AUTH_EMAIL_MAX_ATTEMPTS: "13" }, { GHUMIOO_PRODUCTION_AUTH_EMAIL_END_MS: "1800003600001" },
+    { GHUMIOO_PRODUCTION_EMAIL_DISPATCH_HASH: undefined },
+  ]) expect(() => readFoundationConfig({ ...production, ...canary, ...override })).toThrow(/production email canary/);
+});

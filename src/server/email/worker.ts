@@ -16,7 +16,7 @@ export function startMailWorker() {
   if (processState.ghumiooMailWorker || !process.env.DATABASE_URL) return;
   try {
     const settings = foundationConfig();
-    if (!settings || settings.staging) return;
+    if (!settings || settings.emailCanaryRequired) return;
   } catch {
     console.error("Transactional email worker configuration is unavailable.");
     return;

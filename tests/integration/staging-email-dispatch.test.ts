@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { GET, POST } from "@/app/api/internal/email/route";
 import { database, transaction } from "@/server/database/connection";
 import { queueMail } from "@/server/email/outbox";
@@ -8,7 +8,7 @@ import { isolatedTestDatabase } from "../support/test-database";
 const fixture = vi.hoisted(() => ({ origin: "https://staging.ghumioo.com", sender: "accounts@ghumioo.com",
   recipient: "dispatch@example.test", replyTo: "replies@example.test", bearer: "8".repeat(64), start: Date.now() - 1000,
   transport: vi.fn() }));
-const control = "staging-email-canary:v1:enabled";
+const prefix = () => fixture.origin === "https://ghumioo.com" ? "production-email-canary:v1:" : "staging-email-canary:v1:";
 const source = randomUUID();
 const token = randomBytes(32).toString("base64url");
 
@@ -21,7 +21,8 @@ vi.mock("@/server/database/environment", () => ({
       smtp: new URL("smtps://resend:local-fixture@smtp.resend.com:465"),
       dispatchHash: createHash("sha256").update(fixture.bearer).digest("hex"),
       policy: { recipients: new Set([fixture.recipient]), sender: fixture.sender, replyTo: fixture.replyTo,
-        start: fixture.start, end: fixture.start + 60_000, total: 1, emailChange: false, postChange: false },
+        start: fixture.start, end: fixture.start + 60_000, total: 1, emailChange: false, postChange: false,
+        origin: fixture.origin, prefix: prefix(), invocationLimit: 2 },
     },
   }),
 }));
@@ -29,7 +30,7 @@ vi.mock("@/server/email/transport", () => ({ smtpTransport: () => ({ sendMail: f
 
 function dispatch(secret = fixture.bearer, nonce: string = randomUUID(), origin = fixture.origin) {
   return POST(new Request(`${fixture.origin}/api/internal/email`, { method: "POST", headers: {
-    host: "staging.ghumioo.com", origin, authorization: `Bearer ${secret}`, "x-ghumioo-invocation": nonce,
+    host: new URL(fixture.origin).host, origin, authorization: `Bearer ${secret}`, "x-ghumioo-invocation": nonce,
   } }));
 }
 
@@ -38,22 +39,34 @@ beforeAll(() => {
   vi.stubEnv("VERCEL", "1");
   vi.stubEnv("CRON_SECRET", undefined);
 });
-afterAll(async () => {
+afterEach(async () => {
   await database().query("DELETE FROM transactional_email WHERE source_id = $1", [source]);
   await database().query("DELETE FROM auth_challenge WHERE id = $1", [source]);
-  await database().query(`DELETE FROM "rateLimit" WHERE key LIKE 'staging-email-canary:v1:%'`);
+  await database().query(`DELETE FROM "rateLimit" WHERE key LIKE $1`, [`${prefix()}%`]);
+  fixture.transport.mockClear();
+});
+afterAll(async () => {
   await database().end();
   vi.unstubAllEnvs();
 });
 
-test("requires the independent staging request and dispatches one encrypted, current outbox message", async () => {
-  expect((await GET(new Request(`${fixture.origin}/api/internal/email`))).status).toBe(404);
+test.each([
+  ["staging", "https://staging.ghumioo.com", "https://ghumioo.com"],
+  ["production", "https://ghumioo.com", "https://staging.ghumioo.com"],
+])("requires the independent %s request and dispatches one encrypted, current outbox message", async (stage, origin, alternateOrigin) => {
+  fixture.origin = origin;
+  vi.stubEnv("VERCEL_TARGET_ENV", stage);
+  const legacySecret = "c".repeat(64);
+  vi.stubEnv("CRON_SECRET", stage === "production" ? legacySecret : undefined);
+  expect((await GET(new Request(`${fixture.origin}/api/internal/email`, {
+    headers: { authorization: `Bearer ${legacySecret}`, host: new URL(origin).host },
+  }))).status).toBe(404);
   expect((await dispatch("9".repeat(64))).status).toBe(404);
-  expect((await dispatch(fixture.bearer, randomUUID(), "https://ghumioo.com")).status).toBe(404);
+  expect((await dispatch(fixture.bearer, randomUUID(), alternateOrigin)).status).toBe(404);
   expect((await dispatch()).status).toBe(409);
 
   await transaction(async client => {
-    await client.query(`INSERT INTO "rateLimit" (id, key, count, "lastRequest") VALUES ($1,$1,1,$2)`, [control, fixture.start]);
+    await client.query(`INSERT INTO "rateLimit" (id, key, count, "lastRequest") VALUES ($1,$1,1,$2)`, [`${prefix()}enabled`, fixture.start]);
     const expires = new Date(Date.now() + 60_000);
     await client.query(`INSERT INTO auth_challenge (id, purpose, subject, destination, token_digest, context, expires_at)
       VALUES ($1, 'register', $2, $2, $3, '{}', $4)`, [source, fixture.recipient, createHash("sha256").update(token).digest(), expires]);

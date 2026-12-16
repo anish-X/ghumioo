@@ -137,4 +137,33 @@ describe("operatorEnvironment isolation boundaries", () => {
     });
     expect(operatorEnvironment(nonVercelHosted.settings, nonVercelHosted.env)).toBeUndefined();
   });
+
+  test("permits opt-in WebAuthn only on the canonical production Vercel origin", () => {
+    const production = {
+      NODE_ENV: "production",
+      VERCEL: "1",
+      VERCEL_TARGET_ENV: "production",
+      GHUMIOO_HOSTED_OPERATOR_WEBAUTHN: "true",
+      DATABASE_URL: "postgresql://hosted_app:secret@db.example.com/neondb?sslmode=verify-full",
+      BETTER_AUTH_URL: "https://ghumioo.com",
+      SMTP_URL: "smtps://mailer:secret@smtp.example.com:465",
+      AUTH_FROM_EMAIL: "accounts@ghumioo.com",
+      AUTH_MAIL_KEY: mailKey,
+      CRON_SECRET: cronSecret,
+    };
+    const { env, settings } = configFor(production);
+    expect(operatorEnvironment(settings, env)).toEqual({
+      mode: "webauthn", origin: new URL(production.BETTER_AUTH_URL), rpId: "ghumioo.com",
+    });
+    for (const overrides of [
+      { GHUMIOO_HOSTED_OPERATOR_WEBAUTHN: undefined },
+      { VERCEL_TARGET_ENV: "preview" },
+      { BETTER_AUTH_URL: "https://ghumioo.vercel.app" },
+      { BETTER_AUTH_URL: "https://www.ghumioo.com" },
+      { BETTER_AUTH_URL: "https://ghumioo.com:8443" },
+    ]) {
+      const config = configFor({ ...production, ...overrides });
+      expect(operatorEnvironment(config.settings, config.env)).toBeUndefined();
+    }
+  });
 });

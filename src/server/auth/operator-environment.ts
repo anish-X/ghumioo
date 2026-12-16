@@ -2,6 +2,11 @@ import { readFoundationConfig } from "@/server/database/environment-config";
 
 export function operatorEnvironment(settings?: ReturnType<typeof readFoundationConfig>, env = process.env) {
   const resolved = settings === undefined ? readFoundationConfig(env) : settings;
+  if (resolved?.vercel && !resolved.staging && env.NODE_ENV === "production" &&
+      env.VERCEL_TARGET_ENV === "production" && env.GHUMIOO_HOSTED_OPERATOR_WEBAUTHN === "true" &&
+      resolved.origin.origin === "https://ghumioo.com") {
+    return { mode: "webauthn", origin: resolved.origin, rpId: "ghumioo.com" } as const;
+  }
   if (!resolved?.local || resolved.vercel) return;
   if (resolved.demo) {
     return { mode: "fixture", origin: resolved.origin, inProcessTest: false } as const;

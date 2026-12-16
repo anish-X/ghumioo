@@ -4,8 +4,20 @@ import type { PoolClient } from "pg";
 import { database } from "@/server/database/connection";
 import { authKey } from "./protected-data";
 
+function limitKey(operation: string, dimension: string, value: string) {
+  return "auth-v1:" + createHmac("sha256", authKey("limits")).update(JSON.stringify([operation, dimension, value])).digest("hex");
+}
+
+export async function authLimitReached(operation: string, dimension: string, value: string, max: number, seconds: number) {
+  const { rowCount } = await database().query(
+    'SELECT 1 FROM "rateLimit" WHERE id = $1 AND count >= $2 AND "lastRequest" > $3',
+    [limitKey(operation, dimension, value), max, Date.now() - seconds * 1000],
+  );
+  return rowCount === 1;
+}
+
 export async function allowAuthAttempt(operation: string, dimension: string, value: string, max: number, seconds: number, client?: PoolClient) {
-  const key = "auth-v1:" + createHmac("sha256", authKey("limits")).update(JSON.stringify([operation, dimension, value])).digest("hex");
+  const key = limitKey(operation, dimension, value);
   const now = Date.now();
   const runner = client ?? database();
   const sql = `INSERT INTO "rateLimit" (id, key, count, "lastRequest") VALUES ($1, $1, 1, $2)
