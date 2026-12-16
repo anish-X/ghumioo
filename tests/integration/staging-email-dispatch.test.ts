@@ -261,6 +261,115 @@ test("recovery-only staging canary keeps registration closed, preserves historic
   ]);
 });
 
+test("recovery-only staging canary executes full allowlisted password-reset route flow and ignores non-allowlisted users", async () => {
+  fixture.origin = "https://staging.ghumioo.com";
+  fixture.canaryActive = true;
+  fixture.registrationEnabled = false;
+  fixture.allowVerify = false;
+  fixture.total = 1;
+  fixture.lifetimeTotal = 50;
+  fixture.invocationLimit = 10;
+  vi.stubEnv("VERCEL_TARGET_ENV", "staging");
+
+  const allowedUserId = randomUUID();
+  const otherUserId = randomUUID();
+  const allowedEmail = `reset-${randomUUID().slice(0, 8)}@example.test`;
+  const otherEmail = `outside-${randomUUID().slice(0, 8)}@example.test`;
+  const previousRecipient = fixture.recipient;
+  fixture.recipient = allowedEmail;
+  users.push(otherUserId);
+
+  await transaction(async client => {
+    await client.query(`INSERT INTO "rateLimit" (id, key, count, "lastRequest") VALUES ($1,$1,7,$2)`, [`${prefix()}total`, fixture.start - 5000]);
+    await client.query(`INSERT INTO "rateLimit" (id, key, count, "lastRequest") VALUES ($1,$1,1,$2)`, [`${prefix()}enabled`, fixture.start]);
+    await client.query(
+      `INSERT INTO "user" (id, email, name, "emailVerified") VALUES ($1,$2,'Allowed Synthetic',true), ($3,$4,'Outside Synthetic',true)`,
+      [allowedUserId, allowedEmail, otherUserId, otherEmail],
+    );
+  });
+
+  try {
+    // Non-allowlisted active verified user receives generic 200 but queues zero mail.
+    const outsiderRes = await authPost(new Request(`${fixture.origin}/api/auth/request-password-reset`, {
+      method: "POST",
+      headers: {
+        host: "staging.ghumioo.com",
+        origin: fixture.origin,
+        "content-type": "application/json",
+        "x-vercel-forwarded-for": "203.0.113.21",
+      },
+      body: JSON.stringify({ email: otherEmail }),
+    }), { params: Promise.resolve({ all: ["request-password-reset"] }) });
+    expect(outsiderRes.status).toBe(200);
+    const outsiderRows = await database().query(`SELECT id FROM auth_challenge WHERE subject = $1`, [otherUserId]);
+    expect(outsiderRows.rowCount).toBe(0);
+
+    // Allowlisted active verified user queues one reset challenge and mail.
+    const allowedRes = await authPost(new Request(`${fixture.origin}/api/auth/request-password-reset`, {
+      method: "POST",
+      headers: {
+        host: "staging.ghumioo.com",
+        origin: fixture.origin,
+        "content-type": "application/json",
+        "x-vercel-forwarded-for": "203.0.113.22",
+      },
+      body: JSON.stringify({ email: allowedEmail }),
+    }), { params: Promise.resolve({ all: ["request-password-reset"] }) });
+    expect(allowedRes.status).toBe(200);
+
+    const { rows: [challenge] } = await database().query<{ id: string }>(
+      `SELECT id FROM auth_challenge WHERE purpose = 'reset' AND subject = $1`, [allowedUserId],
+    );
+    expect(challenge?.id).toBeTruthy();
+    sources.push(challenge!.id);
+
+    let capturedLink = "";
+    fixture.transport.mockImplementationOnce(async (mail: { text: string }) => {
+      const match = mail.text.match(/https:\/\/staging\.ghumioo\.com\/reset-password#([A-Za-z0-9_-]{43})/);
+      capturedLink = match?.[1] ?? "";
+      return { accepted: [allowedEmail] };
+    });
+
+    const dispatchRes = await dispatch(fixture.bearer, randomUUID());
+    expect(dispatchRes.status).toBe(200);
+    expect(await dispatchRes.json()).toMatchObject({ claimed: 1, canary: { kind: "reset", outcome: "accepted" } });
+    expect(capturedLink).toMatch(/^[A-Za-z0-9_-]{43}$/);
+
+    // Complete password reset through the HTTP route using the delivered canary token (mock HIBP offline).
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL) => {
+      if (String(input).startsWith("https://api.pwnedpasswords.com/range/")) {
+        return new Response(`${"0".repeat(35)}:0\n`, { status: 200 });
+      }
+      throw new Error(`Unexpected outbound fetch: ${String(input)}`);
+    }));
+    const completeRes = await authPost(new Request(`${fixture.origin}/api/auth/reset-password`, {
+      method: "POST",
+      headers: {
+        host: "staging.ghumioo.com",
+        origin: fixture.origin,
+        "content-type": "application/json",
+        "x-vercel-forwarded-for": "203.0.113.22",
+      },
+      body: JSON.stringify({ token: capturedLink, newPassword: "StagingReset!2026Valid" }),
+    }), { params: Promise.resolve({ all: ["reset-password"] }) });
+    expect(completeRes.status).toBe(200);
+    expect(await completeRes.json()).toEqual({ status: true, destination: "/login?reset=1&next=%2Faccount" });
+
+    // The post-reset password_changed notice is queued but cannot be dispatched (window exhausted & kind excluded).
+    expect((await dispatch(fixture.bearer, randomUUID())).status).toBe(409);
+    expect(fixture.transport).toHaveBeenCalledTimes(1);
+    const notices = await database().query<{ kind: string; state: string }>(
+      `SELECT kind, state FROM transactional_email WHERE kind = 'password_changed'`,
+    );
+    expect(notices.rows).toEqual([{ kind: "password_changed", state: "queued" }]);
+  } finally {
+    fixture.recipient = previousRecipient;
+    vi.unstubAllGlobals();
+    await database().query(`DELETE FROM "rateLimit" WHERE key LIKE 'auth-v1:%'`);
+    await owner.query(`DELETE FROM account WHERE "userId" = ANY($1::text[])`, [[allowedUserId, otherUserId]]);
+  }
+});
+
 test("preserves production canary verification dispatch and single-message isolation", async () => {
   fixture.origin = "https://ghumioo.com";
   fixture.registrationEnabled = true;
