@@ -10,10 +10,10 @@ const nextConfig: NextConfig = {
   logging: {
     serverFunctions: false,
     browserToTerminal: false,
-    incomingRequests: { ignore: [/^\/(?:api\/(?:auth|account)|account|operations|supplier|partners\/(?:apply|application)|login|register|forgot-password|reset-password|verify-email)(?:[/?]|$)/] },
+    incomingRequests: { ignore: [/^\/(?:api\/(?:auth|account)|account|operations|supplier|partners\/(?:apply|application)|login|register|forgot-password|reset-password|verify-email|verify-phone)(?:[/?]|$)/] },
   },
   async headers() {
-    return ["/account/:path*", "/operations/foundation/:path*", "/partners/apply", "/partners/application/:path*", "/supplier/:path*", "/login", "/register", "/forgot-password", "/reset-password", "/verify-email/:path*", "/api/auth/:path*"].map((source) => ({
+    return ["/account/:path*", "/operations/foundation/:path*", "/partners/apply", "/partners/application/:path*", "/supplier/:path*", "/login", "/register", "/forgot-password", "/reset-password", "/verify-email/:path*", "/verify-phone", "/api/auth/:path*"].map((source) => ({
       source,
       headers: [
         { key: "Referrer-Policy", value: "no-referrer" },

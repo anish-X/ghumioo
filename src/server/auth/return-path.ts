@@ -13,7 +13,7 @@ const organizationPath = /^\/account\/organizations\/[0-9a-f]{8}-(?:[0-9a-f]{4}-
 
 const uuidSegment = "[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}";
 const operationsPaths = new RegExp(`^/operations/foundation/(?:travel-requests|grants|geographic-matching|notifications|supplier-organizations(?:/${uuidSegment})?|users|activity|acceptance|payment-orders|quotations(?:/${uuidSegment})?)$`, "i");
-const supplierWorkspaceSection = new RegExp(`^/supplier/${uuidSegment}/(?:business|quotations|notifications|operating-locations)$`, "i");
+const supplierWorkspaceSection = new RegExp(`^/supplier/${uuidSegment}/(?:business|quotations|notifications|operating-locations|listings)$`, "i");
 const requestPath = new RegExp(`^/account/travel-requests/${uuidSegment}(?:/edit|/revision|/review|/checkout(?:/${uuidSegment})?|/quotations(?:/${uuidSegment}/(?:[1-9]|1[0-9]|20))?)?$`, "i");
 const opportunityPath = new RegExp(`^/(?:supplier/${uuidSegment}/requests/customer(?:/${uuidSegment}(?:/quotation)?)?|operations/foundation/opportunities/${uuidSegment})$`, "i");
 

@@ -1,5 +1,7 @@
 # Production deployment readiness
 
+[Current P0 production continuation report](production-continuation.md) records the 17 December 2026 source reconciliation, infrastructure observations and release prerequisites.
+
 ## Current disposition on 15 December 2026
 
 Commercial production and permanent operational scheduling remain closed. The existing Vercel Pro project `ghumioo` uses a protected custom `staging` environment at `https://staging.ghumioo.com`. Preserve the existing public alias `ghumioo.vercel.app` and confirm the intended `ghumioo.com` domain assignment before a production release. The selected stack remains Neon, Resend, Zoho Mail, Cloudflare and future Aakash SMS. The implementation has 34 migrations, and requires email and mobile collection with distinct verification states. The controlled Phase 3A email and account evidence is available with the documented closure limits. Hosted WebAuthn, real OTP, permanent scheduling, wider tenant verification and commercial activation remain independently gated. [Phase 3B.0 disposition](phase-6/6.3R3B0-acceptance-and-sms-readiness/00_COMPLETION_AND_FINDINGS.md) · [Current owner checklist](owner-deployment-checklist.md)

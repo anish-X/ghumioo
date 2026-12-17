@@ -4,7 +4,8 @@ import { FoundationError } from "@/server/auth/authorization";
 
 type AccountOperation = "issue_invitation" | "accept_invitation" | "travel_request_create" | "travel_request_save" | "travel_request_submit"
   | "supplier_application_create" | "supplier_application_save" | "supplier_application_submit" | "supplier_application_review"
-  | "opportunity_consent" | "opportunity_grant" | "opportunity_revoke" | "supplier_quotation_write" | "customer_selection_write" | "anonymous_offer_review";
+  | "opportunity_consent" | "opportunity_grant" | "opportunity_revoke" | "supplier_quotation_write" | "customer_selection_write" | "anonymous_offer_review"
+  | "supplier_listing_draft_write";
 
 export async function limitAccountOperation(client: PoolClient, customer: string, operation: AccountOperation, max: number, feedback: string) {
   const result = await client.query(

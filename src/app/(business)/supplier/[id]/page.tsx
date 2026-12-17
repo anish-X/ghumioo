@@ -12,6 +12,7 @@ import { opportunitiesPath } from "@/features/opportunities/contract";
 import { quotationPath, supplierQuotationsPath } from "@/features/quotations/contract";
 import { supplierPath } from "@/features/supplier-onboarding/application";
 import { protectedPage } from "@/server/auth/protected-page";
+import { supplierListingDraftsEnabled, tourCategory } from "@/server/listings/supplier-drafts";
 import { readPendingAvailability, fixtureAcceptanceEnabled } from "@/server/quotations/acceptance";
 import { readSupplierActivity } from "@/server/opportunities/supplier";
 import { readSupplierWorkspace } from "@/server/supplier-onboarding/workspaces";
@@ -90,6 +91,10 @@ export default async function SupplierOverview({ params }: PageProps<"/supplier/
             {!details?.profiles?.length && <li>Review your business profile for approved category and destination coverage.</li>}
           </ul>}
         <Link id="business-profile" href={`${path}/business`} prefetch={false} className="focus-ring inline-flex min-h-touch items-center gap-1 text-label font-semibold text-link">View business profile <ArrowRight aria-hidden className="size-4" /></Link>
+        {role !== "member" && verification === "verified" && eligibility === "eligible" &&
+          details?.categories.includes(tourCategory) && supplierListingDraftsEnabled() && (
+          <div><PrivateLink href={`${path}/listings`} className="focus-ring inline-flex min-h-touch items-center gap-1 text-label font-semibold text-link">Manage listing drafts <ArrowRight aria-hidden className="size-4" /></PrivateLink></div>
+        )}
       </section>
       {activity?.available && <section className="min-w-0 rounded-xl border bg-card p-4 sm:p-5" aria-labelledby="recent-activity">
         <h2 id="recent-activity" className="border-b pb-3 text-card-title font-title">Recent activity</h2>

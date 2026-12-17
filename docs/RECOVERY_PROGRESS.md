@@ -1,5 +1,9 @@
 # Marketplace reconstruction progress
 
+## Launch Phase P0 reconciliation
+
+17 December 2026, Nepal time. Reconciled GitHub, local history and the accepted non-sending staging record. Began supplier-managed catalogue work with a private Tours & Experiences draft flow in the existing supplier workspace. Commercial launch remains gated. [Production continuation and verification](production/production-continuation.md)
+
 ## Launch Phase 1E account and supplier checkpoint
 
 16 December 2026, Nepal time. Local account hardening, canonical-production WebAuthn opt-in, bounded first production email canary and supplier assisted-onboarding boundary. TypeScript, scoped lint, the Webpack build, 45 focused unit cases, 45 focused PostgreSQL cases and 15 Chromium journeys passed. Operator screenshots at desktop, tablet and phone matched the dimensions of the saved local baseline. The production build includes all 14 category routes and Tours & Experiences still uses samples. [Execution record](production/launch/phase-1E-execution/00_EXECUTION_STATUS.md) · [Product and verification handoff](production/launch/phase-1E-execution/05_ADMIN_SUPPLIER_AND_TOUR_PROGRESS.md)

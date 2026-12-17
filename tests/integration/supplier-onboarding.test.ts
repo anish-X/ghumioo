@@ -9,6 +9,7 @@ import {
   readReviewApplication, reviewApplication, saveApplication,
 } from "@/server/supplier-onboarding/applications";
 import { listSupplierWorkspaces, readSupplierWorkspace } from "@/server/supplier-onboarding/workspaces";
+import { readSupplierTourDrafts, saveSupplierTourDraft } from "@/server/listings/supplier-drafts";
 import { startFoundation } from "../support/foundation";
 
 let app: Awaited<ReturnType<typeof startFoundation>>;
@@ -32,7 +33,7 @@ function readyApplication(name = `Pokhara Services ${randomUUID().slice(0, 8)}`)
   };
 }
 
-async function submitted(user: typeof operator, fields = readyApplication()) {
+async function submitted(user: typeof operator, fields: ReturnType<typeof blankApplication> = readyApplication()) {
   const id = await createApplication(user.session);
   await saveApplication(user.session, id, 1, fields);
   await changeApplicantApplication(user.session, id, "submit", 2);
@@ -42,6 +43,47 @@ async function submitted(user: typeof operator, fields = readyApplication()) {
 async function begin(id: string, version = 3) {
   await reviewApplication(operator.session, id, { action: "begin_review", version, feedback: "" });
 }
+
+test("keeps approved tour drafts private, tenant-scoped and safe to retry", async () => {
+  const [owner, outsider] = await Promise.all([app.provision(), app.provision()]);
+  const fields = readyApplication();
+  const input = {
+    title: "Private lakeside walking tour", destination: "pokhara", durationMinutes: "90",
+    maxGuests: "8", meetingPoint: "Lakeside information desk", itinerary: "Walk along the waterfront.",
+    inclusions: "Local guide",
+  };
+  const application = await submitted(owner, { ...fields, categories: ["tours-experiences"] });
+  await begin(application);
+  await reviewApplication(operator.session, application, { action: "approve", version: 4, feedback: "Approved tour coverage." });
+  const organization = (await readApplicantApplication(owner.session, application)).organizationId!;
+  const listing = randomUUID();
+  await expect(saveSupplierTourDraft(owner.session, organization, listing, 0, input)).rejects.toMatchObject({ code: "forbidden" });
+  await app.admin.query(
+    "UPDATE supplier_profile SET verification_status = 'verified', eligibility_status = 'eligible' WHERE organization_id = $1", [organization],
+  );
+  await expect(saveSupplierTourDraft(owner.session, organization, listing, 0, { ...input, destination: "kathmandu" }))
+    .rejects.toMatchObject({ code: "invalid" });
+  await expect(saveSupplierTourDraft(owner.session, organization, listing, 0, { ...input, status: "published" }))
+    .rejects.toMatchObject({ code: "invalid" });
+  await expect(Promise.all([
+    saveSupplierTourDraft(owner.session, organization, listing, 0, input),
+    saveSupplierTourDraft(owner.session, organization, listing, 0, input),
+  ])).resolves.toEqual([listing, listing]);
+  await expect(saveSupplierTourDraft(outsider.session, organization, listing, 1, input)).rejects.toMatchObject({ code: "missing" });
+  await expect(readSupplierTourDrafts(outsider.session, organization, listing, undefined)).rejects.toMatchObject({ code: "missing" });
+  await saveSupplierTourDraft(owner.session, organization, listing, 1, { ...input, maxGuests: "10" });
+  await expect(saveSupplierTourDraft(owner.session, organization, listing, 1, input)).rejects.toMatchObject({ code: "conflict" });
+  await expect(readSupplierTourDrafts(owner.session, organization, listing, undefined))
+    .resolves.toMatchObject({ selected: { version: 2, content: { maxGuests: 10 } } });
+  const events = await app.admin.query("SELECT action FROM audit_event WHERE resource_id = $1 ORDER BY id", [listing]);
+  expect(events.rows.map(({ action }) => action)).toEqual(["supplier_listing.draft_created", "supplier_listing.draft_saved"]);
+  expect((await fetch(`${app.baseURL}/listings/${listing}/private-lakeside-walking-tour`)).status).toBe(404);
+  const phonePage = await fetch(`${app.baseURL}/verify-phone`, { headers: owner.session });
+  expect(phonePage.status).toBe(200);
+  expect(phonePage.headers.get("referrer-policy")).toBe("no-referrer");
+  expect(phonePage.headers.get("x-frame-options")).toBe("DENY");
+  expect(phonePage.headers.get("cache-control")).toContain("no-store");
+});
 
 test("verified owners resume a single draft, with no access for outsiders or reviewers", async () => {
   const owner = await app.provision();
