@@ -2,6 +2,7 @@ import { z } from "zod";
 import { productionCanaryConfiguration, productionCanaryOrigin, stagingCanaryConfiguration } from "@/server/email/staging-canary-config";
 
 const loopbackHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const neonPoolerHost = /^ep-[a-z0-9-]+-pooler\.(?:[a-z0-9-]+\.)+neon\.tech$/;
 const stagingCredentials = [
   "SMTP_URL", "CRON_SECRET", "RESEND_API_KEY", "SPARROW_SMS_TOKEN", "SPARROW_SMS_API_KEY",
   "AUTH_OTP_SECRET", "MIGRATION_DATABASE_URL", "TEST_DATABASE_URL", "TEST_MIGRATION_DATABASE_URL",
@@ -36,6 +37,13 @@ function url(protocols: string[]) {
 }
 
 export class FoundationConfigError extends Error {}
+
+function matchesNeonRuntime(database: URL, host: string | undefined, role: string) {
+  return database.hostname === host && neonPoolerHost.test(database.hostname) &&
+    database.pathname === "/neondb" && database.username === role && Boolean(database.password) &&
+    (!database.port || database.port === "5432") && !database.hash &&
+    [...database.searchParams.keys()].every(key => key === "sslmode");
+}
 
 export function validCronSecret(secret: string | undefined): secret is string {
   return Boolean(secret && /^[A-Za-z0-9_-]{32,}$/.test(secret));
@@ -97,7 +105,11 @@ export function readFoundationConfig(env: NodeJS.ProcessEnv) {
     throw new FoundationConfigError(`Invalid marketplace foundation environment: ${fields.join(", ")}.`);
   }
   const { DATABASE_URL: database, BETTER_AUTH_URL: origin, SMTP_URL: smtp, ...settings } = parsed.data;
-  const production = vercel && (env.VERCEL_TARGET_ENV === "production" || origin.origin === productionCanaryOrigin);
+  const production = vercel && env.VERCEL_TARGET_ENV === "production";
+  if ((production || (vercel && origin.origin === productionCanaryOrigin) || env.GHUMIOO_PRODUCTION_DATABASE_HOST) &&
+      (!production || env.NODE_ENV !== "production" || origin.origin !== productionCanaryOrigin)) {
+    throw new FoundationConfigError("Production accounts require the Vercel production target and https://ghumioo.com.");
+  }
   const emailCanaryRequired = staging || production;
   const emailCanary = stagingCanary ?? productionCanaryConfiguration(env, smtp, settings.AUTH_FROM_EMAIL);
   const productionCanarySettingsPresent = Boolean(env.GHUMIOO_PRODUCTION_EMAIL_DISPATCH_HASH ||
@@ -106,19 +118,21 @@ export function readFoundationConfig(env: NodeJS.ProcessEnv) {
   if (productionCanarySettingsPresent && (!emailCanary || staging)) {
     throw new FoundationConfigError("Incomplete or misplaced production email canary configuration.");
   }
-  if (!smtp && !staging) throw new FoundationConfigError("Invalid marketplace foundation environment: SMTP_URL.");
+  if (!smtp && !emailCanaryRequired) throw new FoundationConfigError("Invalid marketplace foundation environment: SMTP_URL.");
   if (staging) {
-    if (database.hostname !== env.GHUMIOO_STAGING_DATABASE_HOST ||
-        !/^ep-[a-z0-9-]+-pooler\.(?:[a-z0-9-]+\.)+neon\.tech$/.test(database.hostname) ||
-        database.pathname !== "/neondb" || database.username !== "ghumioo_staging_app" || !database.password ||
-        (database.port && database.port !== "5432") || database.hash ||
-        [...database.searchParams.keys()].some(key => key !== "sslmode")) {
+    if (!matchesNeonRuntime(database, env.GHUMIOO_STAGING_DATABASE_HOST, "ghumioo_staging_app")) {
       throw new FoundationConfigError("Protected staging requires the verified Neon pooler in GHUMIOO_STAGING_DATABASE_HOST and its restricted neondb role.");
     }
     database.port = "5432";
     if (origin.origin !== "https://staging.ghumioo.com") {
       throw new FoundationConfigError("Protected staging requires BETTER_AUTH_URL to use https://staging.ghumioo.com.");
     }
+  }
+  if (production) {
+    if (!matchesNeonRuntime(database, env.GHUMIOO_PRODUCTION_DATABASE_HOST, "ghumioo_prod_app")) {
+      throw new FoundationConfigError("Production requires the verified Neon pooler in GHUMIOO_PRODUCTION_DATABASE_HOST and its restricted neondb role.");
+    }
+    database.port = "5432";
   }
   if (origin.pathname !== "/" || origin.search || origin.hash || origin.username || origin.password) {
     throw new FoundationConfigError("BETTER_AUTH_URL must be a bare application origin.");
@@ -146,7 +160,7 @@ export function readFoundationConfig(env: NodeJS.ProcessEnv) {
       throw new Error("Loopback account configuration is limited to development and isolated tests.");
     }
   } else {
-    if (!staging && (smtpIsLocal || !smtp?.username || !smtp.password || /@(?:[^@]+\.)?(?:test|localhost|invalid)$/i.test(settings.AUTH_FROM_EMAIL))) {
+    if (!staging && smtp && (smtpIsLocal || !smtp.username || !smtp.password || /@(?:[^@]+\.)?(?:test|localhost|invalid)$/i.test(settings.AUTH_FROM_EMAIL))) {
       throw new FoundationConfigError("Configure authenticated remote SMTP_URL and a verified AUTH_FROM_EMAIL.");
     }
     if (!settings.AUTH_MAIL_KEY || settings.AUTH_MAIL_KEY === settings.BETTER_AUTH_SECRET) {

@@ -126,14 +126,44 @@ it("allows only a recovery-only 60-minute staging Resend canary while registrati
   expect(() => readFoundationConfig({ ...hosted, ...canary })).toThrow(/protected staging email canary/);
 });
 
+const production = {
+  ...hosted, VERCEL_TARGET_ENV: "production", BETTER_AUTH_URL: "https://ghumioo.com",
+  GHUMIOO_PRODUCTION_DATABASE_HOST: "ep-prod-pooler.ap-southeast-1.aws.neon.tech",
+  DATABASE_URL: "postgresql://ghumioo_prod_app:placeholder@ep-prod-pooler.ap-southeast-1.aws.neon.tech/neondb?sslmode=verify-full",
+  SMTP_URL: undefined, CRON_SECRET: undefined, AUTH_FROM_EMAIL: "accounts@notify.ghumioo.com",
+};
+
+it("enables the production account foundation without SMTP or registration", () => {
+  expect(readFoundationConfig({ ...production, AUTH_REGISTRATION_ENABLED: "true" })).toMatchObject({
+    emailCanaryRequired: true, emailCanary: null, smtp: undefined, registrationEnabled: false,
+    database: { port: "5432" },
+  });
+});
+
+it.each([
+  [{ VERCEL_TARGET_ENV: "preview" }, /production target/],
+  [{ VERCEL: undefined }, /production target/],
+  [{ NODE_ENV: "development" }, /production target/],
+  [{ BETTER_AUTH_URL: "https://www.ghumioo.com" }, /production target/],
+  [{ GHUMIOO_DEPLOYMENT_STAGE: "production" }, /staging environment/],
+  [{ GHUMIOO_PRODUCTION_DATABASE_HOST: undefined }, /verified Neon pooler/],
+  [{ DATABASE_URL: staging.DATABASE_URL }, /verified Neon pooler/],
+  [{ DATABASE_URL: production.DATABASE_URL.replace("-pooler", "") }, /verified Neon pooler/],
+  [{ DATABASE_URL: production.DATABASE_URL.replace("ghumioo_prod_app", "neondb_owner") }, /verified Neon pooler/],
+  [{ DATABASE_URL: production.DATABASE_URL + "&host=other.example.test" }, /verified Neon pooler/],
+  [{ DATABASE_URL: production.DATABASE_URL.replace("verify-full", "require") }, /sslmode=verify-full/],
+] as const)("rejects unsafe production account configuration (%j)", (override, reason) => {
+  expect(() => readFoundationConfig({ ...production, ...override })).toThrow(reason);
+});
+
 it("requires a finite, separately configured production canary and keeps public signup closed by default", () => {
-  const production = {
-    ...hosted, VERCEL_TARGET_ENV: "production", BETTER_AUTH_URL: "https://ghumioo.com", CRON_SECRET: undefined,
+  const sending = {
+    ...production,
     SMTP_URL: "smtps://resend:re_fixture_only_prod_key@smtp.resend.com:465", AUTH_FROM_EMAIL: "accounts@ghumioo.com",
   };
   const canary = {
     GHUMIOO_PRODUCTION_AUTH_EMAIL_CANARY: "true",
-    GHUMIOO_PRODUCTION_AUTH_EMAIL_FROM: production.AUTH_FROM_EMAIL,
+    GHUMIOO_PRODUCTION_AUTH_EMAIL_FROM: sending.AUTH_FROM_EMAIL,
     GHUMIOO_PRODUCTION_AUTH_EMAIL_DOMAIN: "ghumioo.com",
     GHUMIOO_PRODUCTION_AUTH_EMAIL_REPLY_TO: "replies@example.test",
     GHUMIOO_PRODUCTION_AUTH_EMAIL_RECIPIENTS: "approved@example.test",
@@ -142,21 +172,21 @@ it("requires a finite, separately configured production canary and keeps public 
     GHUMIOO_PRODUCTION_AUTH_EMAIL_MAX_ATTEMPTS: "12",
     GHUMIOO_PRODUCTION_EMAIL_DISPATCH_HASH: "e".repeat(64),
   };
-  expect(readFoundationConfig({ ...production, AUTH_REGISTRATION_ENABLED: "true" })).toMatchObject({
+  expect(readFoundationConfig({ ...sending, AUTH_REGISTRATION_ENABLED: "true" })).toMatchObject({
     emailCanaryRequired: true, emailCanary: null, registrationEnabled: false,
   });
-  expect(readFoundationConfig({ ...production, ...canary })).toMatchObject({
+  expect(readFoundationConfig({ ...sending, ...canary })).toMatchObject({
     emailCanaryRequired: true, registrationEnabled: false,
     emailCanary: { policy: { origin: production.BETTER_AUTH_URL, prefix: "production-email-canary:v1:",
       invocationLimit: 24, total: 12, lifetimeTotal: 12, allowVerify: true } },
   });
-  expect(readFoundationConfig({ ...production, ...canary, AUTH_REGISTRATION_ENABLED: "true" })).toMatchObject({
+  expect(readFoundationConfig({ ...sending, ...canary, AUTH_REGISTRATION_ENABLED: "true" })).toMatchObject({
     emailCanaryRequired: true, registrationEnabled: true,
     emailCanary: { policy: { allowVerify: true } },
   });
   for (const override of [
-    { VERCEL_TARGET_ENV: "preview" }, { BETTER_AUTH_URL: "https://ghumioo.vercel.app" },
+    { SMTP_URL: undefined },
     { GHUMIOO_PRODUCTION_AUTH_EMAIL_MAX_ATTEMPTS: "13" }, { GHUMIOO_PRODUCTION_AUTH_EMAIL_END_MS: "1800003600001" },
     { GHUMIOO_PRODUCTION_EMAIL_DISPATCH_HASH: undefined },
-  ]) expect(() => readFoundationConfig({ ...production, ...canary, ...override })).toThrow(/production email canary/);
+  ]) expect(() => readFoundationConfig({ ...sending, ...canary, ...override })).toThrow(/production email canary/);
 });

@@ -115,7 +115,7 @@ describe("operatorEnvironment isolation boundaries", () => {
       AUTH_LOCAL_TEST_MODE: "true",
       GHUMIOO_TEST_PLATFORM_FIXTURES: "true",
       DATABASE_URL: "postgresql://hosted_app:secret@db.example.com:5432/ghumioo_prod?sslmode=verify-full",
-      BETTER_AUTH_URL: "https://ghumioo.com",
+      BETTER_AUTH_URL: "https://preview.example.com",
       SMTP_URL: "smtps://mailer:secret@smtp.example.com:465",
       AUTH_FROM_EMAIL: "accounts@ghumioo.com",
       AUTH_MAIL_KEY: mailKey,
@@ -144,7 +144,8 @@ describe("operatorEnvironment isolation boundaries", () => {
       VERCEL: "1",
       VERCEL_TARGET_ENV: "production",
       GHUMIOO_HOSTED_OPERATOR_WEBAUTHN: "true",
-      DATABASE_URL: "postgresql://hosted_app:secret@db.example.com/neondb?sslmode=verify-full",
+      GHUMIOO_PRODUCTION_DATABASE_HOST: "ep-prod-pooler.ap-southeast-1.aws.neon.tech",
+      DATABASE_URL: "postgresql://ghumioo_prod_app:placeholder@ep-prod-pooler.ap-southeast-1.aws.neon.tech/neondb?sslmode=verify-full",
       BETTER_AUTH_URL: "https://ghumioo.com",
       SMTP_URL: "smtps://mailer:secret@smtp.example.com:465",
       AUTH_FROM_EMAIL: "accounts@ghumioo.com",
@@ -155,15 +156,14 @@ describe("operatorEnvironment isolation boundaries", () => {
     expect(operatorEnvironment(settings, env)).toEqual({
       mode: "webauthn", origin: new URL(production.BETTER_AUTH_URL), rpId: "ghumioo.com",
     });
+    expect(operatorEnvironment(settings, { ...env, GHUMIOO_HOSTED_OPERATOR_WEBAUTHN: undefined })).toBeUndefined();
     for (const overrides of [
-      { GHUMIOO_HOSTED_OPERATOR_WEBAUTHN: undefined },
       { VERCEL_TARGET_ENV: "preview" },
       { BETTER_AUTH_URL: "https://ghumioo.vercel.app" },
       { BETTER_AUTH_URL: "https://www.ghumioo.com" },
       { BETTER_AUTH_URL: "https://ghumioo.com:8443" },
     ]) {
-      const config = configFor({ ...production, ...overrides });
-      expect(operatorEnvironment(config.settings, config.env)).toBeUndefined();
+      expect(() => configFor({ ...production, ...overrides })).toThrow(/production target/);
     }
   });
 });
