@@ -221,7 +221,7 @@ async function applyTransition(client: PoolClient, actor: Actor, app: Applicatio
   if (!allowed.includes(app.status)) throw new FoundationError("conflict", "This action is no longer available for the application’s current status.");
 
   if (action === "submit") {
-    if (!supplierSubmissionEnabled()) throw new FoundationError("forbidden", "Supplier application submission is currently closed.");
+    if (!supplierSubmissionEnabled(app.id)) throw new FoundationError("forbidden", "Supplier application submission is currently closed for this application.");
     await requireVerifiedContacts(client, actor);
     const issue = applicationSubmissionIssue(await applicationRevision(client, app.id, app.revision));
     if (issue) throw new FoundationError("invalid", issue);

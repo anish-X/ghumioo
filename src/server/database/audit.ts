@@ -36,7 +36,7 @@ type AuditResource =
         | "operations_inspected";
       organizationId?: string;
     }
-  | { type: "phone_verification"; action: "number_updated" | "otp_requested" | "otp_failed" | "verified" | "change_requested" | "change_cancelled" | "replaced"; organizationId?: never }
+  | { type: "phone_verification"; action: "number_updated" | "otp_requested" | "otp_failed" | "verified" | "change_requested" | "change_cancelled" | "replaced" | "voice_requested" | "voice_failed" | "voice_verified"; organizationId?: never }
   | { type: "platform"; action: "directory_read"; organizationId?: never };
 
 export async function audit(

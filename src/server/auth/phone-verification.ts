@@ -134,11 +134,11 @@ type ChallengeDbRow = {
   expires_at: Date;
 };
 
-function lockUserOtp(client: PoolClient, userId: string) {
+export function lockUserOtp(client: PoolClient, userId: string) {
   return client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 71))", [`phone-otp:${userId}`]);
 }
 
-function lockPhoneClaim(client: PoolClient, phoneE164: string) {
+export function lockPhoneClaim(client: PoolClient, phoneE164: string) {
   return client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 73))", [`phone-claim:${phoneE164}`]);
 }
 

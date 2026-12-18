@@ -13,9 +13,9 @@ export interface AccountFormState {
   reverifyHref?: string;
 }
 
-export function MutationForm({ action, label, accessibleLabel, children, variant = "outline" }: {
+export function MutationForm({ action, label, accessibleLabel, codeLabel = "Invitation code", children, variant = "outline" }: {
   action: (state: AccountFormState, form: FormData) => Promise<AccountFormState>;
-  label: string; accessibleLabel?: string; children?: ReactNode; variant?: "outline" | "default" | "destructive";
+  label: string; accessibleLabel?: string; codeLabel?: string; children?: ReactNode; variant?: "outline" | "default" | "destructive";
 }) {
   const [state, submit, pending] = useActionState(action, { message: "" });
   // Private pages use no-referrer. Wait for React to dispatch the same-origin action.
@@ -33,8 +33,8 @@ export function MutationForm({ action, label, accessibleLabel, children, variant
         </p>
       )}
       {state.code && (
-        <p className="space-y-1 text-label">
-          <span className="block font-semibold">Invitation code</span>
+        <p className="space-y-1 text-label" role="status">
+          <span className="block font-semibold">{codeLabel}</span>
           <code className="block break-all rounded-md border bg-muted px-3 py-2">{state.code}</code>
         </p>
       )}

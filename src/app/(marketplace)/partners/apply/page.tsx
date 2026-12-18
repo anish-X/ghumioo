@@ -21,12 +21,13 @@ export default async function SupplierApplicationEntry() {
   const actor = await currentActor(request).catch(() => null);
   const applications = actor ? await protectedPage(listApplicantApplications(request), applicationsPath) : [];
   const hasOpen = applications.some(({ status }) => !["approved", "rejected", "withdrawn"].includes(status));
+  const submissionOpen = supplierSubmissionEnabled() || applications.some(({ id }) => supplierSubmissionEnabled(id));
 
   return (
     <Container className="py-section">
       <AccountPanel title="Supplier applications" intro="Tell us about your business, the services you offer and the areas you cover.">
         <p className="rounded-xl bg-[#edf3ff] p-4 text-body">
-          {supplierSubmissionEnabled() ? "You can submit your completed application for review." : "You can prepare and save a private draft. Application submission is currently closed."}
+          {submissionOpen ? "You can submit your completed application for review." : "You can prepare and save a private draft. Application submission is currently closed."}
         </p>
         {actor ? (
           <>

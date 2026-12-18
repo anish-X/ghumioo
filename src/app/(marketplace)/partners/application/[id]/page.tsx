@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import Link from "next/link";
 import { AccountPanel, accountRobots } from "@/components/accounts/account-layout";
 import { IncompleteContactBanner } from "@/components/accounts/incomplete-contact-banner";
+import { AccountField, MutationForm } from "@/components/accounts/mutation-form";
 import { ConfirmAction } from "@/components/authenticated/confirm-action";
 import { Container } from "@/components/layout/layout";
 import { ApplicationEditor } from "@/components/supplier-onboarding/application-editor";
@@ -13,7 +14,8 @@ import { readProfile } from "@/server/accounts/profile";
 import { protectedPage } from "@/server/auth/protected-page";
 import { applicantDecision } from "@/server/supplier-onboarding/actions";
 import { readApplicantApplication } from "@/server/supplier-onboarding/applications";
-import { supplierSubmissionEnabled } from "@/server/supplier-onboarding/config";
+import { supplierSubmissionEnabled, supplierVoicePilotApplication } from "@/server/supplier-onboarding/config";
+import { issueSupplierVoiceCode, saveSupplierVoicePhone } from "@/server/supplier-onboarding/voice-actions";
 
 export const metadata: Metadata = { title: "Supplier application · Ghumioo", robots: accountRobots };
 
@@ -35,12 +37,24 @@ export default async function ApplicantPage({ params }: PageProps<"/partners/app
     applicationPath(id),
   );
   const editable = canEditApplication(app.status);
+  const voicePilot = editable && supplierVoicePilotApplication() === app.id;
+  const voicePhoneForm = voicePilot && !profile.contact.phoneVerified &&
+    <MutationForm action={saveSupplierVoicePhone.bind(null, app.id)} label="Save mobile number">
+      <AccountField label="Mobile number, including country code" name="phone" type="tel" autoComplete="tel" maxLength={32} />
+    </MutationForm>;
 
   return (
     <Container className="py-section [&>section]:mx-auto">
       <AccountPanel title={app.draft.legalName || "Supplier application"}>
         <Link href={applicationsPath} className="focus-ring text-label font-semibold text-link">Back to supplier applications</Link>
-        <IncompleteContactBanner contact={profile.contact} nextPath={applicationPath(id)} />
+        {voicePilot ? <section className="space-y-3 rounded-xl border p-3 sm:p-4" aria-labelledby="supplier-mobile-heading">
+          <h2 className="text-card-title font-title" id="supplier-mobile-heading">Mobile verification</h2>
+          {profile.contact.phoneVerified ? <p className="text-label">Mobile number verified.</p> : profile.contact.phoneMasked ? <>
+            <p className="text-label">Coordinate a call with Ghumioo before generating your code. Share it only when Ghumioo calls your saved number {profile.contact.phoneMasked}.</p>
+            <MutationForm key={profile.contact.phoneMasked} action={issueSupplierVoiceCode.bind(null, app.id)} label="Generate call code" codeLabel="Call verification code" />
+            <details><summary className="focus-ring flex min-h-touch cursor-pointer items-center text-label font-semibold text-link">Change saved mobile number</summary>{voicePhoneForm}</details>
+          </> : voicePhoneForm}
+        </section> : <IncompleteContactBanner contact={profile.contact} nextPath={applicationPath(id)} />}
         <section className="space-y-2 rounded-xl border bg-muted/60 p-3 sm:p-4" aria-labelledby="supplier-application-status">
           <h2 className="text-card-title font-title" id="supplier-application-status">{applicationLabels[app.status]}</h2>
           <p className="text-label">{statusDescription[app.status]}</p>
@@ -48,7 +62,7 @@ export default async function ApplicantPage({ params }: PageProps<"/partners/app
           {app.organizationId && <Button asChild><Link href={supplierPath(app.organizationId)}>Open supplier workspace</Link></Button>}
         </section>
         {editable
-          ? <ApplicationEditor key={`${app.id}:${app.status}`} id={app.id} initial={app.draft} currentVersion={app.version} submissionEnabled={supplierSubmissionEnabled()} />
+          ? <ApplicationEditor key={`${app.id}:${app.status}`} id={app.id} initial={app.draft} currentVersion={app.version} submissionEnabled={supplierSubmissionEnabled(app.id)} />
           : <ApplicationSummary draft={app.draft} />}
         {!editable ? <ApplicationTimeline history={app.history} /> : app.history.length > 0 &&
           <details className="rounded-xl border px-4">
