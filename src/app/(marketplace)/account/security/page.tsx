@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import Link from "next/link";
+import { KeyRound, Monitor, ShieldCheck } from "lucide-react";
 import { AccountPanel, accountRobots } from "@/components/accounts/account-layout";
 import { AuthForm } from "@/components/accounts/auth-form";
 import { IncompleteContactBanner } from "@/components/accounts/incomplete-contact-banner";
 import { OperatorSecurityControls } from "@/components/accounts/operator-security-controls";
 import { PhoneSecurityControls } from "@/components/accounts/phone-security-controls";
 import { RevokeOtherSessions, SignOutButton } from "@/components/accounts/session-controls";
+import { PrivateLink } from "@/components/authenticated/private-link";
 import { readProfile } from "@/server/accounts/profile";
 import { FoundationError } from "@/server/auth/authorization";
 import { readOperatorSecurity } from "@/server/auth/operator-commands";
@@ -38,6 +40,33 @@ export default async function AccountSecurityPage({
 
   return (
     <AccountPanel title="Account security">
+      <section aria-labelledby="security-account" className="space-y-3 rounded-xl border bg-card p-4 sm:p-5">
+        <div className="flex items-start gap-3">
+          <ShieldCheck aria-hidden className="mt-0.5 size-5 shrink-0 text-link" />
+          <div className="min-w-0 space-y-1">
+            <h2 id="security-account" className="wrap-anywhere text-card-title font-title">{profile.displayName}</h2>
+            <p className="text-label text-muted-foreground">{profile.platformAdmin || profile.operatorMfaRequired
+              ? "Platform operator account"
+              : "Personal account"}</p>
+          </div>
+        </div>
+        <dl className="grid gap-x-5 gap-y-3 border-t pt-3 text-label sm:grid-cols-2">
+          <div className="min-w-0">
+            <dt className="font-semibold">Verified sign-in email</dt>
+            <dd className="wrap-anywhere text-muted-foreground">{profile.email}</dd>
+          </div>
+          <div>
+            <dt className="font-semibold">Mobile verification</dt>
+            <dd className="text-muted-foreground">{profile.contact.phoneVerified ? "Verified" : "Verification required"}</dd>
+          </div>
+        </dl>
+        {operatorSecurity && (
+          <p className="border-t pt-3 text-label text-muted-foreground">
+            {operatorSecurity.verified ? "Platform operations are available for this session." : "Verify a passkey to open platform operations."}
+            {" "}Sensitive decisions such as supplier approval require recent verification.
+          </p>
+        )}
+      </section>
       <IncompleteContactBanner contact={profile.contact} nextPath="/account/security" />
       {operatorSecurity && (
         <OperatorSecurityControls
@@ -73,22 +102,34 @@ export default async function AccountSecurityPage({
               : null,
         }}
       />
-      <section className="space-y-3 border-b pb-6" aria-labelledby="security-password">
-        <h2 id="security-password" className="text-section-title font-title">Password</h2>
-        <p className="break-words text-body text-muted-foreground">Password reset links go to {profile.email} (Verified).</p>
-        <Link href="/forgot-password?next=%2Faccount%2Fsecurity" className="focus-ring text-label font-semibold text-link">Reset your password</Link>
-      </section>
-      <section className="max-w-md space-y-3 border-b pb-6" aria-labelledby="security-email">
+      <section className="max-w-md space-y-3 border-t pt-5" aria-labelledby="security-email">
         <h2 id="security-email" className="text-section-title font-title">Change email address</h2>
-        <p className="break-words text-body text-muted-foreground">Your current sign-in address is {profile.email} (Verified).</p>
+        <p className="text-label text-muted-foreground">Confirm the new address before using it to sign in.</p>
         <AuthForm mode="change" next="/account/security" />
       </section>
-      <section className="space-y-3" aria-labelledby="security-sessions">
-        <h2 id="security-sessions" className="text-section-title font-title">Signed-in devices</h2>
-        <p className="text-body text-muted-foreground">Sign out on other browsers and devices while keeping this session open.</p>
-        <RevokeOtherSessions />
-        <SignOutButton />
-      </section>
+      <div className="grid items-start gap-4 border-t pt-5 md:grid-cols-2">
+        <section className="space-y-2 rounded-xl border bg-card p-4" aria-labelledby="security-password">
+          <h2 id="security-password" className="flex items-center gap-2 text-card-title font-title">
+            <KeyRound aria-hidden className="size-5 shrink-0 text-link" /> Password
+          </h2>
+          <p className="text-label text-muted-foreground">Password reset links go to your verified sign-in email.</p>
+          <Link href="/forgot-password?next=%2Faccount%2Fsecurity"
+            className="focus-ring inline-flex min-h-touch items-center rounded-md text-label font-semibold text-link">
+            Reset your password
+          </Link>
+        </section>
+        <section className="space-y-3 rounded-xl border bg-card p-4" aria-labelledby="security-sessions">
+          <h2 id="security-sessions" className="flex items-center gap-2 text-card-title font-title">
+            <Monitor aria-hidden className="size-5 shrink-0 text-link" /> Signed-in devices
+          </h2>
+          <p className="text-label text-muted-foreground">Sign out on other browsers and devices while keeping this session open.</p>
+          <RevokeOtherSessions />
+          <SignOutButton />
+        </section>
+      </div>
+      <PrivateLink href="/account" className="focus-ring inline-flex min-h-touch items-center rounded-md text-label font-semibold text-link">
+        Back to my profile
+      </PrivateLink>
     </AccountPanel>
   );
 }

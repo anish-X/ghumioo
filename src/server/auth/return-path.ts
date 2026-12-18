@@ -1,8 +1,10 @@
 import "server-only";
+import { z } from "zod";
 import { charterQuotationHref, readCharterQuotation } from "@/features/catalogue/charters/quotation";
 import { charterPlaces, charterServices } from "@/server/listings/charters";
 
 import { matchingPath } from "@/features/opportunities/contract";
+import { maxQuotationVersions } from "@/features/quotations/contract";
 import { applicationsPath, reviewPath } from "@/features/supplier-onboarding/application";
 import { newRequestPath, publicPlanHref, readPublicPlan, requestsPath } from "@/features/travel-requests/planning";
 
@@ -11,15 +13,18 @@ const internalOrigin = "https://ghumioo.invalid";
 const supplierPath = /^\/(?:partners\/application|operations\/foundation\/supplier-applications|supplier)\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?:\/team)?$/i;
 const organizationPath = /^\/account\/organizations\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
-const uuidSegment = "[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}";
+const uuidSegment = "[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}";
 const operationsPaths = new RegExp(`^/operations/foundation/(?:travel-requests|grants|geographic-matching|notifications|supplier-organizations(?:/${uuidSegment})?|supplier-phone|tour-listings|users|activity|acceptance|payment-orders|quotations(?:/${uuidSegment})?)$`, "i");
 const supplierWorkspaceSection = new RegExp(`^/supplier/${uuidSegment}/(?:business|quotations|notifications|operating-locations|listings)$`, "i");
-const requestPath = new RegExp(`^/account/travel-requests/${uuidSegment}(?:/edit|/revision|/review|/checkout(?:/${uuidSegment})?|/quotations(?:/${uuidSegment}/(?:[1-9]|1[0-9]|20))?)?$`, "i");
+const requestPath = new RegExp(`^/account/travel-requests/${uuidSegment}(?:/edit|/revision|/review|/checkout(?:/${uuidSegment})?|/quotations)?$`, "i");
+const quotationPath = new RegExp(`^/account/travel-requests/(${uuidSegment})/(?:package-quotations|quotations/(${uuidSegment})/([1-9]\\d?))$`);
 const opportunityPath = new RegExp(`^/(?:supplier/${uuidSegment}/requests/customer(?:/${uuidSegment}(?:/quotation)?)?|operations/foundation/opportunities/${uuidSegment})$`, "i");
 
 function internalUrl(value: unknown) {
   if (typeof value !== "string" || value.length > 2048 || !value.startsWith("/") || value.startsWith("//") ||
       /[\\\u0000-\u0020\u007f]/u.test(value)) return null;
+  const [path = ""] = value.split(/[?#]/u, 1);
+  if (path.includes("%") || /(?:^|\/)\.{1,2}(?:\/|$)/u.test(path)) return null;
   const url = new URL(value, internalOrigin);
   return url.origin === internalOrigin ? url : null;
 }
@@ -27,6 +32,15 @@ function internalUrl(value: unknown) {
 export function safeReturnPath(value: unknown) {
   const url = internalUrl(value);
   if (!url) return "/account";
+  const quotation = quotationPath.exec(url.pathname);
+  if (quotation) {
+    const [, requestId, offerId, version] = quotation;
+    if (!z.uuid().safeParse(requestId).success) return "/account";
+    if (offerId) {
+      return z.uuid().safeParse(offerId).success && Number(version) <= maxQuotationVersions ? url.pathname : "/account";
+    }
+    return url.search === "?view=review" ? `${url.pathname}?view=review` : url.pathname;
+  }
   if (privatePaths.has(url.pathname) || organizationPath.test(url.pathname) || requestPath.test(url.pathname) || supplierPath.test(url.pathname)
     || supplierWorkspaceSection.test(url.pathname) || opportunityPath.test(url.pathname) || operationsPaths.test(url.pathname)) return url.pathname;
   if (url.pathname !== "/custom-trips" && url.pathname !== newRequestPath) return "/account";

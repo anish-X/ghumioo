@@ -27,9 +27,10 @@ const availabilityCopy = {
 export default async function PackageComparison({ params, searchParams }: PageProps<"/account/travel-requests/[id]/package-quotations">) {
   const { id } = await params;
   const path = packageComparisonPath(id);
-  const { package:trip,revision,current,history,selected,accepted } = await protectedPage(readPackageComparison(await headers(),id),path);
-  const selectedOffer = current.find(offer => offer.reference === selected?.reference && offer.version === selected.version);
   const reviewing = (await searchParams).view === "review";
+  const next = reviewing ? `${path}?view=review` : path;
+  const { package:trip,revision,current,history,selected,accepted } = await protectedPage(readPackageComparison(await headers(),id),next);
+  const selectedOffer = current.find(offer => offer.reference === selected?.reference && offer.version === selected.version);
   const review = reviewing && selected?.availability === "ready" ? selectedOffer : undefined;
   const title = accepted ? "Accepted package terms" : review ? "Review complete package" : "Compare package quotations";
   return <AccountPanel title={title} intro="Isolated travel bidding test" wide>

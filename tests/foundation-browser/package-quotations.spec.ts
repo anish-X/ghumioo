@@ -3,7 +3,7 @@ import { devices, expect, test, type Browser, type Locator, type Page, type Test
 import { opportunitiesPath } from "@/features/opportunities/contract";
 import { quotationPath } from "@/features/quotations/contract";
 import { packageComparisonPath } from "@/features/quotations/package";
-import { startFoundation } from "../support/foundation";
+import { fixturePassword, startFoundation } from "../support/foundation";
 import { fixtureUserId } from "../support/opportunities";
 import { packageAgency, packageFixtureFlags, packageGrants, packageRequest, preparePackageReviewer, retirePackageFixtureBranches } from "../support/package-quotations";
 
@@ -114,6 +114,30 @@ test("qualified agencies prepare and revise complete anonymous offers through th
       await traveller.getByRole("button",{ name:"Save sharing consent" }).click();
       await expect(traveller.getByText(/Consent is recorded/)).toBeVisible();
       await traveller.getByRole("link",{ name:"Compare package quotations" }).click();
+      const signedOut = await browser.newContext({ hasTouch: true, extraHTTPHeaders: app.headersFor(app.newIp()) });
+      try {
+        const returning = await signedOut.newPage();
+        const next = packageComparisonPath(id) + "?view=review";
+        await returning.goto(app.baseURL + next);
+        const login = new URL(returning.url());
+        expect(login.pathname).toBe("/login");
+        expect(login.searchParams.get("next")).toBe(next);
+        for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }]) {
+          await returning.setViewportSize(viewport);
+          await capture(returning, "package-sign-in", testInfo);
+        }
+        await returning.setViewportSize({ width: 390, height: 844 });
+        const email = returning.getByLabel("Email address");
+        await email.focus();
+        await expect(email).toBeFocused();
+        await email.fill(customer.email);
+        await returning.getByLabel("Password", { exact: true }).fill(fixturePassword);
+        await returning.getByRole("button", { name: "Sign in", exact: true }).tap();
+        await expect(returning).toHaveURL(app.baseURL + next);
+        await expect(returning.getByRole("heading", { name: "Compare package quotations" })).toBeVisible();
+      } finally {
+        await signedOut.close();
+      }
       await expect(async () => {
         expect(await packageGrants(app.admin,id)).toHaveLength(2);
       }).toPass({ timeout:20_000 });

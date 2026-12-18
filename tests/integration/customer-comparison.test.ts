@@ -140,6 +140,16 @@ test("publishes only reviewed mobility bids and sends independent safe payloads 
     for (const value of sensitive) expect(body).not.toContain(value);
   }
   expect((await fetch(new URL(customerOfferPath(id, van.sourceId, 1), app.baseURL), { headers: customer.session })).status).toBe(404);
+  const offerPath = customerOfferPath(id, first.id, 1);
+  const entry = await fetch(app.baseURL + offerPath, { redirect: "manual" });
+  expect(entry.status).toBe(307);
+  const login = new URL(entry.headers.get("location")!, app.baseURL);
+  expect(login.pathname).toBe("/login");
+  expect(login.searchParams.get("next")).toBe(offerPath);
+  const signedIn = await app.signIn(customer.email, app.newIp());
+  expect((await fetch(app.baseURL + offerPath, { headers: signedIn.session })).status).toBe(200);
+  expect((await fetch(app.baseURL + offerPath, { headers: outsider.session })).status).toBe(404);
+  expect((await fetch(app.baseURL + customerOfferPath(id, "invalid", 1), { headers: customer.session })).status).toBe(404);
 
   const command = { requestId: id, revision: 1, category: "transport", change: 0, offer: { id: first.id, version: 1 } };
   await expect(changeCustomerSelection(mutation(outsider), command)).rejects.toMatchObject(hidden);

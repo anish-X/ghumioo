@@ -157,6 +157,34 @@ test("checks strict data, default submission gate, idempotency and private corre
   expect(reviewed.history.find(({ action }) => action === "request_corrections")?.feedback).toBe("Add your route details.");
 });
 
+test("enforces the exact pilot nomination, actor and verified contact on direct calls", async () => {
+  const applicant = await app.provision(undefined, "Pilot applicant", {}, { verifyPhone: false });
+  const other = await app.provision();
+  const id = await createApplication(applicant.session);
+  const otherId = await createApplication(other.session);
+  await saveApplication(applicant.session, id, 1, readyApplication());
+  await saveApplication(other.session, otherId, 1, readyApplication());
+  const key = "GHUMIOO_SUPPLIER_VOICE_PILOT_APPLICATION_ID";
+  const previous = process.env[key];
+  try {
+    vi.stubEnv(key, "invalid-nomination");
+    await expect(changeApplicantApplication(other.session, otherId, "submit", 2)).rejects.toMatchObject({ code: "forbidden" });
+    vi.stubEnv(key, id);
+    await expect(changeApplicantApplication(new Headers(), id, "submit", 2)).rejects.toMatchObject({ code: "unauthenticated" });
+    await expect(changeApplicantApplication(other.session, id, "submit", 2)).rejects.toMatchObject({ code: "missing" });
+    await expect(changeApplicantApplication(other.session, otherId, "submit", 2)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(changeApplicantApplication(applicant.session, id, "submit", 2)).rejects.toMatchObject({ code: "contact_verification_required" });
+    await app.verifyPhone(applicant.email, applicant.session, applicant.ip);
+    await expect(changeApplicantApplication(applicant.session, id, "submit", 2)).resolves.toBe(id);
+    await begin(id);
+    await app.admin.query('INSERT INTO platform_administrator (user_id) SELECT id FROM "user" WHERE email = $1', [applicant.email]);
+    await expect(reviewApplication(applicant.session, id, { action: "approve", version: 4, feedback: "Pilot approval attempt." }))
+      .rejects.toMatchObject({ code: "missing" });
+  } finally {
+    vi.stubEnv(key, previous);
+  }
+});
+
 test("rolls back approval on audit failure and gives owner access only once across concurrent decisions", async () => {
   const owner = await app.provision();
   const other = await app.provision();

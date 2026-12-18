@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createDecipheriv, hkdfSync, randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { access } from "node:fs/promises";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { Pool } from "pg";
@@ -65,6 +66,7 @@ export async function startFoundation(
   const hostname = options?.hostname ?? "127.0.0.1";
   const platformFixtures = options?.platformFixtures ?? (hostname !== "localhost");
   const baseURL = `http://${hostname}:${port}`;
+  await access(".next/BUILD_ID").catch(() => { throw new Error("Build the production test application before starting it."); });
   const mail = new Map<string, string[]>();
   const smtp = new SMTPServer({
     disabledCommands: ["AUTH", "STARTTLS"],
@@ -112,11 +114,13 @@ export async function startFoundation(
   async function stopApp() {
     if (!child || child.exitCode !== null || child.signalCode !== null) return;
     const stopped = once(child, "exit");
+    const force = setTimeout(() => child?.kill("SIGKILL"), 5_000);
     child.kill();
-    await stopped;
+    try { await stopped; } finally { clearTimeout(force); }
   }
 
   async function launch() {
+    output = "";
     child = spawn(process.execPath, [resolve("node_modules/next/dist/bin/next"), "start", "--hostname", hostname, "--port", String(port)], {
       env: {
         ...process.env,
@@ -137,7 +141,7 @@ export async function startFoundation(
     for (let attempt = 0; attempt < 80; attempt++) {
       // A private provider process must be running even if the port was previously used.
       if (child.exitCode !== null || child.signalCode !== null) break;
-      const ready = await fetch(`${baseURL}/api/account/session`).catch(() => null);
+      const ready = await fetch(`${baseURL}/api/account/session`, { signal: AbortSignal.timeout(500) }).catch(() => null);
       if (ready?.ok && output.includes("Ready")) return;
       await delay(100);
     }

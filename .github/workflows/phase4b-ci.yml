@@ -1,0 +1,94 @@
+name: Repository CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: repository-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan tracked files and incoming commits
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          umask 077
+          scan=$(mktemp -d)
+          trap 'rm -rf -- "$scan"' EXIT
+          curl --fail --silent --show-error --location --max-time 60 \
+            -o "$scan/gitleaks.tar.gz" \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          printf '%s  %s\n' 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb "$scan/gitleaks.tar.gz" | sha256sum --check
+          tar -xzf "$scan/gitleaks.tar.gz" -C "$scan" gitleaks
+          printf '[extend]\nuseDefault = true\n' > "$scan/config.toml"
+          mkdir "$scan/source"
+          git archive HEAD | tar -x -C "$scan/source"
+          flags=(--config "$scan/config.toml" --gitleaks-ignore-path "$scan" --ignore-gitleaks-allow --redact=100 --no-banner --exit-code 3)
+          run_scan() {
+            local status=0
+            "$scan/gitleaks" "$@" "${flags[@]}" >/dev/null 2>&1 || status=$?
+            case "$status" in
+              0) ;;
+              3) echo "::error::Potential credential detected. Review the scan locally with redaction enabled."; return 1 ;;
+              *) echo "::error::The secret scanner failed to complete."; return 1 ;;
+            esac
+          }
+          run_scan dir "$scan/source"
+          if [[ "$BASE_SHA" == 0000000000000000000000000000000000000000 ]]; then
+            run_scan git --log-opts="--full-history --diff-merges=first-parent HEAD" .
+          else
+            [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+            git cat-file -e "$BASE_SHA^{commit}"
+            run_scan git --log-opts="--full-history --diff-merges=first-parent $BASE_SHA..HEAD" .
+          fi
+
+  verify:
+    name: Build and regression tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      PHASE4B_PG_BIN: /usr/lib/postgresql/16/bin
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238
+        with:
+          node-version: "26.8.2"
+          package-manager-cache: false
+      - name: Install pinned dependencies
+        run: |
+          npm install --global pnpm@12.29.0
+          test "$(pnpm --version)" = 12.29.0
+          pnpm install --frozen-lockfile
+      - name: Scan dependency advisories
+        run: pnpm audit
+      - name: Lint and check types
+        run: |
+          pnpm lint
+          pnpm typecheck
+      - name: Run focused unit tests
+        run: >-
+          pnpm test tests/unit/auth-return-path.test.ts tests/unit/supplier-admission.test.ts
+          tests/unit/supplier-listings.test.ts tests/unit/operator-environment.test.ts
+          tests/unit/vercel-foundation-config.test.ts tests/unit/password-readiness.test.ts
+          tests/unit/categories.test.ts
+      - name: Build and verify with disposable PostgreSQL
+        run: bash scripts/verify-phase4b.sh integration

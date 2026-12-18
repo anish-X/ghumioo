@@ -16,9 +16,10 @@ export type PublishedCategoryListing = PublishedBase & { category: OtherSupplier
 export type PublishedSupplierListing = PublishedSupplierTour | PublishedCategoryListing;
 
 const readPublished = cache(async (category?: CategoryId, id?: string): Promise<PublishedSupplierListing[]> => {
+  // Catalogue pages must evaluate the publication policy on each request, even after a closed build.
+  await connection();
   const enabled = supplierPublicationCategories().filter(candidate => !category || category === candidate);
   if (!enabled.length) return [];
-  await connection();
   try {
     const { rows } = await database().query<{ id: string; category: CategoryId; content: unknown; supplier: string }>(
       `SELECT l.id, l.category_id AS category, r.content, p.business_name AS supplier

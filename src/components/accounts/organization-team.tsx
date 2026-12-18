@@ -1,6 +1,26 @@
 import { AccountField, AccountSelect, MutationForm } from "@/components/accounts/mutation-form";
 import { changeMembership, createInvitation, removeInvitation } from "@/server/accounts/actions";
 import type { readOrganization } from "@/server/organizations/memberships";
+import type { OrganizationRole } from "@/server/organizations/policy";
+
+export const organizationRoleLabels = {
+  owner: "Owner",
+  admin: "Administrator",
+  member: "Member",
+} satisfies Record<OrganizationRole, string>;
+
+const organizationRoleHelp: Record<OrganizationRole, string> = {
+  owner: "You can invite members and administrators, change their roles and revoke their access.",
+  admin: "You can invite members and revoke member access. Owners manage administrator access.",
+  member: "You can view the organization information available to members. An owner or administrator manages invitations and member access.",
+};
+
+export function OrganizationRoleSummary({ role }: { role: OrganizationRole }) {
+  return <section aria-label="Your access" className="space-y-1 rounded-xl border bg-muted/40 p-4">
+    <p className="text-label font-semibold">Your role is {organizationRoleLabels[role].toLowerCase()}.</p>
+    <p className="text-label text-muted-foreground">{organizationRoleHelp[role]}</p>
+  </section>;
+}
 
 export function OrganizationTeam({ id, role, members, invitations }: Pick<Awaited<ReturnType<typeof readOrganization>>, "role" | "members" | "invitations"> & { id: string }) {
   if (role === "member") return null;
@@ -20,7 +40,7 @@ export function OrganizationTeam({ id, role, members, invitations }: Pick<Awaite
           <ul className="divide-y">
             {manageable.map((member) => (
               <li key={member.id} className="space-y-2 py-3">
-                <h3 className="break-words text-label font-semibold">{member.name} <span className="capitalize text-muted-foreground">· {member.role}</span></h3>
+                <h3 className="wrap-anywhere text-label font-semibold">{member.name} <span className="text-muted-foreground">· {organizationRoleLabels[member.role]}</span></h3>
                 <div className="flex flex-wrap gap-2">
                   {role === "owner" && (
                     <MutationForm action={changeMembership.bind(null, id, member.id, member.role === "member" ? "admin" : "member")}
@@ -39,7 +59,7 @@ export function OrganizationTeam({ id, role, members, invitations }: Pick<Awaite
           <ul className="divide-y">
             {invitations.map((invitation) => (
               <li key={invitation.id} className="space-y-2 py-3">
-                <h3 className="break-all text-label font-semibold">{invitation.recipient_email} <span className="capitalize text-muted-foreground">· {invitation.role}</span></h3>
+                <h3 className="wrap-anywhere text-label font-semibold">{invitation.recipient_email} <span className="text-muted-foreground">· {organizationRoleLabels[invitation.role]}</span></h3>
                 <MutationForm action={removeInvitation.bind(null, id, invitation.id)} label="Revoke invitation" />
               </li>
             ))}

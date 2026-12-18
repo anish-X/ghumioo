@@ -30,6 +30,8 @@ export default async function SupplierOverview({ params }: PageProps<"/supplier/
   ]), path) : [null, []] as const;
   const now = activity ? +activity.checkedAt : 0;
   const rows = activity?.rows ?? [];
+  const nextPackage = rows.find(({ isPackage, packageDecision }) => isPackage &&
+    (packageDecision === undefined || packageDecision === "Availability requested"));
   const submitted = rows.flatMap(({ quotation }) => quotation?.latest?.status === "Submitted" ? [quotation.latest] : []);
   const metrics = [
     { title: "New opportunities", total: rows.filter(({ quotation }) => !quotation).length, detail: "Awaiting a quotation draft", href: `${opportunities}?status=none` },
@@ -51,12 +53,23 @@ export default async function SupplierOverview({ params }: PageProps<"/supplier/
     <header className="flex flex-wrap items-end justify-between gap-3 border-b pb-4">
       <div className="min-w-0 space-y-1">
         <h1 className="wrap-anywhere text-title font-bold tracking-tight">{org.display_name}</h1>
-        <p className="text-label text-muted-foreground">Manage requests and quotations for this business.</p>
+        <p className="text-label text-muted-foreground">{role === "member"
+          ? "Review this organization’s business profile and your team access."
+          : "Manage requests and quotations for this business."}</p>
       </div>
       {activity?.available && <Button asChild size="sm" className="min-h-touch">
         <PrivateLink href={opportunities}>Open opportunities <ArrowRight aria-hidden /></PrivateLink>
       </Button>}
     </header>
+    {nextPackage && <section aria-labelledby="workspace-packages" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/40 p-4">
+      <div className="min-w-0 space-y-1">
+        <h2 id="workspace-packages" className="text-card-title font-title">Complete trip packages</h2>
+        <p className="text-label text-muted-foreground">Review the shared itinerary and quote its services together.</p>
+      </div>
+      <Button asChild variant="outline" size="sm" className="min-h-touch">
+        <PrivateLink href={quotationPath(id, nextPackage.id)}>Open package quotation <ArrowRight aria-hidden /></PrivateLink>
+      </Button>
+    </section>}
     {activity?.available && fixtureAcceptanceEnabled() && pending.length > 0 && <section aria-labelledby="workspace-availability" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/25 bg-warning-surface p-4">
       <div className="flex min-w-0 items-start gap-3">
         <Bell aria-hidden className="mt-0.5 size-5 shrink-0 text-link" />
