@@ -1,3 +1,4 @@
+import { categoryIntroDefaults, type CategoryContent } from "@/features/editorial/contract";
 import { supplierTransportRoutes } from "@/features/listings/supplier-listing-search";
 import type { PublishedCategoryListing } from "@/server/listings/public-supplier-listings";
 import { DiscoveryHero, DiscoveryProducts, DiscoverySearchPanel, DiscoveryShortcuts } from "@/components/marketplace/discovery-layout";
@@ -54,11 +55,11 @@ function charterSearchOptions(listings?: readonly PublishedCategoryListing[]) {
   return { routes, places };
 }
 
-export function CharterLanding({ supplierListings, publishedListings }: { supplierListings?: React.ReactNode; publishedListings?: readonly PublishedCategoryListing[] }) {
+export function CharterLanding({ supplierListings, publishedListings, editorial }: { editorial?: CategoryContent; supplierListings?: React.ReactNode; publishedListings?: readonly PublishedCategoryListing[] }) {
   const options = charterSearchOptions(publishedListings);
   return (
     <div data-discovery="charter">
-      <DiscoveryHero title="Bus Rentals" description="Private coaches and minibuses for group trips across Nepal."
+      <DiscoveryHero title={editorial?.heading ?? "Bus Rentals"} description={editorial?.description ?? categoryIntroDefaults["bus-rentals"]}
         media={charterCoachPhoto} crop="object-[center_51%] sm:object-[center_46%]" />
       <DiscoverySearchPanel>
         <TransportSearchForm {...searchProps} {...options} />

@@ -1,3 +1,4 @@
+import { categoryIntroDefaults, type CategoryContent } from "@/features/editorial/contract";
 import type { PublishedCategoryListing } from "@/server/listings/public-supplier-listings";
 import { DiscoveryHero, DiscoveryProducts, DiscoverySearchPanel, DiscoveryShortcuts } from "@/components/marketplace/discovery-layout";
 import { CatalogueDiscoveryCard } from "../discovery-listing-card";
@@ -40,7 +41,7 @@ export function RentalPhotoCredits({ category }: { category: RentalCategory }) {
   );
 }
 
-export function RentalLanding({ supplierListings, publishedListings, category }: { supplierListings?: React.ReactNode; publishedListings?: readonly PublishedCategoryListing[]; category: RentalCategory }) {
+export function RentalLanding({ supplierListings, publishedListings, editorial, category }: { editorial?: CategoryContent; supplierListings?: React.ReactNode; publishedListings?: readonly PublishedCategoryListing[]; category: RentalCategory }) {
   const content = mobilityFixtures[category.id];
   const offers = rentalsForCategory(category.id);
   const routes: RentalRoute[] = [...offers, ...publishedListings?.map(({ destination }) => ({ pickup: destination, returns: [destination] })) ?? []];
@@ -49,8 +50,8 @@ export function RentalLanding({ supplierListings, publishedListings, category }:
   const classes = content.filters.find(({ id }) => id === "class")?.options ?? [];
   return (
     <div data-discovery="rental">
-      <DiscoveryHero title={category.name}
-        description={cars ? "Pick up a car and explore Nepal at your own pace." : "Find a scooter or motorcycle for your route through Nepal."}
+      <DiscoveryHero title={editorial?.heading ?? category.name}
+        description={editorial?.description ?? categoryIntroDefaults[category.id]}
         media={cars ? rentalPhotos.carRoad : rentalPhotos.bikeRoad}
         crop={cars ? "object-[center_49%]" : "object-[center_64%]"} />
       <DiscoverySearchPanel>

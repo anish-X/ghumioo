@@ -292,3 +292,13 @@ GRANT UPDATE (scan_state, scanned_at, decision, correction_reason, decided_at, o
 GRANT INSERT (payload), DELETE ON supplier_document_fixture_object TO :"runtime_role";
 \endif
 \endif
+
+-- Website content fixtures use append-only revisions in disposable test databases.
+SELECT current_database() ~* '^[a-z0-9_]+_test$' AS website_content_fixture_database,
+  to_regclass('public.website_content_revision') IS NOT NULL AS website_content_schema \gset
+\if :website_content_schema
+\if :website_content_fixture_database
+GRANT SELECT ON website_content_revision TO :"runtime_role";
+GRANT INSERT (target, version, action, content, selected_version) ON website_content_revision TO :"runtime_role";
+\endif
+\endif

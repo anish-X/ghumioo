@@ -1,3 +1,4 @@
+import type { CategoryContent } from "@/features/editorial/contract";
 import { supplierSearchDestinations } from "@/features/listings/supplier-listing-search";
 import type { PublishedCategoryListing } from "@/server/listings/public-supplier-listings";
 import Link from "next/link";
@@ -31,6 +32,7 @@ const icons: Record<LeisureIcon, LucideIcon> = {
 const dateLabel = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "Asia/Kathmandu" });
 
 interface LeisurePageProps {
+  editorial?: CategoryContent;
   supplierListings?: React.ReactNode;
   publishedListings?: readonly PublishedCategoryListing[];
   category: LeisureCategory;
@@ -65,7 +67,7 @@ const previewCopy = {
   wellness: "Example prices per participant for one session. Photos are illustrative.",
 };
 
-export function LeisureLanding({ supplierListings, publishedListings, category, content }: LeisurePageProps) {
+export function LeisureLanding({ editorial, supplierListings, publishedListings, category, content }: LeisurePageProps) {
   const path = category.searchRoute;
   const pool = category.id === "swimming-pools";
   const featured = pool ? [...content.examples.filter(({ id }) => id !== "kathmandu-family"),
@@ -73,7 +75,7 @@ export function LeisureLanding({ supplierListings, publishedListings, category, 
 
   return (
     <div data-discovery={pool ? "pool" : "wellness"}>
-      <DiscoveryHero title={category.name} description={content.description} media={content.hero}
+      <DiscoveryHero title={editorial?.heading ?? category.name} description={editorial?.description ?? content.description} media={content.hero}
         crop={pool ? "object-[center_52%]" : "object-[center_45%]"} />
       <DiscoverySearchPanel>
         <LeisureSearchForm path={path} label={`Search ${category.name}`} keywordLabel={content.keywordLabel}

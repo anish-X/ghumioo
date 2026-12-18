@@ -37,7 +37,7 @@ test("fresh schema has the exact ordered migration ledger and restricted runtime
   const owner = new Pool({ connectionString: isolatedTestDatabase(process.env.TEST_MIGRATION_DATABASE_URL).href });
   const runtime = new Pool({ connectionString: isolatedTestDatabase(process.env.TEST_DATABASE_URL).href });
   try {
-    expect(migrationNames.map(name => name.slice(0, 3))).toEqual(Array.from({ length: 41 }, (_, index) =>
+    expect(migrationNames.map(name => name.slice(0, 3))).toEqual(Array.from({ length: 42 }, (_, index) =>
       String(index + 1).padStart(3, "0")));
     expect(await ledger(owner)).toEqual(migrationNames);
     await checkRuntime(runtime);
@@ -46,7 +46,7 @@ test("fresh schema has the exact ordered migration ledger and restricted runtime
   }
 });
 
-test("039 upgrades to 040 once, preserving a historical account and its phone challenge", async () => {
+test("039 upgrades through 042 once, preserving a historical account and its phone challenge", async () => {
   await withUpgradeDatabase(async (owner, runtime, url, runtimeRole) => {
     const migrate = (count?: number) => runner({
       databaseUrl: url.href, dir: "db/migrations", migrationsTable: "ghumioo_migrations", direction: "up",
@@ -65,6 +65,8 @@ test("039 upgrades to 040 once, preserving a historical account and its phone ch
 
     await migrate(1);
     expect(await ledger(owner)).toEqual(migrationNames.slice(0, 40));
+    await migrate(1);
+    expect(await ledger(owner)).toEqual(migrationNames.slice(0, 41));
     await migrate();
     await migrate();
     expect(await ledger(owner)).toEqual(migrationNames);

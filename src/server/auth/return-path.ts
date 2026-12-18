@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { charterQuotationHref, readCharterQuotation } from "@/features/catalogue/charters/quotation";
 import { charterPlaces, charterServices } from "@/server/listings/charters";
+import { editablePage, websiteContentPath } from "@/features/editorial/contract";
 
 import { matchingPath } from "@/features/opportunities/contract";
 import { maxQuotationVersions } from "@/features/quotations/contract";
@@ -32,6 +33,15 @@ function internalUrl(value: unknown) {
 export function safeReturnPath(value: unknown) {
   const url = internalUrl(value);
   if (!url) return "/account";
+  if (url.pathname === websiteContentPath) return url.pathname;
+  if (url.pathname.startsWith(websiteContentPath + "/")) {
+    const [target, preview, version, ...extra] = url.pathname.slice(websiteContentPath.length + 1).split("/");
+    if (editablePage(target) && (preview === undefined ||
+      (preview === "preview" && extra.length === 0 && (version === "baseline" || /^[1-9]\d{0,9}$/u.test(version ?? ""))))) {
+      return url.pathname;
+    }
+    return "/account";
+  }
   const quotation = quotationPath.exec(url.pathname);
   if (quotation) {
     const [, requestId, offerId, version] = quotation;

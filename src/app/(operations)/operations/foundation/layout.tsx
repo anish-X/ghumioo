@@ -16,6 +16,7 @@ import { quotationStaff } from "@/server/quotations/oversight";
 import { automaticQuotationPublicationEnabled } from "@/server/quotations/publication-policy";
 import { checkoutStaff } from "@/server/checkout/orders";
 import { checkoutOperationsPath } from "@/features/checkout/contract";
+import { editorialFixturesEnabled } from "@/server/editorial/environment";
 
 export const metadata: Metadata = { title: "Platform operations · Ghumioo", robots: accountRobots };
 
@@ -54,7 +55,8 @@ export default async function OperationsLayout({ children }: { children: ReactNo
           <p className="mt-0.5 text-xs text-white/85">{operator.platform ? "Platform administrator" : operator.quotations ? "Quotation staff" : "Payment order reviewer"}</p>
         </div>
         <OperationsNavigation checkout={operator.checkout} geographic={operator.geographic} locationVerification={operator.locationVerification} notifications={operator.notifications} quotationMode={operator.quotations ? "management"
-          : automaticQuotationPublicationEnabled() ? "hidden" : "legacy"} platform={operator.platform} />
+          : automaticQuotationPublicationEnabled() ? "hidden" : "legacy"} platform={operator.platform}
+          websiteContent={editorialFixturesEnabled()} />
     </>}>
       {children}
     </WorkspaceColumns>

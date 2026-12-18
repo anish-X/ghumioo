@@ -1,3 +1,4 @@
+import type { CategoryContent } from "@/features/editorial/contract";
 import { supplierSearchDestinations } from "@/features/listings/supplier-listing-search";
 import type { PublishedCategoryListing } from "@/server/listings/public-supplier-listings";
 import {
@@ -30,6 +31,7 @@ interface PhotoCredit {
 }
 
 interface ExperienceLandingProps {
+  editorial?: CategoryContent;
   supplierListings?: React.ReactNode;
   publishedListings?: readonly PublishedCategoryListing[];
   supplierTours?: readonly PublishedSupplierTour[];
@@ -38,7 +40,7 @@ interface ExperienceLandingProps {
   credits: readonly PhotoCredit[];
 }
 
-export function ExperienceLanding({ category, content, credits, supplierListings, publishedListings, supplierTours = [] }: ExperienceLandingProps) {
+export function ExperienceLanding({ editorial, category, content, credits, supplierListings, publishedListings, supplierTours = [] }: ExperienceLandingProps) {
   const { name, searchRoute } = category;
   const { description, hero, activities } = content;
   const destinations = supplierSearchDestinations(content.destinations, [...supplierTours, ...publishedListings ?? []]);
@@ -50,11 +52,11 @@ export function ExperienceLanding({ category, content, credits, supplierListings
     wildlife: { title: "Birdwatching and river outings", activities: ["birding", "canoe"] },
   }[category.id];
   const featured = listings.filter(({ source }) => !collection.activities.includes(source.activity)).slice(0, category.id === "wildlife" ? 2 : 4);
-  const editorial = listings.filter(({ source }) => collection.activities.includes(source.activity));
+  const collectionListings = listings.filter(({ source }) => collection.activities.includes(source.activity));
 
   return (
     <div data-discovery="experience" data-page="experience-landing">
-      <DiscoveryHero title={name} description={description} media={hero} crop="object-[center_48%]" />
+      <DiscoveryHero title={editorial?.heading ?? name} description={editorial?.description ?? description} media={hero} crop="object-[center_48%]" />
       <DiscoverySearchPanel>
         <ExperienceSearchForm searchRoute={searchRoute} label={`Search ${name}`}
           placeholder={content.keywordPlaceholder} destinations={destinations} parkSearch={category.id === "wildlife"} />
@@ -82,7 +84,7 @@ export function ExperienceLanding({ category, content, credits, supplierListings
           description={category.id === "tours-experiences" && supplierTours.length > 0 ? "Example itineraries and prices." : undefined}
           href={collection.filter ? experienceSearchHref(searchRoute, { filters: [collection.filter] }) : undefined}
           actionLabel="Browse day trips">
-          {editorial.map((listing) => <CatalogueDiscoveryCard key={listing.id} listing={listing} />)}
+          {collectionListings.map((listing) => <CatalogueDiscoveryCard key={listing.id} listing={listing} />)}
         </DiscoveryProducts>
 
         <Section aria-labelledby="planning-title">

@@ -22,7 +22,7 @@ export function DiscoveryHero({ title, description, media, crop, contained }: {
       <Container className={cn("relative flex min-h-44 flex-col justify-center gap-1 pt-3 pb-9 sm:min-h-64 sm:gap-2 sm:pb-12",
         contained && "sm:min-h-60 sm:px-8")}>
         <h1 id="discovery-title" className="max-w-[20ch] text-[1.875rem] leading-tight font-title tracking-tight wrap-anywhere sm:text-[2.625rem]">{title}</h1>
-        <p className="max-w-[42ch] text-label leading-5 text-white sm:text-base sm:leading-6">{description}</p>
+        <p className="max-w-[42ch] wrap-anywhere text-label leading-5 text-white sm:text-base sm:leading-6">{description}</p>
       </Container>
     </section>
   );

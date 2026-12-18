@@ -13,15 +13,17 @@ export interface AccountFormState {
   reverifyHref?: string;
 }
 
-export function MutationForm({ action, label, accessibleLabel, codeLabel = "Invitation code", children, variant = "outline" }: {
+export function MutationForm({ action, label, accessibleLabel, codeLabel = "Invitation code", children, variant = "outline", preserveValues = false }: {
   action: (state: AccountFormState, form: FormData) => Promise<AccountFormState>;
   label: string; accessibleLabel?: string; codeLabel?: string; children?: ReactNode; variant?: "outline" | "default" | "destructive";
+  preserveValues?: boolean;
 }) {
   const [state, submit, pending] = useActionState(action, { message: "" });
   // Private pages use no-referrer. Wait for React to dispatch the same-origin action.
   const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   return (
-    <form action={submit} aria-busy={pending} className="space-y-3">
+    <form action={submit} aria-busy={pending} className="space-y-3"
+      onReset={preserveValues ? event => event.preventDefault() : undefined}>
       {children}
       <Button type="submit" aria-label={pending ? undefined : accessibleLabel} className="min-h-touch" variant={variant} disabled={pending || !hydrated}>{pending ? "Please wait…" : label}</Button>
       {state.message && <p role={state.error ? "alert" : "status"} className={`text-label ${state.error ? "text-destructive" : ""}`}>{state.message}</p>}

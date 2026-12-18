@@ -2,6 +2,9 @@ import type { NextConfig } from "next";
 
 const demoPreview = process.env.GHUMIOO_DEMO_PRODUCTION_PREVIEW === "true";
 const nextConfig: NextConfig = {
+  env: {
+    GHUMIOO_WEBSITE_CONTENT_BUILD_ENABLED: String(!process.env.VERCEL && process.env.GHUMIOO_WEBSITE_CONTENT_FIXTURES === "true"),
+  },
   outputFileTracingIncludes: {
     "/supplier/*/listings": ["./public/images/supplier-tours/**/*", "./public/images/supplier-listings/**/*"],
     "/operations/foundation/tour-listings": ["./public/images/supplier-tours/**/*", "./public/images/supplier-listings/**/*"],

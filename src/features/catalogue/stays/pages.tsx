@@ -1,3 +1,4 @@
+import { categoryIntroDefaults, type CategoryContent } from "@/features/editorial/contract";
 import type { PublishedCategoryListing } from "@/server/listings/public-supplier-listings";
 import { HorizontalCarousel } from "@/components/layout/horizontal-carousel";
 import { DiscoveryHero, DiscoveryProducts, DiscoverySearchPanel, DiscoveryShortcuts } from "@/components/marketplace/discovery-layout";
@@ -41,11 +42,11 @@ function staySuggestions(listings: readonly PublishedCategoryListing[] = []): St
     ({ id, name: label, keywords: region, kind: "Destination" as const }))];
 }
 
-export function StayLanding({ supplierListings, publishedListings, category }: { supplierListings?: React.ReactNode; publishedListings?: readonly PublishedCategoryListing[]; category: StayCategory }) {
+export function StayLanding({ supplierListings, publishedListings, editorial, category }: { editorial?: CategoryContent; supplierListings?: React.ReactNode; publishedListings?: readonly PublishedCategoryListing[]; category: StayCategory }) {
   return (
     <div data-discovery="accommodation">
-      <DiscoveryHero title={category.name}
-        description="Find lakeside hotels, heritage stays and mountain guesthouses across Nepal."
+      <DiscoveryHero title={editorial?.heading ?? category.name}
+        description={editorial?.description ?? categoryIntroDefaults["hotels-stays"]}
         media={stayHero} crop="object-[center_43%]" />
       <DiscoverySearchPanel>
         <StaySearchForm path={category.searchRoute} suggestions={staySuggestions(publishedListings)} />

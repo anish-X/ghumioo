@@ -49,7 +49,9 @@ cd "$work/source"
 
 # A clean, closed build exercises the formerly stale category routes when the browser test
 # explicitly opens publication on its loopback server. Never load a workspace dotenv file.
+editorial_fixture="${PHASE4B_WEBSITE_CONTENT_FIXTURES:-false}"
 "${clean_env[@]}" GHUMIOO_SUPPLIER_LISTINGS_ENABLED=false GHUMIOO_SUPPLIER_TOURS_ENABLED=false \
+  "GHUMIOO_WEBSITE_CONTENT_FIXTURES=$editorial_fixture" \
   node node_modules/next/dist/bin/next build --webpack 2>&1 | tee "$evidence/build.log"
 test -s .next/BUILD_ID
 cp .next/BUILD_ID "$evidence/build-id"
@@ -87,7 +89,8 @@ SQL
     -h 127.0.0.1 -p "$port" -U fixture_migrator -d "$name" -v runtime_role=fixture_runtime -f db/runtime-grants.sql
   test_env=("${clean_env[@]}" "PATH=$pg_bin:$PATH" "TEST_DATABASE_URL=$runtime_url"
     "TEST_MIGRATION_DATABASE_URL=$migration_url" "TEST_PROVISION_DATABASE_URL=$provision_url"
-    "TEST_APP_PORT_OFFSET=${PHASE4B_APP_PORT_OFFSET:-0}")
+    "TEST_APP_PORT_OFFSET=${PHASE4B_APP_PORT_OFFSET:-0}" "GHUMIOO_WEBSITE_CONTENT_FIXTURES=$editorial_fixture"
+    "GHUMIOO_WEBSITE_CONTENT_BUILD_ENABLED=$editorial_fixture")
 }
 
 result=0

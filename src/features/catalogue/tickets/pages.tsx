@@ -1,3 +1,4 @@
+import type { CategoryContent } from "@/features/editorial/contract";
 import { supplierSearchDestinations } from "@/features/listings/supplier-listing-search";
 import type { PublishedCategoryListing } from "@/server/listings/public-supplier-listings";
 import Image from "next/image";
@@ -38,6 +39,7 @@ const icons: Record<TicketIcon, LucideIcon> = {
 };
 
 interface TicketPageProps {
+  editorial?: CategoryContent;
   supplierListings?: React.ReactNode;
   publishedListings?: readonly PublishedCategoryListing[];
   category: TicketBatchCategory;
@@ -71,7 +73,7 @@ function SampleTicket({ listing, content, href }: { listing: TicketListing; cont
   );
 }
 
-function EventTicketLanding({ supplierListings, publishedListings, category, content }: TicketPageProps) {
+function EventTicketLanding({ editorial, supplierListings, publishedListings, category, content }: TicketPageProps) {
   const path = category.searchRoute;
   const examples = ticketListings.filter((listing) => listing.category.id === category.id);
   const featured = category.id === "club-tickets"
@@ -80,7 +82,7 @@ function EventTicketLanding({ supplierListings, publishedListings, category, con
 
   return (
     <div data-page={category.id} data-discovery="tickets">
-      <DiscoveryHero title={category.name} description={content.description} media={content.hero}
+      <DiscoveryHero title={editorial?.heading ?? category.name} description={editorial?.description ?? content.description} media={content.hero}
         crop={category.id === "club-tickets" ? "object-[center_52%]" : "object-[center_45%]"} />
       <DiscoverySearchPanel>
         <TicketSearchForm path={path} label={`Search ${category.name}`} keywordLabel={content.keywordLabel}
@@ -116,8 +118,8 @@ function EventTicketLanding({ supplierListings, publishedListings, category, con
   );
 }
 
-export function TicketLanding({ supplierListings, publishedListings, category, content }: TicketPageProps) {
-  if (category.id !== "attraction-tickets") return <EventTicketLanding supplierListings={supplierListings} publishedListings={publishedListings} category={category} content={content} />;
+export function TicketLanding({ editorial, supplierListings, publishedListings, category, content }: TicketPageProps) {
+  if (category.id !== "attraction-tickets") return <EventTicketLanding editorial={editorial} supplierListings={supplierListings} publishedListings={publishedListings} category={category} content={content} />;
 
   const path = category.searchRoute;
   const [featuredDestination] = content.destinations;
@@ -134,8 +136,8 @@ export function TicketLanding({ supplierListings, publishedListings, category, c
             placeholder={content.placeholder} dateLabel={content.dateLabel} destinations={supplierSearchDestinations(content.destinations, publishedListings)}
             heroHeading={
               <div className="max-w-xl space-y-1">
-                <h1 id="attractions-title" className="text-2xl leading-7 font-semibold sm:text-(length:--attractions-display-size) sm:leading-(--attractions-display-leading)">{category.name}</h1>
-                <p className="text-meta leading-5 sm:text-body sm:leading-6">{content.description}</p>
+                <h1 id="attractions-title" className="text-2xl leading-7 font-semibold sm:text-(length:--attractions-display-size) sm:leading-(--attractions-display-leading) wrap-anywhere">{editorial?.heading ?? category.name}</h1>
+                <p className="text-meta leading-5 sm:text-body sm:leading-6 wrap-anywhere">{editorial?.description ?? content.description}</p>
               </div>
             } />
         </Container>

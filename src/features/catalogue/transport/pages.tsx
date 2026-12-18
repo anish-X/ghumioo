@@ -1,3 +1,4 @@
+import { categoryIntroDefaults, type CategoryContent } from "@/features/editorial/contract";
 import { supplierTransportRoutes } from "@/features/listings/supplier-listing-search";
 import type { PublishedCategoryListing } from "@/server/listings/public-supplier-listings";
 import { DiscoveryHero, DiscoveryProducts, DiscoverySearchPanel, DiscoveryShortcuts } from "@/components/marketplace/discovery-layout";
@@ -42,12 +43,12 @@ function transportSearchOptions(listings?: readonly PublishedCategoryListing[]) 
   return { routes, places };
 }
 
-export function TransportLanding({ supplierListings, publishedListings }: { supplierListings?: React.ReactNode; publishedListings?: readonly PublishedCategoryListing[] }) {
+export function TransportLanding({ supplierListings, publishedListings, editorial }: { editorial?: CategoryContent; supplierListings?: React.ReactNode; publishedListings?: readonly PublishedCategoryListing[] }) {
   const options = transportSearchOptions(publishedListings);
   const types = transportContent.filters.find(({ id }) => id === "route")?.options ?? [];
   return (
     <div data-discovery="transport">
-      <DiscoveryHero title="Transport" description="Private airport and city-to-city transfers in Nepal."
+      <DiscoveryHero title={editorial?.heading ?? "Transport"} description={editorial?.description ?? categoryIntroDefaults.transport}
         media={transportContent.hero} crop="object-[center_28%]" />
       <DiscoverySearchPanel>
         <TransportSearchForm {...options} />

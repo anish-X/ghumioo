@@ -1,10 +1,11 @@
 "use client";
 
-import { Bell, Building2, ClipboardCheck, Clock3, FileSearch, LayoutDashboard, ListChecks, Network, ReceiptText, Send, UsersRound } from "lucide-react";
+import { Bell, Building2, ClipboardCheck, Clock3, FileSearch, LayoutDashboard, ListChecks, Network, PanelsTopLeft, ReceiptText, Send, UsersRound } from "lucide-react";
 import { AuthenticatedNavigation } from "@/components/authenticated/navigation";
 import { matchingPath } from "@/features/opportunities/contract";
 import { reviewPath } from "@/features/supplier-onboarding/application";
 import { checkoutOperationsPath } from "@/features/checkout/contract";
+import { websiteContentPath } from "@/features/editorial/contract";
 
 const base = "/operations/foundation";
 const notificationsPath = `${base}/notifications`;
@@ -20,21 +21,24 @@ const menu = [
   { href: notificationsPath, label: "Notifications", icon: Bell, group: "Platform" },
   { href: `${base}/users`, label: "User administration", icon: UsersRound, group: "Platform" },
   { href: `${base}/activity`, label: "Audit and activity", icon: Clock3, group: "Platform" },
+  { href: websiteContentPath, label: "Website content", icon: PanelsTopLeft, group: "Platform" },
 ];
 
-export function OperationsNavigation({ checkout, geographic, locationVerification, notifications, quotationMode, platform }: {
+export function OperationsNavigation({ checkout, geographic, locationVerification, notifications, quotationMode, platform, websiteContent }: {
   checkout: boolean;
   geographic: boolean;
   locationVerification?: boolean;
   notifications?: boolean;
   quotationMode: "management" | "legacy" | "hidden";
   platform: boolean;
+  websiteContent?: boolean;
 }) {
   const quotationPath = `${base}/quotations`;
   const items = menu.filter(item => {
     if (item.href === checkoutOperationsPath) return checkout;
     if (item.href === quotationPath) return quotationMode !== "hidden";
     if (item.href === notificationsPath) return Boolean(notifications);
+    if (item.href === websiteContentPath) return platform && Boolean(websiteContent);
     return platform;
   }).map(item => {
     if ((geographic || locationVerification) && item.href === matchingPath) {
