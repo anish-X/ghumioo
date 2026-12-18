@@ -6,6 +6,7 @@ import { maskPhoneE164, parseMobileNumber, type NormalizedMobileNumber } from "@
 import { database, transaction } from "@/server/database/connection";
 import { foundationConfig } from "@/server/database/environment";
 import { cancelMail, queueMail } from "@/server/email/outbox";
+import { productionRecipientAllowed } from "@/server/email/production-mail";
 import { emailCanaryEnabled } from "@/server/email/staging-canary";
 import { FoundationError, withActor } from "./authorization";
 import { allowAuthAttempt } from "./limiter";
@@ -33,13 +34,19 @@ function registrationAllowed() {
 
 async function accountMailAvailable(client: PoolClient, email: string, emailChange = false) {
   const settings = foundationConfig();
+  if (settings?.productionMail) {
+    return !emailChange && await productionRecipientAllowed(settings.productionMail, email, client);
+  }
   if (!settings?.emailCanaryRequired) return true;
   const policy = settings.emailCanary?.policy;
   return Boolean(policy && (!emailChange || policy.emailChange) && await emailCanaryEnabled(policy, email, client));
 }
 
-async function requireCanaryChallengeDelivery(client: PoolClient, challenge: Challenge, kind: string) {
+async function requireChallengeDeliveryPolicy(client: PoolClient, challenge: Challenge, kind: string) {
   const settings = foundationConfig();
+  if (settings?.productionMail && !await accountMailAvailable(client, challenge.destination, kind === "email_change")) {
+    throw new FoundationError("forbidden", "This account operation is currently closed.");
+  }
   if (!settings?.emailCanaryRequired) return;
   const policy = settings.emailCanary?.policy;
   if (!policy?.recipients.has(challenge.destination) ||
@@ -258,7 +265,7 @@ export async function completeRegistration(token: string, name: string, password
   await validateNewPassword(password);
   const hash = await hashPassword(password);
   return transaction(async (client) => {
-    await requireCanaryChallengeDelivery(client, challenge, "verify");
+    await requireChallengeDeliveryPolicy(client, challenge, "verify");
     await lockEmail(client, challenge.destination);
     // A mobile correction may have committed while the password was being checked.
     const boundPhone = await readPendingChallengePhone(client, challenge.subject, challenge.id);
@@ -308,13 +315,13 @@ export async function completeRegistration(token: string, name: string, password
 }
 
 export async function startReset(email: string, next: string) {
-  await transaction(async (client) => {
+  return transaction(async (client) => {
     if (!await accountMailAvailable(client, email)) return;
     if (!await allowAuthAttempt("request-password-reset", "destination", email, 1, 60, client)
       || !await allowAuthAttempt("reset-hour", "destination", email, 3, 3600, client)) return;
     const user = await findUser(client, email, "email");
     if (user?.emailVerified && user.status === "active") {
-      await issue(client, "reset", user.id, user.email, { next }, expiry(30));
+      return issue(client, "reset", user.id, user.email, { next }, expiry(30));
     }
   });
 }
@@ -324,7 +331,7 @@ export async function completeReset(token: string, password: string) {
   await validateNewPassword(password);
   const hash = await hashPassword(password);
   return transaction(async (client) => {
-    await requireCanaryChallengeDelivery(client, challenge, "reset");
+    await requireChallengeDeliveryPolicy(client, challenge, "reset");
     const user = await findUser(client, challenge.subject, "id");
     if (!user?.emailVerified || user.status !== "active" || user.email !== challenge.destination) {
       throw new FoundationError("invalid", "This link is unavailable.");
@@ -372,7 +379,7 @@ export async function startEmailChange(headers: Headers, email: string, password
 export async function completeEmailChange(token: string) {
   const challenge = await lookup("change_email", token);
   await transaction(async (client) => {
-    await requireCanaryChallengeDelivery(client, challenge, "email_change");
+    await requireChallengeDeliveryPolicy(client, challenge, "email_change");
     await lockEmail(client, challenge.destination);
     const user = await findUser(client, challenge.subject, "id");
     if (!user?.emailVerified || user.status !== "active") throw new FoundationError("invalid", "This link is unavailable.");

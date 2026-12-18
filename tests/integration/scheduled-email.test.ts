@@ -3,7 +3,7 @@ import { expect, test, afterAll, beforeAll, vi } from "vitest";
 import { GET } from "@/app/api/internal/email/route";
 import { POST } from "@/app/api/auth/[...all]/route";
 import { database, transaction } from "@/server/database/connection";
-import { queueMail } from "@/server/email/outbox";
+import { drainMail, queueMail } from "@/server/email/outbox";
 import { isolatedTestDatabase } from "../support/test-database";
 
 const origin = new URL("https://email-schedule.example.test");
@@ -17,6 +17,9 @@ vi.mock("@/server/database/environment", () => ({
     vercel: true, registrationEnabled: false, AUTH_MAIL_KEY: "e".repeat(64),
     database: isolatedTestDatabase(process.env.TEST_DATABASE_URL),
     origin, smtp: new URL("smtps://smtp.resend.com:465"), AUTH_FROM_EMAIL: "accounts@mail.example.com",
+    productionMail: process.env.GHUMIOO_PRODUCTION_EMAIL_ENABLED === "true"
+      ? { recipients: new Set(["recipient@example.test"]), dailyLimit: 1, monthlyLimit: 2 }
+      : null,
   }),
 }));
 
@@ -92,4 +95,85 @@ test("retries temporary failures with the same provider key, erases final payloa
   const firstHeaders = sendMail.mock.calls[0]?.[0]?.headers;
   expect(firstHeaders).toEqual({ "Resend-Idempotency-Key": expect.any(String) });
   expect(sendMail.mock.calls[1]?.[0]?.headers).toEqual(firstHeaders);
+});
+
+test("production schedule starts closed and shares atomic pilot, daily and monthly budgets across workers", async () => {
+  vi.stubEnv("VERCEL_TARGET_ENV", "production");
+  expect((await runJob(`Bearer ${secret}`)).status).toBe(404);
+  vi.stubEnv("GHUMIOO_PRODUCTION_EMAIL_ENABLED", "true");
+  sendMail.mockReset();
+  const first = randomUUID();
+  const second = randomUUID();
+  const unapproved = randomUUID();
+  const ids = [first, second, unapproved];
+  const pool = database();
+  const mode = "production-email:v1:mode";
+  const setMode = (count: number) => pool.query(`INSERT INTO "rateLimit" (id, key, count, "lastRequest")
+    VALUES ($1, $1, $2, 0) ON CONFLICT (id) DO UPDATE SET count = EXCLUDED.count`, [mode, count]);
+  const lookup = async (id: string) => (await pool.query(
+    "SELECT state, attempts, payload FROM transactional_email WHERE source_id = $1", [id],
+  )).rows[0];
+  const ready = (id: string) => pool.query("UPDATE transactional_email SET available_at = now() WHERE source_id = $1", [id]);
+  const bearer = `Bearer ${secret}`;
+  const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    await setMode(0);
+    expect((await runJob()).status).toBe(401);
+    expect((await runJob(bearer, "foreign.example.test")).status).toBe(404);
+    expect(await (await runJob(bearer)).json()).toMatchObject({ ok: true, claimed: 0, paused: true });
+
+    await setMode(1);
+    await transaction(async (client) => {
+      for (const source of ids) {
+        await queueMail(client, "verify", {
+          to: source === unapproved ? "outside@example.test" : "recipient@example.test",
+          link: new URL("/verify-email/confirm", origin).href,
+        }, new Date(Date.now() + 60_000), source);
+      }
+    });
+    await drainMail(unapproved);
+    expect(await lookup(unapproved)).toMatchObject({ state: "cancelled", payload: null });
+    expect(sendMail).not.toHaveBeenCalled();
+
+    sendMail.mockRejectedValueOnce(Object.assign(new Error("private SMTP error"), { code: "ETIMEDOUT" }));
+    await Promise.all([drainMail(first), drainMail(second)]);
+    expect(sendMail).toHaveBeenCalledTimes(1);
+    const retry = (await lookup(first)).attempts === 1 ? first : second;
+    const held = retry === first ? second : first;
+    expect(await lookup(held)).toMatchObject({ state: "queued", attempts: 0 });
+    expect(warnings).toHaveBeenCalledWith("Production email dispatch skipped.", { kind: "verify", reason: "daily_limit" });
+
+    await pool.query(`UPDATE "rateLimit" SET "lastRequest" = -1 WHERE id = 'production-email:v1:daily'`);
+    await ready(retry);
+    sendMail.mockResolvedValueOnce({ accepted: ["recipient@example.test"] });
+    await drainMail(retry);
+    expect(sendMail.mock.calls[1]?.[0]?.headers).toEqual(sendMail.mock.calls[0]?.[0]?.headers);
+    expect(await lookup(retry)).toMatchObject({ state: "accepted", attempts: 2, payload: null });
+
+    await ready(held);
+    await drainMail(held);
+    expect(sendMail).toHaveBeenCalledTimes(2);
+    expect(warnings).toHaveBeenCalledWith("Production email dispatch skipped.", { kind: "verify", reason: "monthly_limit" });
+    expect((await pool.query(`SELECT count FROM "rateLimit" WHERE id = 'production-email:v1:pilot'`)).rows[0]).toEqual({ count: 2 });
+
+    await pool.query(`UPDATE "rateLimit" SET "lastRequest" = -1
+      WHERE id IN ('production-email:v1:daily', 'production-email:v1:monthly')`);
+    await pool.query(`UPDATE "rateLimit" SET count = 6 WHERE id = 'production-email:v1:pilot'`);
+    await ready(held);
+    await drainMail(held);
+    expect(warnings).toHaveBeenCalledWith("Production email dispatch skipped.", { kind: "verify", reason: "pilot_limit" });
+    expect(sendMail).toHaveBeenCalledTimes(2);
+
+    await setMode(2);
+    await ready(held);
+    sendMail.mockResolvedValueOnce({ accepted: ["recipient@example.test"] });
+    await drainMail(held);
+    expect(await lookup(held)).toMatchObject({ state: "accepted", attempts: 1, payload: null });
+  } finally {
+    warnings.mockRestore();
+    await pool.query("DELETE FROM transactional_email WHERE source_id = ANY($1::uuid[])", [ids]);
+    await pool.query(`DELETE FROM "rateLimit" WHERE id LIKE 'production-email:v1:%'`);
+    vi.stubEnv("VERCEL_TARGET_ENV", undefined);
+    vi.stubEnv("GHUMIOO_PRODUCTION_EMAIL_ENABLED", undefined);
+  }
 });

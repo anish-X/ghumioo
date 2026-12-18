@@ -190,3 +190,31 @@ it("requires a finite, separately configured production canary and keeps public 
     { GHUMIOO_PRODUCTION_EMAIL_DISPATCH_HASH: undefined },
   ]) expect(() => readFoundationConfig({ ...sending, ...canary, ...override })).toThrow(/production email canary/);
 });
+
+const ongoing = {
+  ...production,
+  GHUMIOO_PRODUCTION_EMAIL_ENABLED: "true",
+  GHUMIOO_PRODUCTION_EMAIL_PILOT_RECIPIENTS: "one@example.test,two@example.test",
+  CRON_SECRET: hosted.CRON_SECRET,
+  SMTP_URL: "smtps://resend:re_fixture_only_prod_key@smtp.resend.com:465",
+};
+
+it("requires a separate schedule secret and defaults production delivery to bounded quotas", () => {
+  expect(readFoundationConfig(ongoing)).toMatchObject({
+    emailCanaryRequired: false, emailCanary: null, registrationEnabled: false,
+    productionMail: { recipients: new Set(["one@example.test", "two@example.test"]), dailyLimit: 80, monthlyLimit: 2000 },
+  });
+  expect(readFoundationConfig({
+    ...ongoing, AUTH_REGISTRATION_ENABLED: "true", GHUMIOO_PRODUCTION_EMAIL_DAILY_LIMIT: "10",
+  })).toMatchObject({ registrationEnabled: true, productionMail: { dailyLimit: 10 } });
+  expect(() => readFoundationConfig({ ...ongoing, CRON_SECRET: ongoing.AUTH_MAIL_KEY })).toThrow(/CRON_SECRET/);
+});
+
+it.each([
+  { GHUMIOO_PRODUCTION_EMAIL_MONTHLY_LIMIT: "2001" }, { GHUMIOO_PRODUCTION_EMAIL_DAILY_LIMIT: "0" },
+  { SMTP_URL: "smtps://resend:re_fixture_only_prod_key@other.example.test:465" },
+  { GHUMIOO_PRODUCTION_EMAIL_PILOT_RECIPIENTS: "one@example.test,ONE@example.test" },
+  { AUTH_FROM_EMAIL: "other@example.test" },
+])("rejects incomplete or unsafe ongoing production mail (%j)", (override) => {
+  expect(() => readFoundationConfig({ ...ongoing, ...override })).toThrow(/production email/i);
+});

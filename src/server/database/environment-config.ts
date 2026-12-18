@@ -49,6 +49,14 @@ export function validCronSecret(secret: string | undefined): secret is string {
   return Boolean(secret && /^[A-Za-z0-9_-]{32,}$/.test(secret));
 }
 
+function productionMailLimit(value: string | undefined, maximum: number) {
+  if (value === undefined) return maximum;
+  if (!/^[1-9][0-9]*$/.test(value) || Number(value) > maximum) {
+    throw new FoundationConfigError("Production email limits must be positive integers within the launch caps.");
+  }
+  return Number(value);
+}
+
 const config = z.object({
   DATABASE_URL: url(["postgres:", "postgresql:"]),
   BETTER_AUTH_URL: url(["http:", "https:"]),
@@ -110,7 +118,6 @@ export function readFoundationConfig(env: NodeJS.ProcessEnv) {
       (!production || env.NODE_ENV !== "production" || origin.origin !== productionCanaryOrigin)) {
     throw new FoundationConfigError("Production accounts require the Vercel production target and https://ghumioo.com.");
   }
-  const emailCanaryRequired = staging || production;
   const emailCanary = stagingCanary ?? productionCanaryConfiguration(env, smtp, settings.AUTH_FROM_EMAIL);
   const productionCanarySettingsPresent = Boolean(env.GHUMIOO_PRODUCTION_EMAIL_DISPATCH_HASH ||
     Object.keys(env).some(key => key.startsWith("GHUMIOO_PRODUCTION_AUTH_EMAIL_") &&
@@ -118,6 +125,25 @@ export function readFoundationConfig(env: NodeJS.ProcessEnv) {
   if (productionCanarySettingsPresent && (!emailCanary || staging)) {
     throw new FoundationConfigError("Incomplete or misplaced production email canary configuration.");
   }
+  const ongoingEmail = env.GHUMIOO_PRODUCTION_EMAIL_ENABLED === "true";
+  const pilotRecipients = env.GHUMIOO_PRODUCTION_EMAIL_PILOT_RECIPIENTS?.split(",").map(value => value.trim().toLowerCase());
+  if (!production && (ongoingEmail || pilotRecipients || env.GHUMIOO_PRODUCTION_EMAIL_DAILY_LIMIT ||
+    env.GHUMIOO_PRODUCTION_EMAIL_MONTHLY_LIMIT)) {
+    throw new FoundationConfigError("Ongoing account email is only available in Vercel Production.");
+  }
+  if (ongoingEmail && (emailCanary || !smtp || smtp.protocol !== "smtps:" || smtp.hostname !== "smtp.resend.com" ||
+      (smtp.port && smtp.port !== "465") || smtp.username !== "resend" || !/^re_[A-Za-z0-9_-]{16,}$/.test(smtp.password) ||
+      smtp.pathname || smtp.search || smtp.hash || !/@(?:[a-z0-9-]+\.)*ghumioo\.com$/i.test(settings.AUTH_FROM_EMAIL) ||
+      !pilotRecipients || pilotRecipients.length > 2 || new Set(pilotRecipients).size !== pilotRecipients.length ||
+      pilotRecipients.some(email => !z.email().safeParse(email).success))) {
+    throw new FoundationConfigError("Ongoing production email requires Resend SMTPS, a Ghumioo sender and one or two pilot inboxes.");
+  }
+  const productionMail = ongoingEmail ? {
+    recipients: new Set(pilotRecipients),
+    dailyLimit: productionMailLimit(env.GHUMIOO_PRODUCTION_EMAIL_DAILY_LIMIT, 80),
+    monthlyLimit: productionMailLimit(env.GHUMIOO_PRODUCTION_EMAIL_MONTHLY_LIMIT, 2_000),
+  } : null;
+  const emailCanaryRequired = staging || (production && !productionMail);
   if (!smtp && !emailCanaryRequired) throw new FoundationConfigError("Invalid marketplace foundation environment: SMTP_URL.");
   if (staging) {
     if (!matchesNeonRuntime(database, env.GHUMIOO_STAGING_DATABASE_HOST, "ghumioo_staging_app")) {
@@ -181,7 +207,7 @@ export function readFoundationConfig(env: NodeJS.ProcessEnv) {
       throw new FoundationConfigError("The public application requires PostgreSQL sslmode=verify-full.");
     }
   }
-  return { database, origin, smtp, local, demo, preview, vercel, staging, isolatedTest, emailCanary,
+  return { database, origin, smtp, local, demo, preview, vercel, staging, isolatedTest, emailCanary, productionMail,
     emailCanaryRequired,
     registrationEnabled: env.GHUMIOO_OTP_EXECUTION_MODE !== "hosted-rehearsal" &&
       (local || (env.AUTH_REGISTRATION_ENABLED === "true" && (!emailCanaryRequired || Boolean(emailCanary)))), ...settings };

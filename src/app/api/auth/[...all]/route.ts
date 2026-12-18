@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { isIP, SocketAddress } from "node:net";
 import { cookies } from "next/headers";
+import { after } from "next/server";
 import { z } from "zod";
 import { parseMobileNumber } from "@/features/accounts/phone";
 import { authentication } from "@/server/auth/provider";
@@ -40,8 +41,19 @@ import { foundationConfig } from "@/server/database/environment";
 import { operatorEnvironment } from "@/server/auth/operator-environment";
 import { executeOperatorCommand, operatorCommandInput } from "@/server/auth/operator-commands";
 import { emailCanaryEnabled } from "@/server/email/staging-canary";
+import { drainMail } from "@/server/email/outbox";
 
 export const maxDuration = 30;
+
+function dispatchAfterResponse(source: string) {
+  after(async () => {
+    try {
+      await drainMail(source);
+    } catch {
+      console.error("Immediate email dispatch could not complete. The scheduled worker can retry.");
+    }
+  });
+}
 
 const paths = new Set([
   "sign-up/email",
@@ -219,6 +231,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/auth
     if (path === "sign-up/email" || path === "send-verification-email") {
       const fields = (path === "sign-up/email" ? signup : resendInput).parse(input);
       if (!await allowAuthAttempt("register", "ip", address, 16, 60)
+        || (settings.productionMail && !await allowAuthAttempt("register-hour", "ip", address, 8, 3600))
         || (settings.vercel && !await allowAuthAttempt("register", "global", "all", 120, 60))) return json(429, "RATE_LIMITED");
       let parsedPhone = undefined;
       if (fields.phone !== undefined) {
@@ -232,6 +245,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/auth
       const receipt = await startRegistration(fields.email, fields.name ?? previous?.name, parsedPhone, next, previous);
       const response = json(200, undefined, authLink("/verify-email", next));
       writeRegistrationReceipt(response.headers, { ...receipt, id: receipt.id ?? randomUUID() });
+      if (settings.productionMail && receipt.id && receipt.id !== previous?.id) dispatchAfterResponse(receipt.id);
       return response;
     }
     if (path === "update-pending-phone") {
@@ -248,8 +262,10 @@ export async function POST(request: Request, { params }: RouteContext<"/api/auth
     }
     if (path === "request-password-reset") {
       const fields = emailInput.parse(input);
-      if (!await allowAuthAttempt(path, "ip", address, 6, 60)) return json(429, "RATE_LIMITED");
-      await startReset(fields.email, safeReturnPath(fields.next));
+      if (!await allowAuthAttempt(path, "ip", address, 6, 60) ||
+        (settings.productionMail && !await allowAuthAttempt("reset-hour", "ip", address, 8, 3600))) return json(429, "RATE_LIMITED");
+      const source = await startReset(fields.email, safeReturnPath(fields.next));
+      if (settings.productionMail && source) dispatchAfterResponse(source);
       return json(200);
     }
     if (path === "update-unverified-phone") {

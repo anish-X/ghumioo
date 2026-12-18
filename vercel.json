@@ -3,5 +3,12 @@
   "buildCommand": "pnpm build --webpack",
   "git": {
     "deploymentEnabled": false
+  },
+  "schedules": {
+    "transactional-email": {
+      "schedule": "*/20 * * * *",
+      "path": "/api/internal/email",
+      "requestMethod": "GET"
+    }
   }
 }

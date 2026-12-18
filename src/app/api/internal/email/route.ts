@@ -35,7 +35,9 @@ export async function POST(request: Request) {
 
 export async function GET(request: Request) {
   const secret = process.env.CRON_SECRET;
-  if (process.env.VERCEL !== "1" || process.env.VERCEL_TARGET_ENV === "production" || !validCronSecret(secret)) {
+  const production = process.env.VERCEL_TARGET_ENV === "production";
+  if (process.env.VERCEL !== "1" || !validCronSecret(secret) ||
+      (production && process.env.GHUMIOO_PRODUCTION_EMAIL_ENABLED !== "true")) {
     return new Response(null, { status: 404, headers });
   }
   const expected = Buffer.from(`Bearer ${secret}`);
@@ -47,11 +49,15 @@ export async function GET(request: Request) {
   try {
     const config = foundationConfig();
     if (!config) return Response.json({ ok: false }, { status: 503, headers });
-    if (config.emailCanaryRequired || request.headers.get("host") !== config.origin.host) {
+    const host = request.headers.get("host");
+    // Vercel Schedules can target its deployment hostname. Customer auth still requires the canonical host.
+    const trustedHost = host === config.origin.host || (production && host !== null &&
+      [process.env.VERCEL_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL].includes(host));
+    if (config.emailCanaryRequired || !trustedHost || (production && !config.productionMail)) {
       return new Response(null, { status: 404, headers });
     }
     const summary = await drainMail();
-    await cleanMailAndAuthState();
+    if (!production || new Date().getUTCMinutes() < 15) await cleanMailAndAuthState(production ? 1000 : null);
     return Response.json({ ok: true, ...summary }, { headers });
   } catch {
     console.error("Scheduled email worker could not complete its database sweep.");

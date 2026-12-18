@@ -512,3 +512,7 @@ Local auth and account-session handlers now specify a 30-second deployment limit
 ## Launch Phase 1L production foundation
 
 **18 December 2026, Nepal time. Owner approval checkpoint.** The local Production profile binds accounts to the verified Neon pooler and supports a closed-mail foundation. Fresh and repeat migrations `001`–`038`, restricted role checks, 53 unit tests, Webpack build and production-mode local HTTP smoke passed. Hosted TLS, ingress and sender verification remain pending. No presentation changes or hosted actions were part of this phase. [Owner report](production/phase-1l-owner-report.md)
+
+## Launch Phase 2 registration and transactional email
+
+Ongoing Resend delivery uses the existing outbox and runtime grants, with 20-minute Vercel Schedules retries, atomic UTC send limits, and a closed-by-default production database switch. Scoped ESLint, TypeScript and the production build passed. The 54 configuration tests, 26 focused PostgreSQL integration tests and three Chromium account checks passed using isolated data and local or simulated SMTP. Desktop registration at 1440 × 900 and tablet password reset at 768 × 1024 matched the saved same-role captures. The 390 × 844 touch check confirmed required-mobile feedback, focus return, zero horizontal overflow and zero axe findings. Local captures are under `/tmp/ghumioo-phase2.PJvByCWi/evidence/foundation`. Production delivery and public signup await owner approval and a canonical-domain inbox test. [Release procedure](production/environment-variables.md#production-registration-and-email)

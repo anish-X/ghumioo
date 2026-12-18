@@ -6,6 +6,7 @@ import { database } from "@/server/database/connection";
 import { foundationConfig } from "@/server/database/environment";
 import { seal, unseal } from "@/server/auth/protected-data";
 import { smtpTransport } from "./transport";
+import { productionMailMode, reserveProductionMail } from "./production-mail";
 import { deliverCanaryMail, emailCanaryEnabled, type EmailCanaryOutcome } from "./staging-canary";
 import type { EmailCanaryPolicy } from "./staging-canary-config";
 
@@ -52,9 +53,9 @@ export async function cancelMail(client: PoolClient, source: string) {
   );
 }
 
-export async function drainMail() {
+export async function drainMail(source?: string) {
   const settings = foundationConfig();
-  if (settings?.smtp && !settings.emailCanaryRequired) return drain(settings, settings.smtp);
+  if (settings?.smtp && !settings.emailCanaryRequired) return drain(settings, settings.smtp, undefined, source);
 }
 
 export async function drainCanaryMail() {
@@ -67,28 +68,37 @@ async function drain(
   settings: NonNullable<ReturnType<typeof foundationConfig>>,
   smtp: URL,
   canary?: EmailCanaryPolicy,
+  source?: string,
 ) {
+  const production = settings.productionMail;
+  if (production && await productionMailMode() === "closed") return { claimed: 0, closed: 0, paused: true };
   const pool = database();
-  const closed = canary ? 0 : (await pool.query(`UPDATE transactional_email SET state = 'failed', payload = NULL, updated_at = now()
-    WHERE state = 'queued' AND (expires_at <= now()
-      OR (application_origin = $1 AND attempts >= $2 AND available_at <= now()))`,
-  [settings.origin.origin, maxAttempts])).rowCount ?? 0;
+  const closed = canary || source ? 0 : (await pool.query(`WITH expired AS (
+    SELECT id FROM transactional_email WHERE state = 'queued'
+      AND ($3::int IS NULL OR application_origin = $1)
+      AND (expires_at <= now() OR (application_origin = $1 AND attempts >= $2 AND available_at <= now()))
+    LIMIT $3 FOR UPDATE SKIP LOCKED
+  )
+  UPDATE transactional_email m SET state = 'failed', payload = NULL, updated_at = now()
+    FROM expired WHERE m.id = expired.id`,
+  [settings.origin.origin, maxAttempts, production ? 100 : null])).rowCount ?? 0;
   const kinds = canary ? [
     ...(canary.allowVerify ? ["verify"] : []),
     "reset",
     ...(canary.emailChange ? ["email_change", "email_change_requested", ...(canary.postChange ? ["email_changed"] : [])] : []),
-  ] : null;
+  ] : production ? ["verify", "reset", "password_changed"] : null;
   const { rows } = await pool.query<{ id: string; source_id: string | null; kind: Kind; payload: string; attempts: number }>(
     `WITH ready AS (
        SELECT id FROM transactional_email
         WHERE application_origin = $1 AND state = 'queued' AND available_at <= now() AND expires_at > now() AND attempts < $2
           AND ($3::text[] IS NULL OR kind = ANY($3))
-         ORDER BY ($3::text[] IS NOT NULL AND kind = 'email_change_requested') DESC, available_at, id
+          AND ($5::uuid IS NULL OR source_id = $5)
+         ORDER BY ($6::boolean AND kind = 'email_change_requested') DESC, available_at, id
          LIMIT $4 FOR UPDATE SKIP LOCKED
      )
      UPDATE transactional_email m SET attempts = m.attempts + 1, available_at = now() + interval '45 seconds'
        FROM ready WHERE ready.id = m.id RETURNING m.id, m.source_id, m.kind, m.payload, m.attempts`,
-    [settings.origin.origin, maxAttempts, kinds, canary ? 1 : 4],
+    [settings.origin.origin, maxAttempts, kinds, canary || source ? 1 : 4, source ?? null, Boolean(canary)],
   );
   const summary: { claimed: number; closed: number; canary?: {
     id: string; kind: Kind; outcome: EmailCanaryOutcome; queuedAt?: number; providerStartedAt?: number; providerFinishedAt?: number;
@@ -99,6 +109,24 @@ async function drain(
     try {
       const { to, link, code, queuedAt, emailChange } = mailData.parse(unseal("mail", id, payload));
       if (new URL(link).origin !== settings.origin.origin) throw new Error("Invalid mail origin");
+      if (production) {
+        // Resend holds the idempotency key for 24 hours. Start every provider retry well inside that window.
+        const reservation = queuedAt && Date.now() - queuedAt < 23 * 60 * 60_000
+          ? await reserveProductionMail(production, to, id, attempts)
+          : { reason: "idempotency_window" } as const;
+        if (reservation.reason !== "reserved") {
+          if ("retryAt" in reservation) {
+            await pool.query(`UPDATE transactional_email SET attempts = attempts - 1,
+              available_at = LEAST($3, expires_at), updated_at = now()
+              WHERE id = $1 AND attempts = $2 AND state = 'queued'`, [id, attempts, reservation.retryAt]);
+          } else {
+            await pool.query(`UPDATE transactional_email SET state = 'cancelled', payload = NULL, updated_at = now()
+              WHERE id = $1 AND attempts = $2 AND state = 'queued'`, [id, attempts]);
+          }
+          console.warn("Production email dispatch skipped.", { kind, reason: reservation.reason });
+          return;
+        }
+      }
       const [subject, body, action] = copy[kind];
       const details = code ? `\n\nInvitation code: ${code}` : "";
       const sender = canary?.sender ?? settings.AUTH_FROM_EMAIL;
@@ -116,7 +144,7 @@ async function drain(
             text: `Ghumioo\n\n${body}${details}\n\n${link}\n\nIf you didn’t request this email, you can ignore it unless the message asks you to secure your account.`,
             html: `<!doctype html><html lang="en"><body style="font:16px/1.5 system-ui,sans-serif;color:#172744"><main style="max-width:560px;margin:24px auto;padding:24px"><p style="font-weight:bold">Ghumioo</p><h1 style="font-size:24px">${subject}</h1><p>${body}</p>${code ? `<p>Invitation code: <strong>${escape(code)}</strong></p>` : ""}<p><a href="${escape(link)}" style="color:#1b4a93;font-weight:bold">${action}</a></p></main></body></html>`,
           });
-          if (result.accepted.length !== 1 || (canary && result.accepted[0]?.toLowerCase() !== to.toLowerCase())) {
+          if (result.accepted.length !== 1 || ((canary || production) && result.accepted[0]?.toLowerCase() !== to.toLowerCase())) {
             throw new Error("SMTP recipient acceptance was not confirmed");
           }
         } catch (error) {
