@@ -6,7 +6,9 @@ import { HorizontalCarousel } from "@/components/layout/horizontal-carousel";
 import { Container, Section, SectionHeading } from "@/components/layout/layout";
 import { PlaceCard } from "@/components/marketplace/discovery-cards";
 import { DiscoveryHero, DiscoveryProducts, DiscoverySearchPanel, DiscoveryShortcuts } from "@/components/marketplace/discovery-layout";
+import { SupplierTourCard } from "@/features/listings/supplier-tour-detail";
 import { experienceListings } from "@/server/listings/catalogue";
+import type { PublishedSupplierTour } from "@/server/listings/public-supplier-tours";
 import { CatalogueDiscoveryCard } from "../discovery-listing-card";
 import { ExperienceSearchForm } from "./search-form";
 import { experienceSearchHref } from "./search";
@@ -26,14 +28,20 @@ interface PhotoCredit {
 }
 
 interface ExperienceLandingProps {
+  supplierTours?: readonly PublishedSupplierTour[];
   category: ExperienceCategory;
   content: ExperienceCategoryContent;
   credits: readonly PhotoCredit[];
 }
 
-export function ExperienceLanding({ category, content, credits }: ExperienceLandingProps) {
+export function ExperienceLanding({ category, content, credits, supplierTours = [] }: ExperienceLandingProps) {
   const { name, searchRoute } = category;
-  const { description, hero, destinations, activities } = content;
+  const { description, hero, activities } = content;
+  const places = new Map(content.destinations.map(place => [place.id, place]));
+  for (const tour of supplierTours) {
+    if (!places.has(tour.destination.id)) places.set(tour.destination.id, { ...tour.destination, media: tour.content.photos[0] });
+  }
+  const destinations = [...places.values()];
 
   const listings = experienceListings.filter((listing) => listing.category.id === category.id);
   const collection = {
@@ -53,6 +61,9 @@ export function ExperienceLanding({ category, content, credits }: ExperienceLand
       </DiscoverySearchPanel>
 
       <Container className="space-y-section pt-5 pb-section sm:pt-7">
+        {supplierTours.length > 0 && <DiscoveryProducts title="Supplier tours" href={searchRoute}>
+          {supplierTours.slice(0, 4).map(tour => <SupplierTourCard key={tour.id} tour={tour} />)}
+        </DiscoveryProducts>}
         <HorizontalCarousel title={content.destinationHeading} size="discovery-places">
           {destinations.map(({ id, region, media }) => (
             <PlaceCard key={id} id={id} description={region} media={media} landscape />
@@ -67,6 +78,7 @@ export function ExperienceLanding({ category, content, credits }: ExperienceLand
           return { label, icon: <Icon />, href: experienceSearchHref(searchRoute, { filters: [id] }) };
         })} />
         <DiscoveryProducts title={collection.title}
+          description={category.id === "tours-experiences" && supplierTours.length > 0 ? "Example itineraries and prices." : undefined}
           href={collection.filter ? experienceSearchHref(searchRoute, { filters: [collection.filter] }) : undefined}
           actionLabel="Browse day trips">
           {editorial.map((listing) => <CatalogueDiscoveryCard key={listing.id} listing={listing} />)}

@@ -14,6 +14,7 @@ import { leisureFixtures } from "@/data/fixtures/leisure/catalogue";
 import { LeisureLanding } from "@/features/catalogue/leisure/pages";
 import { TransportLanding } from "@/features/catalogue/transport/pages";
 import { RentalLanding } from "@/features/catalogue/rentals/pages";
+import { readPublishedSupplierTours } from "@/server/listings/public-supplier-tours";
 
 type CategoryPageProps = PageProps<"/categories/[category]">;
 
@@ -66,6 +67,7 @@ export default async function CategoryPage({ params }: CategoryPageProps) {
 
   const content = experienceFixtures[category.id];
   const credits = experiencePhotoCredits.filter(({ title }) => content.photoCredits.includes(title));
-  const experience = <ExperienceLanding category={category} content={content} credits={credits} />;
+  const supplierTours = category.id === "tours-experiences" ? await readPublishedSupplierTours() : [];
+  const experience = <ExperienceLanding category={category} content={content} credits={credits} supplierTours={supplierTours} />;
   return category.id === "tours-experiences" ? withQuotes(experience) : experience;
 }

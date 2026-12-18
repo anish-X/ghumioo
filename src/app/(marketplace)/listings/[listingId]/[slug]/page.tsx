@@ -19,6 +19,8 @@ import { ExperienceDetail } from "@/features/listings/experience-detail";
 import { TransportDetail } from "@/features/listings/transport-detail";
 import { readTransportSelection, transportHref } from "@/features/catalogue/transport/search";
 import { canonicalListings, findListingById, listingHref } from "@/server/listings/catalogue";
+import { readPublishedSupplierTours } from "@/server/listings/public-supplier-tours";
+import { SupplierTourDetail } from "@/features/listings/supplier-tour-detail";
 
 type Props = PageProps<"/listings/[listingId]/[slug]">;
 
@@ -32,7 +34,13 @@ export function generateStaticParams() {
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const listing = findListingById((await params).listingId);
+  const { listingId } = await params;
+  const [supplierTour] = await readPublishedSupplierTours(listingId);
+  if (supplierTour) return {
+    title: `${supplierTour.content.title} · Ghumioo`, description: supplierTour.content.description,
+    alternates: { canonical: listingHref(supplierTour) },
+  };
+  const listing = findListingById(listingId);
   if (!listing) return {};
   return {
     title: `${listing.source.title} · Ghumioo`,
@@ -44,6 +52,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function ListingDetailPage({ params, searchParams }: Props) {
   const { listingId, slug } = await params;
+  const [supplierTour] = await readPublishedSupplierTours(listingId);
+  if (supplierTour) {
+    if (slug !== supplierTour.slug) permanentRedirect(listingHref(supplierTour));
+    return <SupplierTourDetail tour={supplierTour} />;
+  }
   const listing = findListingById(listingId);
   if (!listing) notFound();
   const canonical = listingHref(listing);

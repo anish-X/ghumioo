@@ -3,6 +3,7 @@ import type { PoolClient } from "pg";
 import { z } from "zod";
 import type { CategoryId } from "@/config/categories";
 import { getDestination } from "@/config/destinations";
+import { supplierTourDraft } from "@/features/listings/supplier-tour";
 import { limitAccountOperation } from "@/server/accounts/operation-limit";
 import { FoundationError, withActor, type Actor } from "@/server/auth/authorization";
 import { audit } from "@/server/database/audit";
@@ -12,56 +13,56 @@ import { applicationRevision } from "@/server/supplier-onboarding/applications";
 
 export const tourCategory = "tours-experiences" satisfies CategoryId;
 const uuid = z.uuid();
-const text = (max: number) => z.string().trim().min(1).max(max)
-  .refine((value) => !Array.from(value).some((character) => {
-    const code = character.charCodeAt(0);
-    return code < 32 && character !== "\n" && character !== "\r" && character !== "\t";
-  }));
-const tourDraft = z.strictObject({
-  title: text(120),
-  destination: z.string().max(45).refine((value) => Boolean(getDestination(value))),
-  durationMinutes: z.string().regex(/^[1-9]\d{0,4}$/).transform(Number).pipe(z.number().int().max(10080)),
-  maxGuests: z.string().regex(/^[1-9]\d{0,2}$/).transform(Number).pipe(z.number().int().max(999)),
-  meetingPoint: text(300),
-  itinerary: text(2400),
-  inclusions: text(900),
-});
+const loopback = new Set(["127.0.0.1", "localhost", "[::1]"]);
+type Draft = { id: string; version: number; content: z.output<typeof supplierTourDraft> };
+export type TourReviewState = "submitted" | "published" | "returned" | "withdrawn";
 
-type Draft = { id: string; version: number; content: z.output<typeof tourDraft> };
+export function supplierTourPublicationEnabled() {
+  if (process.env.GHUMIOO_SUPPLIER_TOURS_ENABLED !== "true") return false;
+  const settings = foundationConfig();
+  return Boolean(settings && (settings.local && !settings.vercel && loopback.has(settings.database.hostname) ||
+    settings.vercel && !settings.staging && process.env.VERCEL_TARGET_ENV === "production" &&
+    settings.origin.origin === "https://ghumioo.com"));
+}
 
 export function supplierListingDraftsEnabled() {
   const settings = foundationConfig();
-  return Boolean(settings?.local && !settings.vercel
-    && ["127.0.0.1", "localhost", "[::1]"].includes(settings.database.hostname));
+  return Boolean(settings?.local && !settings.vercel && loopback.has(settings.database.hostname)) || supplierTourPublicationEnabled();
 }
 
-async function approvedTourDestinations(client: PoolClient, actor: Actor, id: string) {
+export async function supplierTourAccess(client: PoolClient, actor: Actor, id: string) {
   if (!supplierListingDraftsEnabled()) throw new FoundationError("missing", "Listing drafts are unavailable.");
   const { org, role } = await organizationContext(client, actor, id, "read");
   if (org.type !== "supplier" || role === "member") throw new FoundationError("missing", "Listing drafts are unavailable.");
-  const { rows: [approved] } = await client.query<{ id: string; revision: number }>(
-    `SELECT a.id, a.revision
+  return approvedTourScope(client, id);
+}
+
+export async function approvedTourScope(client: PoolClient, id: string) {
+  const { rows: [approved] } = await client.query<{ id: string; revision: number; version: number }>(
+    `SELECT a.id, a.revision, a.version
        FROM supplier_profile p
+       JOIN organization o ON o.id = p.organization_id AND o.status = 'active'
        JOIN supplier_application a ON a.organization_id = p.organization_id
       WHERE p.organization_id = $1 AND p.verification_status = 'verified' AND p.eligibility_status = 'eligible'
         AND a.status = 'approved'
-      FOR SHARE OF p, a`,
+      FOR SHARE OF o, p, a`,
     [id],
   );
-  if (!approved) return [];
+  if (!approved) return null;
   const application = await applicationRevision(client, approved.id, approved.revision);
-  if (!application?.categories.includes(tourCategory)) return [];
+  if (!application?.categories.includes(tourCategory)) return null;
   const tour = application.profiles?.find(({ category }) => category === tourCategory);
   const approvedDestinations = tour?.destinations ??
     (!application.profiles && application.categories.length === 1 ? application.destinations : []);
-  return approvedDestinations.flatMap((destination) => getDestination(destination) ?? []);
+  return { application: approved, destinations: approvedDestinations.flatMap(destination => getDestination(destination) ?? []) };
 }
 
 export function readSupplierTourDrafts(headers: Headers, organization: unknown, edit: unknown, page: unknown) {
   return withActor(headers, async (client, actor) => {
     const id = organizationId(organization);
-    const destinations = await approvedTourDestinations(client, actor, id);
-    if (destinations.length === 0) return { destinations, drafts: [], selected: null, page: 1, hasNext: false };
+    const destinations = (await supplierTourAccess(client, actor, id))?.destinations ?? [];
+    const publication = supplierTourPublicationEnabled();
+    if (destinations.length === 0) return { destinations, drafts: [], selected: null, review: null, publication, page: 1, hasNext: false };
     const pageNumber = typeof page === "string" && /^[1-9]\d{0,3}$/.test(page) ? Number(page) : 1;
     const pageSize = 20;
     const { rows } = await client.query<{ id: string; title: string }>(
@@ -80,7 +81,11 @@ export function readSupplierTourDrafts(headers: Headers, organization: unknown, 
       selected = result.rows[0] ?? null;
       if (!selected) throw new FoundationError("missing", "This listing draft is unavailable.");
     }
-    return { destinations, drafts: rows.slice(0, pageSize), selected, page: pageNumber, hasNext: rows.length > pageSize };
+    const review = selected && publication ? (await client.query<{ state: TourReviewState; feedback: string; version: number; title: string }>(
+      `SELECT state, feedback, version, content->>'title' AS title
+       FROM supplier_tour_revision WHERE listing_id = $1 ORDER BY version DESC LIMIT 1`, [selected.id],
+    )).rows[0] ?? null : null;
+    return { destinations, drafts: rows.slice(0, pageSize), selected, review, publication, page: pageNumber, hasNext: rows.length > pageSize };
   });
 }
 
@@ -89,9 +94,9 @@ export function saveSupplierTourDraft(headers: Headers, organization: unknown, l
     const id = organizationId(organization);
     const listingId = parse(uuid, listing);
     const expectedVersion = parse(z.number().int().min(0).max(2147483646), version);
-    const destinations = await approvedTourDestinations(client, actor, id);
+    const destinations = (await supplierTourAccess(client, actor, id))?.destinations ?? [];
     if (!destinations.length) throw new FoundationError("forbidden", "This organization has no approved tour coverage.");
-    const content = parse(tourDraft, input, "Check the tour details and enter values within the stated limits.");
+    const content = parse(supplierTourDraft, input, "Check the tour details and enter values within the stated limits.");
     if (!destinations.some(({ id }) => id === content.destination)) {
       throw new FoundationError("invalid", "Choose a destination within your approved service coverage.");
     }

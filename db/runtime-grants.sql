@@ -25,6 +25,11 @@ SELECT to_regclass('public.supplier_listing') IS NOT NULL AS has_supplier_listin
 GRANT SELECT, INSERT ON supplier_listing TO :"runtime_role";
 GRANT UPDATE (content, version, updated_at) ON supplier_listing TO :"runtime_role";
 \endif
+SELECT to_regclass('public.supplier_tour_revision') IS NOT NULL AS has_supplier_tour_revision \gset
+\if :has_supplier_tour_revision
+GRANT SELECT, INSERT ON supplier_tour_revision TO :"runtime_role";
+GRANT UPDATE (state, feedback) ON supplier_tour_revision TO :"runtime_role";
+\endif
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON auth_challenge, transactional_email TO :"runtime_role";
 

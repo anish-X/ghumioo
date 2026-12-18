@@ -8,8 +8,10 @@ import { cn } from "@/lib/utils";
 import {
   findMarketplaceResults, marketplaceDestinationResults, marketplaceSearchLabels, normalizeMarketplaceQuery, type MarketplaceSearchResult,
 } from "@/config/marketplace-navigation";
-import { canonicalListings } from "@/server/listings/catalogue";
+import { canonicalListings, listingHref } from "@/server/listings/catalogue";
 import { marketplaceSearchListings } from "@/server/marketplace/search-index";
+import { readPublishedSupplierTours, type PublishedSupplierTour } from "@/server/listings/public-supplier-tours";
+import { SupplierTourCard } from "@/features/listings/supplier-tour-detail";
 
 export const metadata: Metadata = { title: "Search · Ghumioo", robots: { index: false, follow: true } };
 
@@ -29,7 +31,8 @@ const priceUnits = {
   transport: "vehicle / one-way trip", charter: "charter trip",
 } satisfies Record<Exclude<(typeof canonicalListings)[number]["family"], "leisure">, PriceDisplayProps["unit"]>;
 
-function SearchMatch({ result }: { result: MarketplaceSearchResult }) {
+function SearchMatch({ result, supplierTour }: { result: MarketplaceSearchResult; supplierTour?: PublishedSupplierTour }) {
+  if (supplierTour) return <SupplierTourCard tour={supplierTour} />;
   const { kind, id, route, name } = result;
   const label = marketplaceSearchLabels[kind];
   const linkLabel = `${name} ${label}`;
@@ -60,7 +63,8 @@ function SearchMatch({ result }: { result: MarketplaceSearchResult }) {
     : product.family === "ticket" ? product.source.admission
       : product.family === "rental" ? product.source.transmission : undefined;
 
-  return <MarketplaceResultCard href={route} title={name} linkLabel={linkLabel} kind={label}
+  return <MarketplaceResultCard href={route} title={name} linkLabel={linkLabel}
+    kind={product.category.id === "tours-experiences" ? "Sample experience" : label}
     unit={unit} details={details} location={location} media={media} price={{ amountMinor: product.source.amountMinor, comparison: true }} />;
 }
 
@@ -68,7 +72,12 @@ export default async function MarketplaceSearchPage({ searchParams }: SearchPage
   const { q, type, kind, sort } = await searchParams;
   const query = normalizeMarketplaceQuery(typeof q === "string" ? q : "");
   const placesOnly = type === "destination";
-  const matches = findMarketplaceResults(query, marketplaceSearchListings);
+  const supplierTours = placesOnly ? [] : await readPublishedSupplierTours();
+  const supplierMatches = new Map(supplierTours.map(tour => [tour.id, tour]));
+  const matches = findMarketplaceResults(query, [...supplierTours.map(tour => ({
+    kind: "experience" as const, id: tour.id, name: tour.content.title, route: listingHref(tour),
+    keywords: [tour.destination.label, tour.content.description, "Tours & Experiences"].join(" "),
+  })), ...marketplaceSearchListings]);
   const types = [...new Set(matches.map((result) => result.kind))];
   const selected = !placesOnly && types.find((entry) => entry === kind);
   const sortByName = sort === "name";
@@ -80,7 +89,7 @@ export default async function MarketplaceSearchPage({ searchParams }: SearchPage
   const otherMatches = results.filter(({ kind }) => kind !== "destination");
   const hasPlacesAndProducts = placeMatches.length > 0 && otherMatches.some(({ kind }) => kind !== "category");
   const resultItems = (entries: readonly MarketplaceSearchResult[]) => entries.map((result) => (
-    <li key={`${result.kind}-${result.id}`} className="min-w-0"><SearchMatch result={result} /></li>
+    <li key={`${result.kind}-${result.id}`} className="min-w-0"><SearchMatch result={result} supplierTour={supplierMatches.get(result.id)} /></li>
   ));
 
   function searchHref(nextKind: string | undefined, nameOrder = sortByName) {
@@ -116,7 +125,9 @@ export default async function MarketplaceSearchPage({ searchParams }: SearchPage
       <Container className="min-h-72 space-y-4 pb-section pt-4 sm:space-y-5 sm:pt-5">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg bg-card px-3 py-2 sm:px-4">
           <p className="text-label font-semibold">{results.length} {results.length === 1 ? "result" : "results"}
-            {!placesOnly && <span className="ml-2 inline-block text-meta font-normal text-muted-foreground">Example prices and terms</span>}
+            {!placesOnly && <span className="ml-2 inline-block text-meta font-normal text-muted-foreground">
+              {results.some(({ id }) => supplierMatches.has(id)) ? "Sample listings use example prices and terms" : "Example prices and terms"}
+            </span>}
           </p>
           {results.length > 1 && (
             <div className="flex items-center gap-2">

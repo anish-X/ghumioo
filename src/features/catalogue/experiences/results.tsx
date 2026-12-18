@@ -12,22 +12,42 @@ import {
   experienceFilterGroups, experienceSearchHref, findExperienceListings, parseExperienceSearch, type ExperienceSearchParams,
 } from "./search";
 import type { ExperienceCategory, ExperienceCategoryContent } from "./types";
+import { SupplierTourCard } from "@/features/listings/supplier-tour-detail";
+import { upcomingTourDates } from "@/features/listings/supplier-tour";
+import type { PublishedSupplierTour } from "@/server/listings/public-supplier-tours";
 
 interface ExperienceResultsProps {
   category: ExperienceCategory;
   content: ExperienceCategoryContent;
   searchParams: ExperienceSearchParams;
+  supplierTours?: readonly PublishedSupplierTour[];
 }
 
 const travelDateLabel = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "Asia/Kathmandu" });
 
-export function ExperienceResults({ category, content, searchParams }: ExperienceResultsProps) {
-  const { criteria, invalidDate, unsupportedDestination, example } = parseExperienceSearch(searchParams, content);
-  const listings = unsupportedDestination ? [] : findExperienceListings(content, criteria);
-  const preview = listings.find(({ id }) => id === example);
+export function ExperienceResults({ category, content, searchParams, supplierTours = [] }: ExperienceResultsProps) {
+  const realTours = new Map(supplierTours.map(tour => [tour.id, tour]));
+  const destinations = new Map(content.destinations.map(place => [place.id, place]));
+  for (const tour of supplierTours) {
+    if (!destinations.has(tour.destination.id)) destinations.set(tour.destination.id, { ...tour.destination, media: tour.content.photos[0] });
+  }
+  const searchContent = { ...content, destinations: [...destinations.values()], listings: [
+    ...supplierTours.map(({ id, destination, content: tour }) => ({
+      id, title: tour.title, destination: destination.id, activity: tour.activity,
+      duration: `${tour.durationMinutes} min`, durationMinutes: tour.durationMinutes, maxGuests: tour.maxGuests,
+      media: tour.photos[0], amountMinor: tour.priceNpr * 100, description: tour.description,
+      filters: [tour.durationMinutes < 240 ? "short" : "long"], terms: "",
+    })), ...content.listings,
+  ] };
+  const { criteria, invalidDate, unsupportedDestination, example } = parseExperienceSearch(searchParams, searchContent);
+  const listings = unsupportedDestination ? [] : findExperienceListings(searchContent, criteria).filter(({ id }) => {
+    const tour = realTours.get(id);
+    return !tour || !criteria.date || upcomingTourDates(tour.content.dates).includes(criteria.date);
+  });
+  const preview = listings.find(({ id }) => id === example && !realTours.has(id));
   const detail = preview ? findListingBySource(category.id, preview.id) : undefined;
   const { q, destination, date, adults, children } = criteria;
-  const destinationLabel = content.destinations.find(({ id }) => id === destination)?.label;
+  const destinationLabel = searchContent.destinations.find(({ id }) => id === destination)?.label;
   const guestCount = adults + children;
   const preference = { date, guests: guestCount };
 
@@ -39,31 +59,37 @@ export function ExperienceResults({ category, content, searchParams }: Experienc
 
   return (
     <ResultsPage page="experience-results" title={`${category.name} search`} category={category}
-      disclosure="Catalogue preview · Example itineraries and per-guest prices."
+      disclosure={supplierTours.length ? "Supplier tours and sample itineraries · Prices per guest." : "Catalogue preview · Example itineraries and per-guest prices."}
       search={<ExperienceSearchEditor searchRoute={category.searchRoute} label={`Search ${category.name}`}
-        placeholder={content.keywordPlaceholder} destinations={content.destinations} parkSearch={category.id === "wildlife"}
+        placeholder={content.keywordPlaceholder} destinations={searchContent.destinations} parkSearch={category.id === "wildlife"}
         initial={criteria} summary={summary} preferences={preferences} />}>
       {invalidDate && <p role="status" className="field-error">Choose today or a future travel date.</p>}
       <Section id="results" aria-labelledby="results-title" className="scroll-mt-4">
         <h2 id="results-title" className="sr-only">Search results</h2>
         <ExperienceResultsControls
-          groups={experienceFilterGroups(content)} criteria={criteria} searchRoute={category.searchRoute} count={listings.length}
+          groups={experienceFilterGroups(searchContent)} criteria={criteria} searchRoute={category.searchRoute} count={listings.length}
         >
           {listings.length > 0 ? (
             <ResultsGrid>
-              {listings.map((listing) => (
-                <ExperienceListingCard key={listing.id}
+              {listings.map((listing) => {
+                const tour = realTours.get(listing.id);
+                if (tour) return <SupplierTourCard key={listing.id} tour={tour} />;
+                const sample = <ExperienceListingCard key={listing.id}
                   listing={listing}
                   content={content}
                   categoryId={category.id}
                   preference={preference}
                   previewHref={experienceSearchHref(category.searchRoute, criteria, listing.id)}
-                />
-              ))}
+                />;
+                return supplierTours.length > 0 ? <div key={listing.id} className="min-w-0">
+                  <p className="mb-1 text-meta text-muted-foreground">Sample listing</p>{sample}
+                </div> : sample;
+              })}
             </ResultsGrid>
           ) : (
             <EmptyState
-              title={unsupportedDestination ? "Destination outside this preview" : "No matching examples"}
+              title={unsupportedDestination ? (supplierTours.length ? "Destination outside this catalogue" : "Destination outside this preview")
+                : supplierTours.length ? "No matching experiences" : "No matching examples"}
               description="Try another destination, keyword or group size, or clear your search."
               action={<Button asChild variant="outline"><Link href={category.searchRoute}>Clear search</Link></Button>}
             />

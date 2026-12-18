@@ -12,6 +12,7 @@ import { leisureFixtures } from "@/data/fixtures/leisure/catalogue";
 import { LeisureResults } from "@/features/catalogue/leisure/pages";
 import { TransportResults } from "@/features/catalogue/transport/pages";
 import { RentalResults } from "@/features/catalogue/rentals/pages";
+import { readPublishedSupplierTours } from "@/server/listings/public-supplier-tours";
 
 type SearchPageProps = PageProps<"/categories/[category]/search">;
 
@@ -57,6 +58,7 @@ export default async function CategorySearchPage({ params, searchParams }: Searc
       category={category}
       content={experienceFixtures[category.id]}
       searchParams={await searchParams}
+      supplierTours={category.id === "tours-experiences" ? await readPublishedSupplierTours() : []}
     />
   );
 }

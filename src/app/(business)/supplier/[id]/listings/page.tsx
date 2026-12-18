@@ -1,12 +1,15 @@
 import { randomUUID } from "node:crypto";
+import Link from "next/link";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { AccountPanel, accountRobots } from "@/components/accounts/account-layout";
 import { AccountField, MutationForm } from "@/components/accounts/mutation-form";
 import { PrivateLink } from "@/components/authenticated/private-link";
+import { experienceFixtures } from "@/data/fixtures/experiences/catalogue";
+import { supplierTourId, supplierTourSlug } from "@/features/listings/supplier-tour";
 import { supplierPath } from "@/features/supplier-onboarding/application";
 import { protectedPage } from "@/server/auth/protected-page";
-import { saveTourDraft } from "@/server/listings/supplier-draft-actions";
+import { saveTourDraft, submitTourDraft } from "@/server/listings/supplier-draft-actions";
 import { readSupplierTourDrafts } from "@/server/listings/supplier-drafts";
 
 export const metadata: Metadata = { title: "Supplier listing drafts · Ghumioo", robots: accountRobots };
@@ -16,7 +19,7 @@ const linkClass = "focus-ring inline-flex min-h-touch items-center rounded-sm te
 export default async function SupplierListingDrafts({ params, searchParams }: PageProps<"/supplier/[id]/listings">) {
   const [{ id }, query, requestHeaders] = await Promise.all([params, searchParams, headers()]);
   const path = `${supplierPath(id)}/listings`;
-  const { destinations, drafts, selected, page, hasNext } =
+  const { destinations, drafts, selected, review, publication, page, hasNext } =
     await protectedPage(readSupplierTourDrafts(requestHeaders, id, query.edit, query.page), path);
   const content = selected?.content;
 
@@ -38,6 +41,13 @@ export default async function SupplierListingDrafts({ params, searchParams }: Pa
         </section>
         <section aria-labelledby="edit-listing" className="min-w-0 space-y-3 rounded-xl border bg-card p-4 sm:p-5">
           <h2 id="edit-listing" className="text-card-title font-title">{selected ? "Edit tour draft" : "Create a tour draft"}</h2>
+          {review && <div className="space-y-2 rounded-lg bg-muted p-3 text-label" role="status">
+            <p>{review.state === "submitted" ? "Awaiting review" : review.state === "returned" ? "Changes requested"
+              : review.state === "withdrawn" ? "Withdrawn" : "Published"} · Version {review.version}</p>
+            {review.feedback && <p className="wrap-anywhere">{review.feedback}</p>}
+            {review.state === "published" && selected && <Link className={linkClass}
+              href={`/listings/${supplierTourId(selected.id)}/${supplierTourSlug(review.title)}`}>View published listing</Link>}
+          </div>}
           {selected && query.saved === "1" && <p role="status" className="text-label">Draft saved.</p>}
           <MutationForm key={selected ? `${selected.id}:${selected.version}` : "new"}
             action={saveTourDraft.bind(null, id, selected?.id ?? randomUUID(), selected?.version ?? 0)}
@@ -63,7 +73,41 @@ export default async function SupplierListingDrafts({ params, searchParams }: Pa
               <label htmlFor="tour-inclusions" className="text-label font-semibold">What’s included</label>
               <textarea id="tour-inclusions" name="inclusions" rows={3} maxLength={900} required defaultValue={content?.inclusions} className="form-control w-full p-3" />
             </div>
+            {publication && <>
+              <label className="block space-y-1.5 text-label font-semibold">Description
+                <textarea name="description" rows={3} maxLength={800} defaultValue={content?.description} className="form-control w-full p-3" />
+              </label>
+              <label className="block space-y-1.5 text-label font-semibold">What’s excluded
+                <textarea name="exclusions" rows={3} maxLength={900} defaultValue={content?.exclusions} className="form-control w-full p-3" />
+              </label>
+              <label className="block space-y-1.5 text-label font-semibold">Price per guest in NPR
+                <input name="priceNpr" type="number" min={1} max={1_000_000} defaultValue={content?.priceNpr} className="form-control h-control w-full" />
+              </label>
+              <label className="block space-y-1.5 text-label font-semibold">Tour type
+                <select name="activity" defaultValue={content?.activity ?? ""} className="form-control h-control w-full">
+                  <option value="">Select a tour type</option>
+                  {experienceFixtures["tours-experiences"].activities.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+                </select>
+              </label>
+              <label className="block space-y-1.5 text-label font-semibold">Departure dates, one per line (YYYY-MM-DD)
+                <textarea name="dates" rows={3} maxLength={280} defaultValue={content?.dates?.join("\n")} className="form-control w-full p-3" />
+              </label>
+              <fieldset className="space-y-2 rounded-lg border p-3">
+                <legend className="px-1 text-label font-semibold">Tour images</legend>
+                <p className="text-meta text-muted-foreground">Use the image paths provided by Ghumioo. Add a description for each image.</p>
+                {[1, 2, 3].map(index => <div key={index} className="grid gap-2 sm:grid-cols-2">
+                  <label className="space-y-1 text-label">Image {index} path
+                    <input name={`photo-${index}`} maxLength={120} className="form-control h-control w-full" defaultValue={content?.photos?.[index - 1]?.src} />
+                  </label>
+                  <label className="space-y-1 text-label">Image {index} description
+                    <input name={`photo-alt-${index}`} maxLength={160} className="form-control h-control w-full" defaultValue={content?.photos?.[index - 1]?.alt} />
+                  </label>
+                </div>)}
+              </fieldset>
+            </>}
           </MutationForm>
+          {publication && selected && (!review || (review.state === "returned" || review.state === "withdrawn") && selected.version > review.version) &&
+            <MutationForm action={submitTourDraft.bind(null, id, selected.id, selected.version)} label="Submit saved draft for review" />}
         </section>
       </div>
     )}

@@ -11,6 +11,8 @@ import { protectedPage } from "@/server/auth/protected-page";
 import { geographicOperationsPath } from "@/server/geographic-matching/workspaces";
 import { operationsOverview } from "@/server/operations/overview";
 import { hasAcceptanceOversight } from "@/server/quotations/acceptance";
+import { supplierTourPublicationEnabled } from "@/server/listings/supplier-drafts";
+import { tourReviewPath } from "@/server/listings/supplier-tour-review";
 
 const base = "/operations/foundation";
 
@@ -63,6 +65,10 @@ export default async function FoundationOperations() {
           </div>
           <Link className={operationLink} href={reviewPath} prefetch={false}>Open application queue</Link>
         </div>
+        {supplierTourPublicationEnabled() && <div className="flex flex-wrap items-center justify-between gap-3 py-4">
+          <h3 className="text-card-title font-title">Tour listings</h3>
+          <PrivateLink className={operationLink} href={tourReviewPath}>Review tour listings</PrivateLink>
+        </div>}
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-4">
           <div className="space-y-1">
             <h3 className="text-card-title font-title">Verification and eligibility</h3>
