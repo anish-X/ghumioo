@@ -2,13 +2,13 @@
 
 ## Objective and checkpoint
 
-Phase 4E gives Ghumioo operators a small editorial workspace for routine copy changes within the existing operations shell. **Implementation, focused local verification and documentation are complete for synthetic content. Owner review is pending.** Production editorial permissions and hosted activation require separate authorization.
+Phase 4E gives Ghumioo operators a small editorial workspace for routine copy changes within the existing operations shell. **The owner accepted the completed and verified synthetic workflow as a local-only milestone.** Production editorial permissions and hosted activation require separate authorization.
 
 | Checkpoint | Record |
 | --- | --- |
 | Initial source | Clean local `main` at `d5e9d909b92650c1e932e31d2b8c7230928b9bad`. The cached `origin/main` reference matched. |
 | Accepted Phase 4D | Implementation `87a31bcfa5a5212cc3326b4c62c53ccbaa96e496` and migration 041 were present. Phase 4D documentation is part of the initial source checkpoint. |
-| Phase 4E candidate | Local working tree on the same base, including migration 042. Evidence and build IDs are recorded separately. |
+| Phase 4E implementation | `021b788a40e0715292fe3c2a76e34ee9e1b2e243`, including `042_website_content_fixtures.sql`. Evidence and build IDs are recorded separately. |
 
 The editor covers the homepage, Help and the 14 existing category landings. It supports immutable drafts, private previews, immediate confirmed publication, publication history and restoration. Public requests use existing content until the page has a valid published revision. The implementation reuses Next.js server actions, the operations shell, Better Auth, the operator assurance flow, PostgreSQL, the audit stream and the existing marketplace rendering. [Content and security design](01_CONTENT_PUBLISHING_AND_AUTHORIZATION.md) · [Verification](02_VERIFICATION_AND_EVIDENCE.md) · [Phase 4D](../phase-4d-completion-report.md)
 
