@@ -278,3 +278,17 @@ REVOKE INSERT (job_id, fence, outcome, code, provider_message_id, reported_credi
   ON phone_otp_dispatch_receipt FROM :"runtime_role";
 \endif
 \endif
+
+-- Supplier verification documents are restricted to disposable loopback fixtures.
+SELECT current_database() ~* '^[a-z0-9_]+_test$' AS supplier_document_fixture_database,
+  to_regclass('public.supplier_application_document') IS NOT NULL AS supplier_document_schema \gset
+\if :supplier_document_schema
+\if :supplier_document_fixture_database
+GRANT SELECT ON supplier_application_document, supplier_document_fixture_object TO :"runtime_role";
+GRANT INSERT (application_id, application_revision, kind, category_id, version, object_id, media_type, byte_count, sha256, expires_at)
+  ON supplier_application_document TO :"runtime_role";
+GRANT UPDATE (scan_state, scanned_at, decision, correction_reason, decided_at, object_id, purged_at)
+  ON supplier_application_document TO :"runtime_role";
+GRANT INSERT (payload), DELETE ON supplier_document_fixture_object TO :"runtime_role";
+\endif
+\endif

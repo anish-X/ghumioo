@@ -8,6 +8,7 @@ import { ConfirmAction } from "@/components/authenticated/confirm-action";
 import { Container } from "@/components/layout/layout";
 import { ApplicationEditor } from "@/components/supplier-onboarding/application-editor";
 import { ApplicationSummary, ApplicationTimeline } from "@/components/supplier-onboarding/application-summary";
+import { SupplierDocumentPanel } from "@/components/supplier-onboarding/document-panel";
 import { Button } from "@/components/ui/button";
 import { applicationLabels, applicationPath, applicationsPath, canEditApplication, supplierPath } from "@/features/supplier-onboarding/application";
 import { readProfile } from "@/server/accounts/profile";
@@ -64,6 +65,7 @@ export default async function ApplicantPage({ params }: PageProps<"/partners/app
         {editable
           ? <ApplicationEditor key={`${app.id}:${app.status}`} id={app.id} initial={app.draft} currentVersion={app.version} submissionEnabled={supplierSubmissionEnabled(app.id)} />
           : <ApplicationSummary draft={app.draft} />}
+        <SupplierDocumentPanel request={requestHeaders} applicationId={app.id} revision={app.revision} categoryIds={app.draft.categories} />
         {!editable ? <ApplicationTimeline history={app.history} /> : app.history.length > 0 &&
           <details className="rounded-xl border px-4">
             <summary className="focus-ring min-h-11 cursor-pointer py-3 text-label font-semibold">Review history</summary>

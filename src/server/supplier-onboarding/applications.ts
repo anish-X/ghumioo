@@ -192,6 +192,19 @@ export function listReviewApplications(headers: Headers, input: unknown) {
   });
 }
 
+async function submittedApplicationRevision(client: PoolClient, id: string) {
+  const { rows: [submitted] } = await client.query<{ revision: number }>(
+    "SELECT revision FROM supplier_application_event WHERE application_id = $1 AND action = 'submit' ORDER BY version DESC LIMIT 1", [id],
+  );
+  if (!submitted) throw missing();
+  return submitted.revision;
+}
+
+export async function documentApplicationScope(client: PoolClient, actor: Actor, id: string, reviewer: boolean, write: boolean) {
+  const app = await applicationRecord(client, id, actor, reviewer, write, { assurance: "recent" });
+  return { ...app, documentRevision: reviewer ? await submittedApplicationRevision(client, app.id) : app.revision };
+}
+
 export function readReviewApplication(headers: Headers, id: string) {
   return withActor(headers, async (client, actor) => {
     const app = await applicationRecord(client, id, actor, true, false);
@@ -199,11 +212,8 @@ export function readReviewApplication(headers: Headers, id: string) {
       'SELECT email, name, status, "emailVerified" AS verified FROM "user" WHERE id = $1', [app.applicantId],
     );
     if (!applicant) throw missing();
-    const { rows: [submitted] } = await client.query<{ revision: number }>(
-      "SELECT revision FROM supplier_application_event WHERE application_id = $1 AND action = 'submit' ORDER BY version DESC LIMIT 1", [app.id],
-    );
-    if (!submitted) throw missing();
-    return { ...await snapshot(client, app, submitted.revision), applicant, reviewedRevision: submitted.revision };
+    const reviewedRevision = await submittedApplicationRevision(client, app.id);
+    return { ...await snapshot(client, app, reviewedRevision), applicant, reviewedRevision };
   });
 }
 

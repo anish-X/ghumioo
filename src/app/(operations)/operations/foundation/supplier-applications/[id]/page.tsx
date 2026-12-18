@@ -4,6 +4,7 @@ import Link from "next/link";
 import { OperationsPage, operationLink } from "@/components/operations/layout";
 import { MutationForm } from "@/components/accounts/mutation-form";
 import { ApplicationSummary, ApplicationTimeline, BusinessDetails } from "@/components/supplier-onboarding/application-summary";
+import { SupplierDocumentPanel } from "@/components/supplier-onboarding/document-panel";
 import { ReviewDecision } from "@/components/supplier-onboarding/review-decision";
 import { applicationLabels, reviewPath } from "@/features/supplier-onboarding/application";
 import { protectedPage } from "@/server/auth/protected-page";
@@ -14,7 +15,8 @@ export const metadata: Metadata = { title: "Review supplier application · Ghumi
 
 export default async function SupplierReviewDetail({ params }: PageProps<"/operations/foundation/supplier-applications/[id]">) {
   const { id } = await params;
-  const app = await protectedPage(readReviewApplication(await headers(), id), `${reviewPath}/${id}`);
+  const request = await headers();
+  const app = await protectedPage(readReviewApplication(request, id), `${reviewPath}/${id}`);
   return (
       <OperationsPage title={app.draft.legalName} intro={`${applicationLabels[app.status]} · Submitted revision ${app.reviewedRevision}`}
         back={<Link className={operationLink} href={reviewPath} prefetch={false}>Back to supplier review queue</Link>}>
@@ -27,6 +29,7 @@ export default async function SupplierReviewDetail({ params }: PageProps<"/opera
         </section>
         {app.status === "action_required" && <p className="text-label text-muted-foreground">This view shows the last submitted revision while the applicant makes corrections.</p>}
         <ApplicationSummary draft={app.draft} />
+        <SupplierDocumentPanel request={request} applicationId={app.id} revision={app.reviewedRevision} reviewer />
         {(app.status === "submitted" || app.status === "under_review") && <section className="space-y-3 rounded-xl border p-4" aria-labelledby="review-action">
           <h2 id="review-action" className="text-section-title font-title">Review decision</h2>
           {app.status === "submitted" ? <MutationForm label="Begin review" action={reviewerDecision.bind(null, id, app.version, "begin_review")} /> : (

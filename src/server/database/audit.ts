@@ -9,6 +9,7 @@ type AuditResource =
   | { type: "user"; action: "status_changed"; organizationId?: never }
   | { type: "travel_request"; action: "submitted" | "cancelled" | "revision_started" | "revision_discarded" | "revision_replaced"; organizationId?: never }
   | { type: "supplier_application"; action: "submit" | "begin_review" | "request_corrections" | "approve" | "reject" | "withdraw"; organizationId?: string }
+  | { type: "supplier_document"; action: "submitted" | "scanned_clean" | "scanned_blocked" | "scanned_failed" | "opened" | "approved" | "corrections_requested" | "purged"; organizationId?: string }
   | { type: "supplier_listing"; action: "draft_created" | "draft_saved" | "submitted" | "returned" | "published" | "withdrawn"; organizationId: string }
   | { type: "opportunity_consent"; action: "granted" | "withdrawn"; organizationId?: never }
   | { type: "supplier_opportunity"; action: "created" | "revoked"; organizationId: string }

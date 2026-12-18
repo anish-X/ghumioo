@@ -37,7 +37,7 @@ test("fresh schema has the exact ordered migration ledger and restricted runtime
   const owner = new Pool({ connectionString: isolatedTestDatabase(process.env.TEST_MIGRATION_DATABASE_URL).href });
   const runtime = new Pool({ connectionString: isolatedTestDatabase(process.env.TEST_DATABASE_URL).href });
   try {
-    expect(migrationNames.map(name => name.slice(0, 3))).toEqual(Array.from({ length: 40 }, (_, index) =>
+    expect(migrationNames.map(name => name.slice(0, 3))).toEqual(Array.from({ length: 41 }, (_, index) =>
       String(index + 1).padStart(3, "0")));
     expect(await ledger(owner)).toEqual(migrationNames);
     await checkRuntime(runtime);
@@ -63,6 +63,8 @@ test("039 upgrades to 040 once, preserving a historical account and its phone ch
       VALUES ('release-test', $1, '+9779800003999', decode(repeat('00', 32),'hex'), 0, 0, now(), now(), now() + interval '5 minutes')`;
     await owner.query(addChallenge, ["verify_account_phone"]);
 
+    await migrate(1);
+    expect(await ledger(owner)).toEqual(migrationNames.slice(0, 40));
     await migrate();
     await migrate();
     expect(await ledger(owner)).toEqual(migrationNames);

@@ -6,15 +6,11 @@ mode=${1:-integration}
 if (( $# )); then shift; fi
 case "$mode" in
   integration|browser|all) ;;
-  *) echo "Usage: bash scripts/verify-phase4b.sh [integration|browser|all] [browser spec filters]" >&2; exit 2 ;;
+  *) echo "Usage: bash scripts/verify-phase4b.sh [integration|browser|all] [spec filters]" >&2; exit 2 ;;
 esac
-if [[ "$mode" == integration ]] && (( $# )); then
-  echo "Spec filters apply to browser verification." >&2
-  exit 2
-fi
 for pattern in "$@"; do
   if [[ "$pattern" == -* ]]; then
-    echo "Pass browser spec names or patterns without CLI options." >&2
+    echo "Pass spec names or patterns without CLI options." >&2
     exit 2
   fi
 done
@@ -96,10 +92,13 @@ SQL
 
 result=0
 if [[ "$mode" == integration || "$mode" == all ]]; then
+  integration_specs=(tests/integration/release-migrations.test.ts tests/integration/marketplace-foundation.test.ts
+    tests/integration/supplier-onboarding.test.ts tests/integration/customer-comparison.test.ts
+    tests/integration/supplier-documents.test.ts)
+  if [[ "$mode" == integration ]] && (( $# )); then integration_specs=("$@"); fi
   prepare_database phase4b_integration_test
   "${test_env[@]}" node node_modules/vitest/vitest.mjs run --config vitest.integration.config.mts \
-    tests/integration/release-migrations.test.ts tests/integration/marketplace-foundation.test.ts \
-    tests/integration/supplier-onboarding.test.ts tests/integration/customer-comparison.test.ts \
+    "${integration_specs[@]}" \
     2>&1 | tee "$evidence/integration.log" || result=1
 fi
 if [[ "$mode" == browser || "$mode" == all ]]; then
