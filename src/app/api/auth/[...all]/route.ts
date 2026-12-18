@@ -381,6 +381,11 @@ export async function POST(request: Request, { params }: RouteContext<"/api/auth
     if (error instanceof SyntaxError || error instanceof z.ZodError) return json(400, "INVALID_INPUT");
     if (error instanceof OtpRehearsalUnavailable) return json(503, "OTP_DELIVERY_DISABLED");
     if (error instanceof PasswordPolicyError) return json(error.code === "WEAK_PASSWORD" ? 400 : 503, error.code);
+    if (error instanceof FoundationError && error.code === "forbidden" && registrationPaths.has(path)) {
+      return json(403, "REGISTRATION_CLOSED", undefined, {
+        message: "Account registration is currently unavailable for this request.",
+      });
+    }
     if (error instanceof FoundationError) return json(
       error.code === "unauthenticated" ? 401 : error.code === "forbidden" ? 403 : error.code === "conflict" ? 409 : 400,
       path === "operator"

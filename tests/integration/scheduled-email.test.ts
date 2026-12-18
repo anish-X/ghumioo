@@ -12,9 +12,14 @@ const sendMail = vi.hoisted(() => vi.fn());
 vi.mock("@/server/email/transport", () => ({
   smtpTransport: () => ({ sendMail, close: () => undefined }),
 }));
+vi.mock("next/headers", async (importOriginal) => ({
+  ...await importOriginal<typeof import("next/headers")>(),
+  cookies: async () => ({ get: () => undefined }),
+}));
 vi.mock("@/server/database/environment", () => ({
   foundationConfig: () => ({
-    vercel: true, registrationEnabled: false, AUTH_MAIL_KEY: "e".repeat(64),
+    vercel: true, registrationEnabled: process.env.AUTH_REGISTRATION_ENABLED === "true",
+    BETTER_AUTH_SECRET: "a".repeat(64), AUTH_MAIL_KEY: "e".repeat(64),
     database: isolatedTestDatabase(process.env.TEST_DATABASE_URL),
     origin, smtp: new URL("smtps://smtp.resend.com:465"), AUTH_FROM_EMAIL: "accounts@mail.example.com",
     productionMail: process.env.GHUMIOO_PRODUCTION_EMAIL_ENABLED === "true"
@@ -57,6 +62,41 @@ test("requires a bearer secret and the canonical host and keeps all registration
     }), { params: Promise.resolve({ all: path.split("/") }) });
     expect(response.status).toBe(403);
     expect(await response.json()).toEqual({ code: "REGISTRATION_CLOSED" });
+  }
+});
+
+test("pilot signup distinguishes an allowlist rejection from an invalid Nepal mobile number", async () => {
+  vi.stubEnv("GHUMIOO_PRODUCTION_EMAIL_ENABLED", "true");
+  vi.stubEnv("AUTH_REGISTRATION_ENABLED", "true");
+  const pool = database();
+  const mode = "production-email:v1:mode";
+  const email = `missing-${randomUUID()}@example.test`;
+  const signup = (phone: string) => POST(new Request(new URL("/api/auth/sign-up/email", origin), {
+    method: "POST",
+    headers: { host: origin.host, origin: origin.origin, "content-type": "application/json" },
+    body: JSON.stringify({ email, name: "Pilot regression", phone, phoneCountry: "NP" }),
+  }), { params: Promise.resolve({ all: ["sign-up", "email"] }) });
+
+  try {
+    await pool.query(`INSERT INTO "rateLimit" (id, key, count, "lastRequest") VALUES ($1, $1, 1, 0)`, [mode]);
+    for (const phone of ["9820000042", "+977 9800000042"]) {
+      const denied = await signup(phone);
+      expect(denied.status).toBe(403);
+      expect(await denied.json()).toEqual({
+        code: "REGISTRATION_CLOSED",
+        message: "Account registration is currently unavailable for this request.",
+      });
+    }
+    const landline = await signup("014221234");
+    expect(landline.status).toBe(400);
+    expect(await landline.json()).toMatchObject({ code: "INVALID_PHONE" });
+    expect(await pool.query("SELECT 1 FROM auth_challenge WHERE destination = $1", [email]))
+      .toMatchObject({ rowCount: 0 });
+    expect(sendMail).not.toHaveBeenCalled();
+  } finally {
+    await pool.query(`DELETE FROM "rateLimit" WHERE id = $1`, [mode]);
+    vi.stubEnv("GHUMIOO_PRODUCTION_EMAIL_ENABLED", undefined);
+    vi.stubEnv("AUTH_REGISTRATION_ENABLED", undefined);
   }
 });
 
