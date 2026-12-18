@@ -14,7 +14,8 @@ import { leisureFixtures } from "@/data/fixtures/leisure/catalogue";
 import { LeisureLanding } from "@/features/catalogue/leisure/pages";
 import { TransportLanding } from "@/features/catalogue/transport/pages";
 import { RentalLanding } from "@/features/catalogue/rentals/pages";
-import { readPublishedSupplierTours } from "@/server/listings/public-supplier-tours";
+import { isPublishedSupplierTour, readPublishedSupplierListings } from "@/server/listings/public-supplier-listings";
+import { SupplierListingSection } from "@/features/listings/supplier-listing-detail";
 
 type CategoryPageProps = PageProps<"/categories/[category]">;
 
@@ -49,25 +50,30 @@ export async function generateMetadata({ params }: CategoryPageProps): Promise<M
 
 export default async function CategoryPage({ params }: CategoryPageProps) {
   const category = await getCategory(params);
+  const published = await readPublishedSupplierListings(category.id);
+  const supplierTours = published.filter(isPublishedSupplierTour);
+  const otherListings = published.filter(listing => !isPublishedSupplierTour(listing));
+  const supplierListings = otherListings.length > 0
+    ? <SupplierListingSection category={category} listings={otherListings} />
+    : undefined;
 
   const withQuotes = (landing: React.ReactNode) => <>{landing}<Container className="pb-section"><CategoryQuoteBanner category={category.id} /></Container></>;
 
-  if (category.id === "transport") return withQuotes(<TransportLanding />);
-  if (category.template === "rental") return <RentalLanding category={category} />;
+  if (category.id === "transport") return withQuotes(<TransportLanding supplierListings={supplierListings} publishedListings={otherListings} />);
+  if (category.template === "rental") return <RentalLanding supplierListings={supplierListings} publishedListings={otherListings} category={category} />;
 
   if (isLeisureCategory(category)) {
-    return <LeisureLanding category={category} content={leisureFixtures[category.id]} />;
+    return <LeisureLanding supplierListings={supplierListings} publishedListings={otherListings} category={category} content={leisureFixtures[category.id]} />;
   }
 
-  if (category.id === "bus-rentals") return withQuotes(<CharterLanding />);
+  if (category.id === "bus-rentals") return withQuotes(<CharterLanding supplierListings={supplierListings} publishedListings={otherListings} />);
 
-  if (isTicketBatchCategory(category)) return <TicketLanding category={category} content={ticketFixtures[category.id]} />;
+  if (isTicketBatchCategory(category)) return <TicketLanding supplierListings={supplierListings} publishedListings={otherListings} category={category} content={ticketFixtures[category.id]} />;
 
-  if (category.template === "stay") return withQuotes(<StayLanding category={category} />);
+  if (category.template === "stay") return withQuotes(<StayLanding supplierListings={supplierListings} publishedListings={otherListings} category={category} />);
 
   const content = experienceFixtures[category.id];
   const credits = experiencePhotoCredits.filter(({ title }) => content.photoCredits.includes(title));
-  const supplierTours = category.id === "tours-experiences" ? await readPublishedSupplierTours() : [];
-  const experience = <ExperienceLanding category={category} content={content} credits={credits} supplierTours={supplierTours} />;
+  const experience = <ExperienceLanding supplierListings={supplierListings} publishedListings={otherListings} category={category} content={content} credits={credits} supplierTours={supplierTours} />;
   return category.id === "tours-experiences" ? withQuotes(experience) : experience;
 }

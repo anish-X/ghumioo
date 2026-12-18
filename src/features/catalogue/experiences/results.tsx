@@ -1,3 +1,5 @@
+import { supplierSearchDestinations } from "@/features/listings/supplier-listing-search";
+import type { PublishedCategoryListing } from "@/server/listings/public-supplier-listings";
 import Link from "next/link";
 import { findListingBySource, listingHref } from "@/server/listings/catalogue";
 import { Section, SectionHeading } from "@/components/layout/layout";
@@ -14,24 +16,24 @@ import {
 import type { ExperienceCategory, ExperienceCategoryContent } from "./types";
 import { SupplierTourCard } from "@/features/listings/supplier-tour-detail";
 import { upcomingTourDates } from "@/features/listings/supplier-tour";
-import type { PublishedSupplierTour } from "@/server/listings/public-supplier-tours";
+import type { PublishedSupplierTour } from "@/server/listings/public-supplier-listings";
 
 interface ExperienceResultsProps {
   category: ExperienceCategory;
   content: ExperienceCategoryContent;
   searchParams: ExperienceSearchParams;
+  supplierListings?: React.ReactNode;
+  publishedListings?: readonly PublishedCategoryListing[];
   supplierTours?: readonly PublishedSupplierTour[];
 }
 
 const travelDateLabel = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "Asia/Kathmandu" });
 
-export function ExperienceResults({ category, content, searchParams, supplierTours = [] }: ExperienceResultsProps) {
+export function ExperienceResults({ category, content, searchParams, supplierListings, publishedListings, supplierTours = [] }: ExperienceResultsProps) {
   const realTours = new Map(supplierTours.map(tour => [tour.id, tour]));
-  const destinations = new Map(content.destinations.map(place => [place.id, place]));
-  for (const tour of supplierTours) {
-    if (!destinations.has(tour.destination.id)) destinations.set(tour.destination.id, { ...tour.destination, media: tour.content.photos[0] });
-  }
-  const searchContent = { ...content, destinations: [...destinations.values()], listings: [
+  const destinations = supplierSearchDestinations(content.destinations, [...supplierTours, ...publishedListings ?? []]);
+
+  const searchContent = { ...content, destinations: destinations, listings: [
     ...supplierTours.map(({ id, destination, content: tour }) => ({
       id, title: tour.title, destination: destination.id, activity: tour.activity,
       duration: `${tour.durationMinutes} min`, durationMinutes: tour.durationMinutes, maxGuests: tour.maxGuests,
@@ -58,7 +60,7 @@ export function ExperienceResults({ category, content, searchParams, supplierTou
   ].filter(Boolean).join(" · ");
 
   return (
-    <ResultsPage page="experience-results" title={`${category.name} search`} category={category}
+    <ResultsPage supplierListings={supplierListings} page="experience-results" title={`${category.name} search`} category={category}
       disclosure={supplierTours.length ? "Supplier tours and sample itineraries · Prices per guest." : "Catalogue preview · Example itineraries and per-guest prices."}
       search={<ExperienceSearchEditor searchRoute={category.searchRoute} label={`Search ${category.name}`}
         placeholder={content.keywordPlaceholder} destinations={searchContent.destinations} parkSearch={category.id === "wildlife"}

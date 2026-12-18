@@ -11,8 +11,8 @@ import { protectedPage } from "@/server/auth/protected-page";
 import { geographicOperationsPath } from "@/server/geographic-matching/workspaces";
 import { operationsOverview } from "@/server/operations/overview";
 import { hasAcceptanceOversight } from "@/server/quotations/acceptance";
-import { supplierTourPublicationEnabled } from "@/server/listings/supplier-drafts";
-import { tourReviewPath } from "@/server/listings/supplier-tour-review";
+import { supplierPublicationCategories } from "@/server/listings/supplier-drafts";
+import { listingReviewPath } from "@/server/listings/supplier-listing-review";
 
 const base = "/operations/foundation";
 
@@ -65,9 +65,9 @@ export default async function FoundationOperations() {
           </div>
           <Link className={operationLink} href={reviewPath} prefetch={false}>Open application queue</Link>
         </div>
-        {supplierTourPublicationEnabled() && <div className="flex flex-wrap items-center justify-between gap-3 py-4">
-          <h3 className="text-card-title font-title">Tour listings</h3>
-          <PrivateLink className={operationLink} href={tourReviewPath}>Review tour listings</PrivateLink>
+        {supplierPublicationCategories().length > 0 && <div className="flex flex-wrap items-center justify-between gap-3 py-4">
+          <h3 className="text-card-title font-title">{supplierPublicationCategories().length === 1 ? "Tour listings" : "Supplier listings"}</h3>
+          <PrivateLink className={operationLink} href={listingReviewPath}>{supplierPublicationCategories().length === 1 ? "Review tour listings" : "Review supplier listings"}</PrivateLink>
         </div>}
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-4">
           <div className="space-y-1">

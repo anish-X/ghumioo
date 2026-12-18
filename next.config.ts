@@ -3,8 +3,8 @@ import type { NextConfig } from "next";
 const demoPreview = process.env.GHUMIOO_DEMO_PRODUCTION_PREVIEW === "true";
 const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
-    "/supplier/*/listings": ["./public/images/supplier-tours/**/*"],
-    "/operations/foundation/tour-listings": ["./public/images/supplier-tours/**/*"],
+    "/supplier/*/listings": ["./public/images/supplier-tours/**/*", "./public/images/supplier-listings/**/*"],
+    "/operations/foundation/tour-listings": ["./public/images/supplier-tours/**/*", "./public/images/supplier-listings/**/*"],
   },
   ...(process.env.GHUMIOO_LOCAL_DEMO === "true" && {
     devIndicators: false,

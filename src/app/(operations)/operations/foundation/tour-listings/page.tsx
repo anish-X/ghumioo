@@ -4,25 +4,33 @@ import { headers } from "next/headers";
 import { MutationForm } from "@/components/accounts/mutation-form";
 import { OperationsPage, OperationsPanel, operationLink } from "@/components/operations/layout";
 import { accountRobots } from "@/components/accounts/account-layout";
+import { categories } from "@/config/categories";
+import { SupplierListingDetails } from "@/features/listings/supplier-listing-detail";
 import { getDestination } from "@/config/destinations";
 import { SupplierTourDetails } from "@/features/listings/supplier-tour-detail";
 import { protectedPage } from "@/server/auth/protected-page";
-import { decideTourRevision } from "@/server/listings/supplier-draft-actions";
-import { readTourReviewQueue, tourReviewPath } from "@/server/listings/supplier-tour-review";
+import { decideListingRevision } from "@/server/listings/supplier-draft-actions";
+import { readListingReviewQueue, listingReviewPath } from "@/server/listings/supplier-listing-review";
 
-export const metadata: Metadata = { title: "Review tour listings · Ghumioo", robots: accountRobots };
+export const metadata: Metadata = { title: "Review supplier listings · Ghumioo", robots: accountRobots };
 
 export default async function TourListingsReview({ searchParams }: PageProps<"/operations/foundation/tour-listings">) {
-  const { listing } = await searchParams;
-  const next = typeof listing === "string" ? `${tourReviewPath}?listing=${encodeURIComponent(listing)}` : tourReviewPath;
-  const { rows, selected } = await protectedPage(readTourReviewQueue(await headers(), listing), next);
+  const { listing, category: requestedCategory } = await searchParams;
+  const next = typeof listing === "string" ? `${listingReviewPath}?listing=${encodeURIComponent(listing)}` : listingReviewPath;
+  const { rows, selected, category, enabled } = await protectedPage(readListingReviewQueue(await headers(), listing, requestedCategory), next);
 
-  return <OperationsPage title="Tour listing review" intro="Check the itinerary, price, dates and image rights. Keep supplier contact details out of the public listing.">
+  return <OperationsPage title={enabled.length === 1 ? "Tour listing review" : "Supplier listing review"} intro="Check the service details, price, dates and image rights. Keep supplier contact details private.">
     <OperationsPanel>
       <h2 className="text-card-title font-title">Listings</h2>
+      {enabled.length > 1 && <nav aria-label="Listing review categories" className="flex flex-wrap gap-x-4">
+        <Link className={operationLink} href={listingReviewPath} aria-current={!category ? "page" : undefined}>All categories</Link>
+        {categories.filter(entry => enabled.includes(entry.id)).map(entry =>
+          <Link key={entry.id} className={operationLink} href={`${listingReviewPath}?category=${entry.id}`}
+            aria-current={category === entry.id ? "page" : undefined} prefetch={false}>{entry.name}</Link>)}
+      </nav>}
       {rows.length ? <ul className="divide-y">
         {rows.map(row => <li key={row.id}>
-          <Link className={operationLink} href={`${tourReviewPath}?listing=${row.id}`} prefetch={false}
+          <Link className={operationLink} href={`${listingReviewPath}?listing=${row.id}${category ? `&category=${category}` : ""}`} prefetch={false}
             aria-current={selected?.id === row.id ? "page" : undefined}>
             {row.title} · {row.supplier} · {row.state === "submitted" ? "Awaiting review" : "Published"}
           </Link>
@@ -32,21 +40,23 @@ export default async function TourListingsReview({ searchParams }: PageProps<"/o
     {selected && <OperationsPanel className="space-y-5">
       <div>
         <h2 className="text-section-title font-title">{selected.title}</h2>
-        <p className="text-label text-muted-foreground">{selected.supplier} · Version {selected.version} · {getDestination(selected.content.destination)?.label}</p>
+        <p className="text-label text-muted-foreground">{selected.supplier} · {categories.find(entry => entry.id === selected.category)?.name} · Version {selected.version} · {getDestination(selected.content.destination)?.label}</p>
       </div>
-      <SupplierTourDetails content={selected.content} />
+      {"details" in selected.content && selected.category !== "tours-experiences"
+        ? <SupplierListingDetails category={selected.category} content={selected.content} />
+        : !("details" in selected.content) && <SupplierTourDetails content={selected.content} />}
       {selected.state === "submitted" ? <div className="grid items-start gap-4 border-t pt-4 sm:grid-cols-2">
         <MutationForm label="Approve and publish" variant="default"
-          action={decideTourRevision.bind(null, selected.id, selected.version, "published")}>
+          action={decideListingRevision.bind(null, selected.id, selected.version, "published")}>
           <p className="text-label text-muted-foreground">Publish this submitted version to the storefront.</p>
         </MutationForm>
-        <MutationForm label="Return for changes" action={decideTourRevision.bind(null, selected.id, selected.version, "returned")}>
+        <MutationForm label="Return for changes" action={decideListingRevision.bind(null, selected.id, selected.version, "returned")}>
           <label className="block space-y-1.5 text-label font-semibold">Feedback for the supplier
             <textarea name="feedback" rows={3} maxLength={500} required className="form-control w-full p-3" />
           </label>
         </MutationForm>
       </div> : <MutationForm label="Withdraw listing" variant="destructive"
-        action={decideTourRevision.bind(null, selected.id, selected.version, "withdrawn")} />}
+        action={decideListingRevision.bind(null, selected.id, selected.version, "withdrawn")} />}
     </OperationsPanel>}
   </OperationsPage>;
 }

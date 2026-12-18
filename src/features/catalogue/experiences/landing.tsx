@@ -1,3 +1,5 @@
+import { supplierSearchDestinations } from "@/features/listings/supplier-listing-search";
+import type { PublishedCategoryListing } from "@/server/listings/public-supplier-listings";
 import {
   Bike, Bird, CarFront, Compass, Footprints, House, Landmark, Mountain, Sailboat, Trees, Waves,
   type LucideIcon,
@@ -8,7 +10,7 @@ import { PlaceCard } from "@/components/marketplace/discovery-cards";
 import { DiscoveryHero, DiscoveryProducts, DiscoverySearchPanel, DiscoveryShortcuts } from "@/components/marketplace/discovery-layout";
 import { SupplierTourCard } from "@/features/listings/supplier-tour-detail";
 import { experienceListings } from "@/server/listings/catalogue";
-import type { PublishedSupplierTour } from "@/server/listings/public-supplier-tours";
+import type { PublishedSupplierTour } from "@/server/listings/public-supplier-listings";
 import { CatalogueDiscoveryCard } from "../discovery-listing-card";
 import { ExperienceSearchForm } from "./search-form";
 import { experienceSearchHref } from "./search";
@@ -28,20 +30,18 @@ interface PhotoCredit {
 }
 
 interface ExperienceLandingProps {
+  supplierListings?: React.ReactNode;
+  publishedListings?: readonly PublishedCategoryListing[];
   supplierTours?: readonly PublishedSupplierTour[];
   category: ExperienceCategory;
   content: ExperienceCategoryContent;
   credits: readonly PhotoCredit[];
 }
 
-export function ExperienceLanding({ category, content, credits, supplierTours = [] }: ExperienceLandingProps) {
+export function ExperienceLanding({ category, content, credits, supplierListings, publishedListings, supplierTours = [] }: ExperienceLandingProps) {
   const { name, searchRoute } = category;
   const { description, hero, activities } = content;
-  const places = new Map(content.destinations.map(place => [place.id, place]));
-  for (const tour of supplierTours) {
-    if (!places.has(tour.destination.id)) places.set(tour.destination.id, { ...tour.destination, media: tour.content.photos[0] });
-  }
-  const destinations = [...places.values()];
+  const destinations = supplierSearchDestinations(content.destinations, [...supplierTours, ...publishedListings ?? []]);
 
   const listings = experienceListings.filter((listing) => listing.category.id === category.id);
   const collection = {
@@ -61,6 +61,7 @@ export function ExperienceLanding({ category, content, credits, supplierTours = 
       </DiscoverySearchPanel>
 
       <Container className="space-y-section pt-5 pb-section sm:pt-7">
+        {supplierListings}
         {supplierTours.length > 0 && <DiscoveryProducts title="Supplier tours" href={searchRoute}>
           {supplierTours.slice(0, 4).map(tour => <SupplierTourCard key={tour.id} tour={tour} />)}
         </DiscoveryProducts>}

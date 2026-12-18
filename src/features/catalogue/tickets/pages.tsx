@@ -1,3 +1,5 @@
+import { supplierSearchDestinations } from "@/features/listings/supplier-listing-search";
+import type { PublishedCategoryListing } from "@/server/listings/public-supplier-listings";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -36,6 +38,8 @@ const icons: Record<TicketIcon, LucideIcon> = {
 };
 
 interface TicketPageProps {
+  supplierListings?: React.ReactNode;
+  publishedListings?: readonly PublishedCategoryListing[];
   category: TicketBatchCategory;
   content: TicketContent;
 }
@@ -67,7 +71,7 @@ function SampleTicket({ listing, content, href }: { listing: TicketListing; cont
   );
 }
 
-function EventTicketLanding({ category, content }: TicketPageProps) {
+function EventTicketLanding({ supplierListings, publishedListings, category, content }: TicketPageProps) {
   const path = category.searchRoute;
   const examples = ticketListings.filter((listing) => listing.category.id === category.id);
   const featured = category.id === "club-tickets"
@@ -80,9 +84,10 @@ function EventTicketLanding({ category, content }: TicketPageProps) {
         crop={category.id === "club-tickets" ? "object-[center_52%]" : "object-[center_45%]"} />
       <DiscoverySearchPanel>
         <TicketSearchForm path={path} label={`Search ${category.name}`} keywordLabel={content.keywordLabel}
-          placeholder={content.placeholder} destinations={content.destinations} className="discovery-query" />
+          placeholder={content.placeholder} destinations={supplierSearchDestinations(content.destinations, publishedListings)} className="discovery-query" />
       </DiscoverySearchPanel>
       <Container className="space-y-section pt-5 pb-section sm:pt-7">
+        {supplierListings}
         <div className="flex flex-col gap-2 lg:flex-row lg:items-end lg:gap-x-6">
           <DiscoveryShortcuts id="ticket-subtypes" title={content.browseHeading} items={content.types.map(({ id, label, icon }) => {
             const Icon = icons[icon];
@@ -111,8 +116,8 @@ function EventTicketLanding({ category, content }: TicketPageProps) {
   );
 }
 
-export function TicketLanding({ category, content }: TicketPageProps) {
-  if (category.id !== "attraction-tickets") return <EventTicketLanding category={category} content={content} />;
+export function TicketLanding({ supplierListings, publishedListings, category, content }: TicketPageProps) {
+  if (category.id !== "attraction-tickets") return <EventTicketLanding supplierListings={supplierListings} publishedListings={publishedListings} category={category} content={content} />;
 
   const path = category.searchRoute;
   const [featuredDestination] = content.destinations;
@@ -126,7 +131,7 @@ export function TicketLanding({ category, content }: TicketPageProps) {
         <div aria-hidden className="attractions-hero-shade absolute inset-0" />
         <Container className={`relative ${grid}`}>
           <TicketSearchForm path={path} label={`Search ${category.name}`} keywordLabel={content.keywordLabel}
-            placeholder={content.placeholder} dateLabel={content.dateLabel} destinations={content.destinations}
+            placeholder={content.placeholder} dateLabel={content.dateLabel} destinations={supplierSearchDestinations(content.destinations, publishedListings)}
             heroHeading={
               <div className="max-w-xl space-y-1">
                 <h1 id="attractions-title" className="text-2xl leading-7 font-semibold sm:text-(length:--attractions-display-size) sm:leading-(--attractions-display-leading)">{category.name}</h1>
@@ -137,6 +142,7 @@ export function TicketLanding({ category, content }: TicketPageProps) {
       </section>
 
       <Container className={`space-y-7 pt-3 pb-section sm:space-y-8 sm:pt-9 ${grid}`}>
+        {supplierListings}
         <div>
           <section aria-labelledby="attractions-subtypes">
             <h2 id="attractions-subtypes" className="mb-3 text-card-title font-semibold">{content.browseHeading}</h2>
@@ -180,8 +186,9 @@ export function TicketLanding({ category, content }: TicketPageProps) {
   );
 }
 
-export function TicketResults({ category, content, searchParams }: TicketPageProps & { searchParams: TicketSearchParams }) {
-  const { criteria, invalidDate, unknownDestination, example } = parseTicketSearch(searchParams, content);
+export function TicketResults({ supplierListings, publishedListings, category, content, searchParams }: TicketPageProps & { searchParams: TicketSearchParams }) {
+  const searchContent = { ...content, destinations: supplierSearchDestinations(content.destinations, publishedListings) };
+  const { criteria, invalidDate, unknownDestination, example } = parseTicketSearch(searchParams, searchContent);
   const listings = invalidDate || unknownDestination ? [] : findTicketListings(content, criteria);
   const preview = example && !invalidDate && !unknownDestination
     ? findTicketListings(content, content.schedule ? { ...criteria, date: "" } : criteria).find(({ id }) => id === example)
@@ -220,6 +227,6 @@ export function TicketResults({ category, content, searchParams }: TicketPagePro
     </Section>
   );
 
-  return <TicketResultsView category={category} content={content} criteria={criteria} listings={listings}
+  return <TicketResultsView supplierListings={supplierListings} category={category} content={searchContent} criteria={criteria} listings={listings}
     emptyDescription={emptyDescription} preview={ticketPreview} credits={<TicketCredits content={content} />} />;
 }

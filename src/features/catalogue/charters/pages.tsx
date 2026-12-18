@@ -1,3 +1,5 @@
+import { supplierTransportRoutes } from "@/features/listings/supplier-listing-search";
+import type { PublishedCategoryListing } from "@/server/listings/public-supplier-listings";
 import { DiscoveryHero, DiscoveryProducts, DiscoverySearchPanel, DiscoveryShortcuts } from "@/components/marketplace/discovery-layout";
 import { CatalogueDiscoveryCard } from "../discovery-listing-card";
 import Link from "next/link";
@@ -24,7 +26,6 @@ import {
 
 const groups = charterFilterGroups(charterClassGroup);
 const searchProps = {
-  places: charterPlaces, routes: charterRoutes,
   charter: { path: charterSearchPath, limits: charterLimits },
 };
 
@@ -45,15 +46,25 @@ export function CharterPhotoCredits({ includeDestinations = false }: { includeDe
   );
 }
 
-export function CharterLanding() {
+function charterSearchOptions(listings?: readonly PublishedCategoryListing[]) {
+  const realRoutes = supplierTransportRoutes(listings);
+  const routes = [...new Map([...charterRoutes, ...realRoutes].map(route => [route.id, route])).values()];
+  const places = [...new Map([...charterPlaces, ...realRoutes.flatMap(route => [route.origin, route.destination])]
+    .map(place => [place.id, place])).values()];
+  return { routes, places };
+}
+
+export function CharterLanding({ supplierListings, publishedListings }: { supplierListings?: React.ReactNode; publishedListings?: readonly PublishedCategoryListing[] }) {
+  const options = charterSearchOptions(publishedListings);
   return (
     <div data-discovery="charter">
       <DiscoveryHero title="Bus Rentals" description="Private coaches and minibuses for group trips across Nepal."
         media={charterCoachPhoto} crop="object-[center_51%] sm:object-[center_46%]" />
       <DiscoverySearchPanel>
-        <TransportSearchForm {...searchProps} />
+        <TransportSearchForm {...searchProps} {...options} />
       </DiscoverySearchPanel>
       <Container className="space-y-section pt-5 pb-section sm:pt-7">
+        {supplierListings}
         <DiscoveryShortcuts title="Charter vehicle classes" items={charterClassGroup.options.map(({ id, label }) => ({
           label, icon: <BusFront />, href: charterHref(charterSearchPath, { filters: [id] }),
         }))}>
@@ -77,8 +88,9 @@ export function CharterLanding() {
   );
 }
 
-export function CharterResults({ searchParams }: { searchParams: TransportSearchParams }) {
-  const { criteria, error, example } = parseCharterSearch(searchParams, charterPlaces, groups);
+export function CharterResults({ supplierListings, publishedListings, searchParams }: { supplierListings?: React.ReactNode; publishedListings?: readonly PublishedCategoryListing[]; searchParams: TransportSearchParams }) {
+  const options = charterSearchOptions(publishedListings);
+  const { criteria, error, example } = parseCharterSearch(searchParams, options.places, groups);
   const results = error ? [] : compareCharters(charterServices, criteria);
   const preview = results.find(({ service }) => service.source.id === example);
   const supportedDirection = charterRoutes.some((route) => matchesTransportRoute(route, criteria));
@@ -94,9 +106,9 @@ export function CharterResults({ searchParams }: { searchParams: TransportSearch
     });
   }
   return (
-    <ResultsPage title="Compare bus charters" category={{ name: "Bus Rentals", route: charterPath }}
+    <ResultsPage supplierListings={supplierListings} title="Compare bus charters" category={{ name: "Bus Rentals", route: charterPath }}
       disclosure="Example fares cover one vehicle, one way. Vehicle photos are illustrative."
-      search={<TransportSearchEditor {...searchProps} initial={criteria} />}>
+      search={<TransportSearchEditor {...searchProps} {...options} initial={criteria} />}>
       <section id="results" aria-labelledby="charter-comparison-title" className="scroll-mt-4 space-y-3">
         <h2 id="charter-comparison-title" className="sr-only">Search results</h2>
         {error ? (

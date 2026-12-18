@@ -1,3 +1,5 @@
+import { supplierTransportRoutes } from "@/features/listings/supplier-listing-search";
+import type { PublishedCategoryListing } from "@/server/listings/public-supplier-listings";
 import { DiscoveryHero, DiscoveryProducts, DiscoverySearchPanel, DiscoveryShortcuts } from "@/components/marketplace/discovery-layout";
 import { CatalogueDiscoveryCard } from "../discovery-listing-card";
 import Link from "next/link";
@@ -32,16 +34,26 @@ export function TransportPhotoCredits({ titles = transportContent.photoCredits }
   );
 }
 
-export function TransportLanding() {
+function transportSearchOptions(listings?: readonly PublishedCategoryListing[]) {
+  const realRoutes = supplierTransportRoutes(listings);
+  const routes = [...new Map([...transportRoutes, ...realRoutes].map(route => [route.id, route])).values()];
+  const places = [...new Map([...transportPlaces, ...realRoutes.flatMap(route => [route.origin, route.destination])]
+    .map(place => [place.id, place])).values()];
+  return { routes, places };
+}
+
+export function TransportLanding({ supplierListings, publishedListings }: { supplierListings?: React.ReactNode; publishedListings?: readonly PublishedCategoryListing[] }) {
+  const options = transportSearchOptions(publishedListings);
   const types = transportContent.filters.find(({ id }) => id === "route")?.options ?? [];
   return (
     <div data-discovery="transport">
       <DiscoveryHero title="Transport" description="Private airport and city-to-city transfers in Nepal."
         media={transportContent.hero} crop="object-[center_28%]" />
       <DiscoverySearchPanel>
-        <TransportSearchForm places={transportPlaces} routes={transportRoutes} />
+        <TransportSearchForm {...options} />
       </DiscoverySearchPanel>
       <Container className="space-y-section pt-5 pb-section sm:pt-7">
+        {supplierListings}
         <DiscoveryShortcuts title="Transport types" items={types.map(({ id, label }) => {
           const Icon = id === "airport" ? Plane : CarFront;
           return { label, icon: <Icon />, href: transportHref(transportSearchPath, { filters: [id] }) };
@@ -67,9 +79,10 @@ export function TransportLanding() {
   );
 }
 
-export function TransportResults({ searchParams }: { searchParams: TransportSearchParams }) {
+export function TransportResults({ supplierListings, publishedListings, searchParams }: { supplierListings?: React.ReactNode; publishedListings?: readonly PublishedCategoryListing[]; searchParams: TransportSearchParams }) {
+  const options = transportSearchOptions(publishedListings);
   const { filters: groups } = transportContent;
-  const { criteria, error, example } = parseTransportSearch(searchParams, transportRoutes, groups);
+  const { criteria, error, example } = parseTransportSearch(searchParams, options.routes, groups);
   const results = error ? [] : findTransportServices(transportServices, criteria, groups);
   const preview = results.find(({ service }) => service.source.id === example);
   const resultsHref = transportHref(transportSearchPath, criteria);
@@ -79,9 +92,9 @@ export function TransportResults({ searchParams }: { searchParams: TransportSear
     }, result.option.id);
   }
   return (
-    <ResultsPage title="Find a private ride" category={{ name: "Transport", route: "/categories/transport" }}
+    <ResultsPage supplierListings={supplierListings} title="Find a private ride" category={{ name: "Transport", route: "/categories/transport" }}
       disclosure="Example one-way fares for one vehicle · Illustrative photos."
-      search={<TransportSearchEditor places={transportPlaces} routes={transportRoutes} initial={criteria} />}>
+      search={<TransportSearchEditor {...options} initial={criteria} />}>
       <section id="results" aria-labelledby="transport-comparison-title" className="scroll-mt-4 space-y-3">
         <h2 id="transport-comparison-title" className="sr-only">Search results</h2>
         {error ? (

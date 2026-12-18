@@ -1,3 +1,5 @@
+import { supplierSearchDestinations } from "@/features/listings/supplier-listing-search";
+import type { PublishedCategoryListing } from "@/server/listings/public-supplier-listings";
 import Link from "next/link";
 import { ResultsGrid, ResultsPage } from "@/components/search/results-layout";
 import { Building2, Clock3, Flower2, Hand, Leaf, Sparkles, Sun, Waves, type LucideIcon } from "lucide-react";
@@ -29,6 +31,8 @@ const icons: Record<LeisureIcon, LucideIcon> = {
 const dateLabel = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "Asia/Kathmandu" });
 
 interface LeisurePageProps {
+  supplierListings?: React.ReactNode;
+  publishedListings?: readonly PublishedCategoryListing[];
   category: LeisureCategory;
   content: LeisureContent;
 }
@@ -61,7 +65,7 @@ const previewCopy = {
   wellness: "Example prices per participant for one session. Photos are illustrative.",
 };
 
-export function LeisureLanding({ category, content }: LeisurePageProps) {
+export function LeisureLanding({ supplierListings, publishedListings, category, content }: LeisurePageProps) {
   const path = category.searchRoute;
   const pool = category.id === "swimming-pools";
   const featured = pool ? [...content.examples.filter(({ id }) => id !== "kathmandu-family"),
@@ -73,9 +77,10 @@ export function LeisureLanding({ category, content }: LeisurePageProps) {
         crop={pool ? "object-[center_52%]" : "object-[center_45%]"} />
       <DiscoverySearchPanel>
         <LeisureSearchForm path={path} label={`Search ${category.name}`} keywordLabel={content.keywordLabel}
-          placeholder={content.placeholder} destinations={content.destinations} pool={pool} className="discovery-query" />
+          placeholder={content.placeholder} destinations={supplierSearchDestinations(content.destinations, publishedListings)} pool={pool} className="discovery-query" />
       </DiscoverySearchPanel>
       <Container className="space-y-section pt-5 pb-section sm:pt-7">
+        {supplierListings}
         <div className="flex flex-col gap-2 lg:flex-row lg:items-end lg:gap-x-6">
           <DiscoveryShortcuts id="service-formats" title={content.browseHeading} items={content.formats.map(({ id, label, icon }) => {
             const Icon = icons[icon];
@@ -104,7 +109,7 @@ export function LeisureLanding({ category, content }: LeisurePageProps) {
   );
 }
 
-export function LeisureResults({ category, content, searchParams }: LeisurePageProps & { searchParams: LeisureSearchParams }) {
+export function LeisureResults({ supplierListings, publishedListings, category, content, searchParams }: LeisurePageProps & { searchParams: LeisureSearchParams }) {
   const pool = category.id === "swimming-pools";
   const { criteria, error, exampleId } = parseLeisureSearch(searchParams, content, pool);
   const matches = error ? [] : findLeisureExamples(content, criteria);
@@ -120,10 +125,10 @@ export function LeisureResults({ category, content, searchParams }: LeisurePageP
   ].filter(Boolean).join(" · ");
 
   return (
-    <ResultsPage title={`${category.name} search`} category={category}
+    <ResultsPage supplierListings={supplierListings} title={`${category.name} search`} category={category}
       disclosure={pool ? previewCopy.pool : "Example prices per participant. The supplier confirms appointment times."}
       search={<LeisureSearchEditor path={path} label={`Search ${category.name}`}
-        keywordLabel={content.keywordLabel} placeholder={content.placeholder} destinations={content.destinations}
+        keywordLabel={content.keywordLabel} placeholder={content.placeholder} destinations={supplierSearchDestinations(content.destinations, publishedListings)}
         pool={pool} initial={criteria} summary={summary} />}>
       <Section id="results" aria-labelledby="service-matches" className="scroll-mt-4">
         <h2 id="service-matches" className="sr-only">Search results</h2>

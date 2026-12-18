@@ -10,7 +10,9 @@ import {
 } from "@/config/marketplace-navigation";
 import { canonicalListings, listingHref } from "@/server/listings/catalogue";
 import { marketplaceSearchListings } from "@/server/marketplace/search-index";
-import { readPublishedSupplierTours, type PublishedSupplierTour } from "@/server/listings/public-supplier-tours";
+import { isPublishedSupplierTour, readPublishedSupplierListings, type PublishedSupplierListing } from "@/server/listings/public-supplier-listings";
+import { categories, type CategoryId } from "@/config/categories";
+import { SupplierListingCard } from "@/features/listings/supplier-listing-detail";
 import { SupplierTourCard } from "@/features/listings/supplier-tour-detail";
 
 export const metadata: Metadata = { title: "Search · Ghumioo", robots: { index: false, follow: true } };
@@ -31,8 +33,18 @@ const priceUnits = {
   transport: "vehicle / one-way trip", charter: "charter trip",
 } satisfies Record<Exclude<(typeof canonicalListings)[number]["family"], "leisure">, PriceDisplayProps["unit"]>;
 
-function SearchMatch({ result, supplierTour }: { result: MarketplaceSearchResult; supplierTour?: PublishedSupplierTour }) {
-  if (supplierTour) return <SupplierTourCard tour={supplierTour} />;
+const supplierSearchKinds = {
+  "tours-experiences": "experience", adventure: "experience", wildlife: "experience",
+  "attraction-tickets": "attraction", "club-tickets": "club-ticket", "mela-tickets": "mela-ticket", "event-tickets": "event-ticket",
+  "hotels-stays": "stay", transport: "transport", "bus-rentals": "charter",
+  "self-drive-cars": "rental", "bike-scooter-rentals": "rental", "swimming-pools": "pool", "spa-wellness": "wellness",
+} as const satisfies Record<CategoryId, MarketplaceSearchResult["kind"]>;
+
+function SearchMatch({ result, supplierListing, showSamples }: {
+  result: MarketplaceSearchResult; supplierListing?: PublishedSupplierListing; showSamples: boolean;
+}) {
+  if (supplierListing) return isPublishedSupplierTour(supplierListing)
+    ? <SupplierTourCard tour={supplierListing} /> : <SupplierListingCard listing={supplierListing} />;
   const { kind, id, route, name } = result;
   const label = marketplaceSearchLabels[kind];
   const linkLabel = `${name} ${label}`;
@@ -64,7 +76,7 @@ function SearchMatch({ result, supplierTour }: { result: MarketplaceSearchResult
       : product.family === "rental" ? product.source.transmission : undefined;
 
   return <MarketplaceResultCard href={route} title={name} linkLabel={linkLabel}
-    kind={product.category.id === "tours-experiences" ? "Sample experience" : label}
+    kind={product.category.id === "tours-experiences" ? "Sample experience" : showSamples ? "Sample listing" : label}
     unit={unit} details={details} location={location} media={media} price={{ amountMinor: product.source.amountMinor, comparison: true }} />;
 }
 
@@ -72,11 +84,13 @@ export default async function MarketplaceSearchPage({ searchParams }: SearchPage
   const { q, type, kind, sort } = await searchParams;
   const query = normalizeMarketplaceQuery(typeof q === "string" ? q : "");
   const placesOnly = type === "destination";
-  const supplierTours = placesOnly ? [] : await readPublishedSupplierTours();
-  const supplierMatches = new Map(supplierTours.map(tour => [tour.id, tour]));
-  const matches = findMarketplaceResults(query, [...supplierTours.map(tour => ({
-    kind: "experience" as const, id: tour.id, name: tour.content.title, route: listingHref(tour),
-    keywords: [tour.destination.label, tour.content.description, "Tours & Experiences"].join(" "),
+  const supplierListings = placesOnly ? [] : await readPublishedSupplierListings();
+  const supplierMatches = new Map(supplierListings.map(listing => [listing.id, listing]));
+  const matches = findMarketplaceResults(query, [...supplierListings.map(listing => ({
+    kind: supplierSearchKinds[listing.category], id: listing.id, name: listing.content.title, route: listingHref(listing),
+    keywords: [listing.destination.label, listing.content.description, listing.supplier,
+      categories.find(category => category.id === listing.category)?.name,
+      ...("details" in listing.content ? Object.values(listing.content.details) : [])].join(" "),
   })), ...marketplaceSearchListings]);
   const types = [...new Set(matches.map((result) => result.kind))];
   const selected = !placesOnly && types.find((entry) => entry === kind);
@@ -88,8 +102,9 @@ export default async function MarketplaceSearchPage({ searchParams }: SearchPage
   const placeMatches = results.filter(({ kind }) => kind === "destination");
   const otherMatches = results.filter(({ kind }) => kind !== "destination");
   const hasPlacesAndProducts = placeMatches.length > 0 && otherMatches.some(({ kind }) => kind !== "category");
+  const showSamples = results.some(({ id }) => supplierMatches.has(id));
   const resultItems = (entries: readonly MarketplaceSearchResult[]) => entries.map((result) => (
-    <li key={`${result.kind}-${result.id}`} className="min-w-0"><SearchMatch result={result} supplierTour={supplierMatches.get(result.id)} /></li>
+    <li key={`${result.kind}-${result.id}`} className="min-w-0"><SearchMatch result={result} supplierListing={supplierMatches.get(result.id)} showSamples={showSamples} /></li>
   ));
 
   function searchHref(nextKind: string | undefined, nameOrder = sortByName) {
@@ -126,7 +141,7 @@ export default async function MarketplaceSearchPage({ searchParams }: SearchPage
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg bg-card px-3 py-2 sm:px-4">
           <p className="text-label font-semibold">{results.length} {results.length === 1 ? "result" : "results"}
             {!placesOnly && <span className="ml-2 inline-block text-meta font-normal text-muted-foreground">
-              {results.some(({ id }) => supplierMatches.has(id)) ? "Sample listings use example prices and terms" : "Example prices and terms"}
+              {showSamples ? "Sample listings use example prices and terms" : "Example prices and terms"}
             </span>}
           </p>
           {results.length > 1 && (

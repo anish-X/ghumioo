@@ -1,7 +1,7 @@
 import { Container, Section, SectionHeading } from "@/components/layout/layout";
 import { MarketplaceResultCard, PriceDisplay } from "@/components/marketplace/listing-cards";
 import { ProductGallery } from "@/features/listings/product-gallery";
-import type { PublishedSupplierTour } from "@/server/listings/public-supplier-tours";
+import type { PublishedSupplierTour } from "@/server/listings/public-supplier-listings";
 import { upcomingTourDates, type SupplierTourContent } from "./supplier-tour";
 
 const dateFormat = new Intl.DateTimeFormat("en-NP", { dateStyle: "medium", timeZone: "Asia/Kathmandu" });

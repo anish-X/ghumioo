@@ -12,7 +12,8 @@ import { ticketSearchHref, type TicketCriteria } from "./search";
 import { ticketPreferenceHref } from "./packages";
 import type { TicketContent, TicketListing } from "./types";
 
-export function TicketResultsView({ category, content, criteria, listings, emptyDescription, preview, credits }: {
+export function TicketResultsView({ supplierListings, category, content, criteria, listings, emptyDescription, preview, credits }: {
+  supplierListings?: ReactNode;
   category: TicketBatchCategory;
   content: TicketContent;
   criteria: TicketCriteria;
@@ -42,6 +43,8 @@ export function TicketResultsView({ category, content, criteria, listings, empty
         </Container>
       </section>
       <Container className={cn(resultsContainer, "space-y-4 pt-4 pb-6 sm:pb-8 lg:pt-5")}>
+        {supplierListings}
+        {supplierListings && <h2 className="text-card-title font-semibold">Sample listings</h2>}
         <section id="results" aria-labelledby="attraction-inventory" className="scroll-mt-4">
           <h2 id="attraction-inventory" className="sr-only">Search results</h2>
           <TicketResultsControls path={path} criteria={criteria} count={listings.length} pilot={attraction}

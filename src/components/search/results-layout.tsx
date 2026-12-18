@@ -4,11 +4,12 @@ import { cn } from "@/lib/utils";
 
 const resultsWidth = "[--container-page:var(--attractions-content-width)] max-sm:[--page-gutter:1.25rem]";
 
-export function ResultsPage({ title, category, disclosure, search, children, page = "category-results" }: {
+export function ResultsPage({ title, category, disclosure, search, supplierListings, children, page = "category-results" }: {
   title: string;
   category: { name: string; route: string };
   disclosure: string;
   search: ReactNode;
+  supplierListings?: ReactNode;
   children: ReactNode;
   page?: string;
 }) {
@@ -25,6 +26,8 @@ export function ResultsPage({ title, category, disclosure, search, children, pag
         </Container>
       </section>
       <Container className={cn(resultsWidth, "space-y-4 pt-3 pb-8 sm:space-y-5 sm:pt-4")}>
+        {supplierListings}
+        {supplierListings && <h2 className="text-card-title font-semibold">Sample listings</h2>}
         {children}
       </Container>
     </div>

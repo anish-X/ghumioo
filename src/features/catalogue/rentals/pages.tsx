@@ -1,3 +1,4 @@
+import type { PublishedCategoryListing } from "@/server/listings/public-supplier-listings";
 import { DiscoveryHero, DiscoveryProducts, DiscoverySearchPanel, DiscoveryShortcuts } from "@/components/marketplace/discovery-layout";
 import { CatalogueDiscoveryCard } from "../discovery-listing-card";
 import Link from "next/link";
@@ -17,7 +18,7 @@ import { rentalsForCategory } from "@/server/listings/rentals";
 import { RentalCard } from "./cards";
 import { RentalResultsControls } from "./results-controls";
 import { RentalLandingSearch, RentalSearchEditor } from "./search-form";
-import { findRentals, parseRentalSearch, rentalBilling, rentalDuration, rentalHref, rentalLocations, rentalNotice, rentalPrice, type RentalParams } from "./search";
+import { findRentals, parseRentalSearch, rentalBilling, rentalDuration, rentalHref, rentalLocations, rentalNotice, rentalPrice, type RentalParams, type RentalRoute } from "./search";
 import type { RentalCategory } from "./types";
 import { formatNpr } from "@/lib/money";
 
@@ -39,10 +40,10 @@ export function RentalPhotoCredits({ category }: { category: RentalCategory }) {
   );
 }
 
-export function RentalLanding({ category }: { category: RentalCategory }) {
+export function RentalLanding({ supplierListings, publishedListings, category }: { supplierListings?: React.ReactNode; publishedListings?: readonly PublishedCategoryListing[]; category: RentalCategory }) {
   const content = mobilityFixtures[category.id];
   const offers = rentalsForCategory(category.id);
-  const routes = offers.map(({ pickup, returns }) => ({ pickup, returns }));
+  const routes: RentalRoute[] = [...offers, ...publishedListings?.map(({ destination }) => ({ pickup: destination, returns: [destination] })) ?? []];
   const cars = category.id === "self-drive-cars";
 
   const classes = content.filters.find(({ id }) => id === "class")?.options ?? [];
@@ -56,6 +57,7 @@ export function RentalLanding({ category }: { category: RentalCategory }) {
         <RentalLandingSearch category={category} routes={routes} />
       </DiscoverySearchPanel>
       <Container className="space-y-section pt-5 pb-section sm:pt-7">
+        {supplierListings}
         <DiscoveryShortcuts title={cars ? "Car classes" : "Two-wheeler types"} items={classes.map(({ id, label }) => {
           const Icon = cars ? CarFront : id === "scooter" ? Scooter : Motorbike;
           return { label, icon: <Icon />, href: rentalHref(category.searchRoute, { filters: [id] }) };
@@ -79,11 +81,11 @@ export function RentalLanding({ category }: { category: RentalCategory }) {
   );
 }
 
-export function RentalResults({ category, searchParams }: { category: RentalCategory; searchParams: RentalParams }) {
+export function RentalResults({ supplierListings, publishedListings, category, searchParams }: { supplierListings?: React.ReactNode; publishedListings?: readonly PublishedCategoryListing[]; category: RentalCategory; searchParams: RentalParams }) {
   const { filters: groups } = mobilityFixtures[category.id];
   const offers = rentalsForCategory(category.id);
-  const routes = offers.map(({ pickup, returns }) => ({ pickup, returns }));
-  const { criteria, error, example } = parseRentalSearch(searchParams, offers, groups);
+  const routes: RentalRoute[] = [...offers, ...publishedListings?.map(({ destination }) => ({ pickup: destination, returns: [destination] })) ?? []];
+  const { criteria, error, example } = parseRentalSearch(searchParams, routes, groups);
   const results = error ? [] : findRentals(offers, criteria, groups);
   const preview = results.find(({ source }) => source.id === example);
   const { minutes } = rentalDuration(criteria);
@@ -98,7 +100,7 @@ export function RentalResults({ category, searchParams }: { category: RentalCate
   const previewTotal = preview && minutes ? rentalPrice(preview.option.terms, minutes).price?.totalMinor : undefined;
 
   return (
-    <ResultsPage page="rental-results" title={category.name} category={category}
+    <ResultsPage supplierListings={supplierListings} page="rental-results" title={category.name} category={category}
       disclosure={`Example rates for one vehicle. ${rentalBilling}`}
       search={<RentalSearchEditor category={category} routes={routes} initial={criteria} />}>
       <section id="results" aria-labelledby="rental-comparison-title" className="scroll-mt-4 space-y-3">

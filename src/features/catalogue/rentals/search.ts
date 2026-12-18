@@ -136,7 +136,7 @@ export function readRentalFacets(raw: RentalParams, groups: readonly FilterGroup
   return { sort, filters };
 }
 
-export function parseRentalSearch(raw: RentalParams, offers: readonly RentalOffer[], groups: readonly FilterGroup[]) {
+export function parseRentalSearch(raw: RentalParams, offers: readonly RentalRoute[], groups: readonly FilterGroup[]) {
   const preference = readPreference(raw);
   const error = preferenceKeys.some((key) => Array.isArray(raw[key])) ? "Enter one value for each rental preference."
     : raw.age && !preference.age ? "Enter an age between 1 and 120."

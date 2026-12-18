@@ -2,51 +2,61 @@ import "server-only";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { supplierTourContent, upcomingTourDates, type SupplierTourContent } from "@/features/listings/supplier-tour";
+import type { CategoryId } from "@/config/categories";
+import { supplierCategoryId, supplierPublicationSchema } from "@/features/listings/supplier-listing";
+import { upcomingTourDates } from "@/features/listings/supplier-tour";
 import { limitAccountOperation } from "@/server/accounts/operation-limit";
 import { FoundationError, requirePlatformAccess, requireUnconflictedOperator, withActor } from "@/server/auth/authorization";
 import { requireVerifiedContacts } from "@/server/auth/contact-authorization";
 import { audit } from "@/server/database/audit";
 import { organizationId, parse } from "@/server/organizations/policy";
-import { approvedTourScope, supplierTourAccess, supplierTourPublicationEnabled, tourCategory, type TourReviewState } from "./supplier-drafts";
+import { approvedListingScope, supplierListingAccess, supplierPublicationCategories, withinListingCoverage, type ListingReviewState } from "./supplier-drafts";
 
-export const tourReviewPath = "/operations/foundation/tour-listings";
+export const listingReviewPath = "/operations/foundation/tour-listings";
 const version = z.number().int().min(1).max(2147483646);
 const reviewAction = z.enum(["returned", "published", "withdrawn"]);
 
 function requirePublication() {
-  if (!supplierTourPublicationEnabled()) throw new FoundationError("missing", "Tour publication is unavailable.");
+  const enabled = supplierPublicationCategories();
+  if (!enabled.length) throw new FoundationError("missing", "Listing publication is unavailable.");
+  return enabled;
 }
 
-async function checkPublicContent(content: SupplierTourContent) {
-  if (!upcomingTourDates(content.dates).length) throw new FoundationError("invalid", "Add at least one upcoming departure date.");
+function reviewContent(category: CategoryId, value: unknown) {
+  const parsed = supplierPublicationSchema(category).safeParse(value);
+  if (!parsed.success) throw new FoundationError("invalid", "Complete the required service details, price, dates and images before submitting.");
+  return parsed.data;
+}
+
+async function checkPublicContent(content: ReturnType<typeof reviewContent>) {
+  if (!upcomingTourDates(content.dates).length) throw new FoundationError("invalid", "Add at least one upcoming date.");
   const files = await Promise.all(content.photos.map(({ src }) =>
     stat(join(process.cwd(), "public", src.slice(1))).catch(() => null)));
   if (files.some(file => !file?.isFile() || file.size < 1 || file.size > 5_000_000)) {
-    throw new FoundationError("invalid", "Use prepared tour images under /images/supplier-tours/. Each image must be under 5 MB.");
+    throw new FoundationError("invalid", "Use the image paths provided by Ghumioo. Each image must be under 5 MB.");
   }
 }
 
-export function submitSupplierTour(headers: Headers, organization: unknown, listing: unknown, expected: unknown) {
+export function submitSupplierListing(headers: Headers, organization: unknown, listing: unknown, expected: unknown) {
   return withActor(headers, async (client, actor) => {
-    requirePublication();
+    const enabled = requirePublication();
     const orgId = organizationId(organization);
     const listingId = parse(z.uuid(), listing);
     const draftVersion = parse(version, expected);
-    const scope = await supplierTourAccess(client, actor, orgId);
+    const scope = await supplierListingAccess(client, actor, orgId);
     await requireVerifiedContacts(client, actor);
-    const { rows: [draft] } = await client.query<{ content: unknown }>(
-      `SELECT content FROM supplier_listing
-       WHERE id = $1 AND organization_id = $2 AND category_id = $3 AND version = $4 FOR UPDATE`,
-      [listingId, orgId, tourCategory, draftVersion],
+    const { rows: [draft] } = await client.query<{ content: unknown; category: CategoryId }>(
+      `SELECT content, category_id AS category FROM supplier_listing
+       WHERE id = $1 AND organization_id = $2 AND category_id = ANY($3::text[]) AND version = $4 FOR UPDATE`,
+      [listingId, orgId, enabled, draftVersion],
     );
     if (!draft) throw new FoundationError("conflict", "Reopen the listing to submit its latest saved draft.");
-    const content = parse(supplierTourContent, draft.content, "Complete the price, description, exclusions, dates and images before submitting.");
-    if (!scope?.destinations.some(destination => destination.id === content.destination)) {
-      throw new FoundationError("forbidden", "Choose a destination within your approved tour coverage.");
+    const content = reviewContent(draft.category, draft.content);
+    if (!scope || !withinListingCoverage(scope.coverage.get(draft.category), content)) {
+      throw new FoundationError("forbidden", "Choose a destination within your approved category coverage.");
     }
     await checkPublicContent(content);
-    const { rows: [current] } = await client.query<{ version: number; state: TourReviewState }>(
+    const { rows: [current] } = await client.query<{ version: number; state: ListingReviewState }>(
       "SELECT version, state FROM supplier_tour_revision WHERE listing_id = $1 ORDER BY version DESC LIMIT 1",
       [listingId],
     );
@@ -66,34 +76,37 @@ export function submitSupplierTour(headers: Headers, organization: unknown, list
 }
 
 type ReviewRow = {
-  id: string; version: number; title: string; supplier: string; organizationId: string; state: TourReviewState;
+  id: string; version: number; title: string; supplier: string; category: CategoryId; state: ListingReviewState;
 };
 
-export function readTourReviewQueue(headers: Headers, selection: unknown) {
+export function readListingReviewQueue(headers: Headers, selection: unknown, requestedCategory: unknown) {
   return withActor(headers, async (client, actor) => {
-    requirePublication();
+    const enabled = requirePublication();
     await requirePlatformAccess(client, actor);
     await requireUnconflictedOperator(client, actor);
     const listing = selection === undefined ? null : parse(z.uuid(), selection);
+    const category = requestedCategory === undefined ? null : parse(supplierCategoryId, requestedCategory);
     const fields = `l.id, r.version, r.content->>'title' AS title, p.business_name AS supplier,
-      l.organization_id AS "organizationId", r.state`;
+      l.category_id AS category, r.state`;
     const source = `FROM supplier_tour_revision r JOIN supplier_listing l ON l.id = r.listing_id
-      JOIN supplier_profile p ON p.organization_id = l.organization_id WHERE l.category_id = $1
-      AND r.state IN ('submitted', 'published')`;
+      JOIN supplier_profile p ON p.organization_id = l.organization_id WHERE l.category_id = ANY($1::text[])
+      AND r.state IN ('submitted', 'published')
+      AND NOT EXISTS (SELECT 1 FROM organization_membership m WHERE m.user_id = $2 AND m.organization_id = l.organization_id)`;
     const { rows } = await client.query<ReviewRow>(
-      `SELECT ${fields} ${source} ORDER BY r.state DESC, l.updated_at DESC, l.id LIMIT 100`, [tourCategory],
+      `SELECT ${fields} ${source} AND ($3::text IS NULL OR l.category_id = $3)
+       ORDER BY (r.state = 'submitted') DESC, l.updated_at DESC, l.id LIMIT 100`, [enabled, actor.id, category],
     );
-    const selected = listing ? (await client.query<ReviewRow & { content: SupplierTourContent }>(
-      `SELECT ${fields}, r.content ${source} AND l.id = $2`, [tourCategory, listing],
+    const selected = listing ? (await client.query<ReviewRow & { content: unknown }>(
+      `SELECT ${fields}, r.content ${source} AND l.id = $3`, [enabled, actor.id, listing],
     )).rows[0] : undefined;
     if (listing && !selected) throw new FoundationError("missing", "This listing review is unavailable.");
-    return { rows, selected };
+    return { rows, enabled, category, selected: selected && { ...selected, content: reviewContent(selected.category, selected.content) } };
   });
 }
 
-export function reviewSupplierTour(headers: Headers, listing: unknown, expected: unknown, decision: unknown, input: unknown) {
+export function reviewSupplierListing(headers: Headers, listing: unknown, expected: unknown, decision: unknown, input: unknown) {
   return withActor(headers, async (client, actor) => {
-    requirePublication();
+    const enabled = requirePublication();
     await requirePlatformAccess(client, actor, { assurance: "recent" });
     const listingId = parse(z.uuid(), listing);
     const reviewVersion = parse(version, expected);
@@ -101,15 +114,16 @@ export function reviewSupplierTour(headers: Headers, listing: unknown, expected:
     const feedback = parse(z.string().trim().max(500), input ?? "");
     if (action === "returned" && !feedback) throw new FoundationError("invalid", "Tell the supplier what to update.");
 
-    const { rows: [listingRow] } = await client.query<{ organization_id: string }>(
-      "SELECT organization_id FROM supplier_listing WHERE id = $1 AND category_id = $2", [listingId, tourCategory],
+    const { rows: [listingRow] } = await client.query<{ organization_id: string; category: CategoryId }>(
+      "SELECT organization_id, category_id AS category FROM supplier_listing WHERE id = $1 AND category_id = ANY($2::text[])",
+      [listingId, enabled],
     );
     if (!listingRow) throw new FoundationError("missing", "This listing review is unavailable.");
     const orgId = listingRow.organization_id;
     await requireUnconflictedOperator(client, actor, orgId);
-    const scope = action === "published" ? await approvedTourScope(client, orgId) : null;
+    const scope = action === "published" ? await approvedListingScope(client, orgId) : null;
     const { rows: [revision] } = await client.query<{
-      state: TourReviewState; feedback: string; application_id: string; application_version: number; content: unknown;
+      state: ListingReviewState; feedback: string; application_id: string; application_version: number; content: unknown;
     }>(`SELECT state, feedback, application_id, application_version, content
         FROM supplier_tour_revision WHERE listing_id = $1 AND version = $2 FOR UPDATE`, [listingId, reviewVersion]);
     if (revision?.state === action && revision.feedback === feedback) return;
@@ -117,10 +131,10 @@ export function reviewSupplierTour(headers: Headers, listing: unknown, expected:
       throw new FoundationError("conflict", "Reopen the queue to review the current version.");
     }
     if (action === "published") {
-      const content = parse(supplierTourContent, revision.content);
+      const content = reviewContent(listingRow.category, revision.content);
       if (!scope || scope.application.id !== revision.application_id || scope.application.version !== revision.application_version ||
-        !scope.destinations.some(destination => destination.id === content.destination)) {
-        throw new FoundationError("forbidden", "The supplier’s approved tour coverage has changed. Return the listing for correction.");
+        !withinListingCoverage(scope.coverage.get(listingRow.category), content)) {
+        throw new FoundationError("forbidden", "The supplier’s approved category coverage has changed. Return the listing for correction.");
       }
       await checkPublicContent(content);
     }

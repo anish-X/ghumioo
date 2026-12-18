@@ -1,3 +1,4 @@
+import type { PublishedCategoryListing } from "@/server/listings/public-supplier-listings";
 import { HorizontalCarousel } from "@/components/layout/horizontal-carousel";
 import { DiscoveryHero, DiscoveryProducts, DiscoverySearchPanel, DiscoveryShortcuts } from "@/components/marketplace/discovery-layout";
 import { CatalogueDiscoveryCard } from "../discovery-listing-card";
@@ -33,16 +34,24 @@ const suggestions: StaySuggestion[] = [
   ...stayProperties.map((stay) => ({ id: stay.id, name: stay.name, keywords: stay.area, kind: "Property" as const })),
 ];
 
-export function StayLanding({ category }: { category: StayCategory }) {
+function staySuggestions(listings: readonly PublishedCategoryListing[] = []): StaySuggestion[] {
+  const supplierPlaces = [...new Map(listings.map(({ destination }) => [destination.id, destination])).values()]
+    .filter(({ id }) => !stayDestinationIds.includes(id));
+  return [...suggestions, ...supplierPlaces.map(({ id, label, region }) =>
+    ({ id, name: label, keywords: region, kind: "Destination" as const }))];
+}
+
+export function StayLanding({ supplierListings, publishedListings, category }: { supplierListings?: React.ReactNode; publishedListings?: readonly PublishedCategoryListing[]; category: StayCategory }) {
   return (
     <div data-discovery="accommodation">
       <DiscoveryHero title={category.name}
         description="Find lakeside hotels, heritage stays and mountain guesthouses across Nepal."
         media={stayHero} crop="object-[center_43%]" />
       <DiscoverySearchPanel>
-        <StaySearchForm path={category.searchRoute} suggestions={suggestions} />
+        <StaySearchForm path={category.searchRoute} suggestions={staySuggestions(publishedListings)} />
       </DiscoverySearchPanel>
       <Container className="space-y-section pt-5 pb-section sm:pt-7">
+        {supplierListings}
         <DiscoveryShortcuts id="stay-types" title="Explore by property type" items={propertyTypes.map(({ id, label }) => {
           const Icon = propertyIcons[id];
           return { label, icon: <Icon />, href: staySearchHref(category.searchRoute, { filters: [id] }) };
@@ -64,21 +73,22 @@ export function StayLanding({ category }: { category: StayCategory }) {
   );
 }
 
-export function StayResults({ category, searchParams }: { category: StayCategory; searchParams: StaySearchParams }) {
-  const { criteria, invalidDates, invalidCounts, unknownDestination, example } = parseStaySearch(searchParams, stayDestinationIds);
+export function StayResults({ supplierListings, publishedListings, category, searchParams }: { supplierListings?: React.ReactNode; publishedListings?: readonly PublishedCategoryListing[]; category: StayCategory; searchParams: StaySearchParams }) {
+  const places = staySuggestions(publishedListings).filter(({ kind }) => kind === "Destination");
+  const { criteria, invalidDates, invalidCounts, unknownDestination, example } = parseStaySearch(searchParams, places.map(({ id }) => id));
   const { destination } = criteria;
   const path = category.searchRoute;
   const occupancyError = invalidCounts ? "Choose between 1 and 8 rooms and up to 16 guests." : stayPartyError(criteria);
   const matches = invalidDates || unknownDestination || occupancyError ? [] : findStayProperties(criteria);
   const preview = matches.find(({ source }) => source.id === example);
-  const destinationLabel = staySearchDestinations.find(({ id }) => id === destination)?.name;
+  const destinationLabel = places.find(({ id }) => id === destination)?.name;
   const validation = invalidDates ? "Choose a check-in from today onward and a later check-out."
     : unknownDestination ? "Choose a destination from the accommodation catalogue." : occupancyError;
 
   return (
-    <ResultsPage title={destinationLabel ? `Stays in ${destinationLabel}` : "Hotels & Stays search"} category={category}
+    <ResultsPage supplierListings={supplierListings} title={destinationLabel ? `Stays in ${destinationLabel}` : "Hotels & Stays search"} category={category}
       disclosure="Example room rates · Area photos · Availability and reservations are unavailable in this preview."
-      search={<StayResultsSearch path={path} initial={criteria} destinationLabel={destinationLabel} suggestions={suggestions} />}>
+      search={<StayResultsSearch path={path} initial={criteria} destinationLabel={destinationLabel} suggestions={staySuggestions(publishedListings)} />}>
       <section id="results" aria-labelledby="stay-results-title" className="scroll-mt-4">
         <h2 id="stay-results-title" className="sr-only">Search results</h2>
         <StayResultsControls criteria={criteria} path={path} count={matches.length}>
