@@ -1,6 +1,6 @@
 # Phase 4F catalogue integration and acceptance
 
-**Status.** Local implementation, focused verification and phase documentation are complete for synthetic catalogue data. Owner review is pending.
+**Status.** The owner accepted Phase 4F as a local-only milestone after successful verification across all 14 categories. The migration tip remains `042_website_content_fixtures.sql`.
 
 ## Baseline and findings
 
@@ -50,7 +50,7 @@ The catalogue is locally exercised using synthetic content. Hosted flags, role g
 
 ## File inventory
 
-The local candidate uses the same Git HEAD as the baseline, with the changes below in the working tree. The 16 changed `src/` and `tests/` files have aggregate SHA-256 `9d210c972c534ba8ec30bcaee1855d9a4d38581cfa4d30ee4749899e7485167a`, computed from the sorted repository-relative paths, a NUL byte after each path and each file’s raw SHA-256 digest. The phase record and screenshots are listed separately from this source fingerprint.
+The dedicated implementation commit `5fd866ce27cce2ea1cb6b1388ca4391512af0f31` is a direct child of the accepted Phase 4E checkpoint and contains exactly the 23 paths below. The 16 changed `src/` and `tests/` files match the verified aggregate SHA-256 `9d210c972c534ba8ec30bcaee1855d9a4d38581cfa4d30ee4749899e7485167a`, computed from the sorted repository-relative paths, a NUL byte after each path and each file’s raw SHA-256 digest. The phase record and screenshots are listed separately from this source fingerprint.
 
 | Scope | Files |
 | --- | --- |
