@@ -66,13 +66,13 @@ function getCategoryInventory(category: Category, destination: DestinationId, q:
   }
 }
 
-export function getDestinationInventory(destination: DestinationId, query: string) {
+export function getDestinationInventory(destination: DestinationId, query: string, supplierCategories: readonly Category["id"][] = []) {
   const words = query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   if (query && !words.length) return [];
   const matchingCategories = new Set(findMarketplaceCategories(query).map(({ id }) => id));
   return categories.flatMap((category) => {
     const inventory = getCategoryInventory(category, destination, matchingCategories.has(category.id) ? "" : query, words);
-    return inventory?.examples.length ? [{ category, ...inventory }] : [];
+    return inventory && (inventory.examples.length || supplierCategories.includes(category.id)) ? [{ category, ...inventory }] : [];
   });
 }
 

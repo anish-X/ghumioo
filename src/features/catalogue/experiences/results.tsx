@@ -25,13 +25,14 @@ interface ExperienceResultsProps {
   supplierListings?: React.ReactNode;
   publishedListings?: readonly PublishedCategoryListing[];
   supplierTours?: readonly PublishedSupplierTour[];
+  supplierTourOptions?: readonly PublishedSupplierTour[];
 }
 
 const travelDateLabel = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "Asia/Kathmandu" });
 
-export function ExperienceResults({ category, content, searchParams, supplierListings, publishedListings, supplierTours = [] }: ExperienceResultsProps) {
+export function ExperienceResults({ category, content, searchParams, supplierListings, publishedListings, supplierTours = [], supplierTourOptions = supplierTours }: ExperienceResultsProps) {
   const realTours = new Map(supplierTours.map(tour => [tour.id, tour]));
-  const destinations = supplierSearchDestinations(content.destinations, [...supplierTours, ...publishedListings ?? []]);
+  const destinations = supplierSearchDestinations(content.destinations, [...supplierTourOptions, ...publishedListings ?? []]);
 
   const searchContent = { ...content, destinations: destinations, listings: [
     ...supplierTours.map(({ id, destination, content: tour }) => ({

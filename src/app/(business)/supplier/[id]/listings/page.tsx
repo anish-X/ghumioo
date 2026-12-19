@@ -56,9 +56,9 @@ export default async function SupplierListingDrafts({ params, searchParams }: Pa
           <h2 id="edit-listing" className="text-card-title font-title">{template ? (selected ? "Edit listing draft" : "Create a listing draft") : (selected ? "Edit tour draft" : "Create a tour draft")}</h2>
           {review && <div className="space-y-2 rounded-lg bg-muted p-3 text-label" role="status">
             <p>{review.state === "submitted" ? "Awaiting review" : review.state === "returned" ? "Changes requested"
-              : review.state === "withdrawn" ? "Withdrawn" : "Published"} · Version {review.version}</p>
+              : review.state === "withdrawn" ? "Withdrawn" : review.visible ? "Published" : "Published · Currently unavailable"} · Version {review.version}</p>
             {review.feedback && <p className="wrap-anywhere">{review.feedback}</p>}
-            {review.state === "published" && selected && <Link className={linkClass}
+            {review.state === "published" && review.visible && selected && <Link className={linkClass}
               href={listingHref(supplierCatalogueIdentity(category, selected.id, review.title))}>View published listing</Link>}
           </div>}
           {selected && query.saved === "1" && <p role="status" className="text-label">Draft saved.</p>}

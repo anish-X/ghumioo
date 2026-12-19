@@ -50,7 +50,12 @@ export type SupplierTourContent = z.output<typeof supplierTourContent>;
 export const supplierTourId = (id: string) => `supplier-tour-${id}`;
 export const supplierTourSlug = (title: string) => title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "tour";
 
+const nepalDate = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Kathmandu" });
+export function supplierCatalogueToday() {
+  return nepalDate.format(new Date());
+}
+
 export function upcomingTourDates(dates: readonly string[]) {
-  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Kathmandu" }).format(new Date());
+  const today = supplierCatalogueToday();
   return dates.filter(date => date >= today).sort();
 }

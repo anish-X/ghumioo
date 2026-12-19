@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { destinationHref, destinations, getDestination } from "@/config/destinations";
-import { normalizeMarketplaceQuery } from "@/config/marketplace-navigation";
+import { findMarketplaceCategories, normalizeMarketplaceQuery } from "@/config/marketplace-navigation";
+import { readPublishedSupplierListings } from "@/server/listings/public-supplier-listings";
 import { DestinationDiscovery } from "@/features/destinations/discovery";
 
 interface DestinationPageProps {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ q?: string | string[] }>;
+  searchParams: Promise<{ q?: string | string[]; supplierAfter?: string | string[] }>;
 }
 
 export const dynamicParams = false;
@@ -29,7 +30,13 @@ export async function generateMetadata({ params }: DestinationPageProps): Promis
 export default async function DestinationPage({ params, searchParams }: DestinationPageProps) {
   const destination = getDestination((await params).slug);
   if (!destination) notFound();
-  const { q } = await searchParams;
+  const raw = await searchParams;
+  const { q, supplierAfter } = raw;
   const query = normalizeMarketplaceQuery(typeof q === "string" ? q : "");
-  return <DestinationDiscovery destination={destination} query={query} />;
+  const words = query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const page = !query || words.length ? await readPublishedSupplierListings({
+    origin: destination.id, words, categoryMatches: query ? findMarketplaceCategories(query).map(({ id }) => id) : undefined,
+    after: typeof supplierAfter === "string" ? supplierAfter : undefined,
+  }) : { listings: [] };
+  return <DestinationDiscovery destination={destination} query={query} supplierPage={page} raw={raw} />;
 }

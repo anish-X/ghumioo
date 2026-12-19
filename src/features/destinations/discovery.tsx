@@ -13,6 +13,11 @@ import { findListingBySource } from "@/server/listings/catalogue";
 import { marketplaceLinks, marketplaceQueryLimit } from "@/config/marketplace-navigation";
 import { destinationPhotos, getDestinationPhotoCredits } from "@/data/fixtures/destinations/photos";
 import { CatalogueDiscoveryCard, discoveryCover } from "@/features/catalogue/discovery-listing-card";
+import { ResultsGrid } from "@/components/search/results-layout";
+import { SupplierListingCard } from "@/features/listings/supplier-listing-detail";
+import { SupplierTourCard } from "@/features/listings/supplier-tour-detail";
+import { SupplierCataloguePages } from "@/features/listings/supplier-catalogue-pages";
+import { isPublishedSupplierTour, type PublishedSupplierListing } from "@/server/listings/public-supplier-listings";
 import { getDestinationInventory, type DestinationInventory } from "./inventory";
 
 const groups = [
@@ -83,11 +88,15 @@ function getNearbyDestinations(destination: Destination) {
   return neighbors.slice(0, 4);
 }
 
-export function DestinationDiscovery({ destination, query }: { destination: Destination; query: string }) {
+export function DestinationDiscovery({ destination, query, supplierPage, raw }: {
+  destination: Destination; query: string;
+  supplierPage: { listings: readonly PublishedSupplierListing[]; next?: string; unavailable?: boolean; enabled?: boolean };
+  raw: Record<string, string | string[] | undefined>;
+}) {
   const { id, label, region } = destination;
   const href = destinationHref(id);
   const { media } = destinationPhotos[id];
-  const inventory = getDestinationInventory(id, query);
+  const inventory = getDestinationInventory(id, query, supplierPage.listings.map(({ category }) => category));
   const collections = groups.map((group) => ({
     ...group,
     listings: destinationProducts(inventory.filter(({ category }) => groupFor(category) === group.id)),
@@ -116,7 +125,9 @@ export function DestinationDiscovery({ destination, query }: { destination: Dest
         </div>
 
         <div className="space-y-2">
-          <p className="text-label text-muted-foreground">Catalogue preview. Listings show example prices and terms. Live availability and booking are unavailable.</p>
+          <p className="text-label text-muted-foreground">{supplierPage.listings.length
+            ? "Supplier listings are shown separately from sample listings. Online booking is unavailable."
+            : "Catalogue preview. Listings show example prices and terms. Live availability and booking are unavailable."}</p>
           {query && (
             <p className="wrap-anywhere text-label">
               Showing matches for <strong>“{query}”</strong>.{" "}
@@ -130,17 +141,28 @@ export function DestinationDiscovery({ destination, query }: { destination: Dest
           )}
         </div>
 
+        {supplierPage.enabled && (supplierPage.listings.length > 0 || supplierPage.next || supplierPage.unavailable || raw.supplierAfter) && (
+          <Section aria-labelledby="destination-suppliers" className="space-y-3">
+            <SectionHeading id="destination-suppliers" title="Supplier listings" compact />
+            {supplierPage.listings.length > 0 && <ResultsGrid>{supplierPage.listings.map(listing => isPublishedSupplierTour(listing)
+              ? <SupplierTourCard key={listing.id} tour={listing} /> : <SupplierListingCard key={listing.id} listing={listing} />)}</ResultsGrid>}
+            <SupplierCataloguePages path={href} query={raw} next={supplierPage.next} unavailable={supplierPage.unavailable} />
+          </Section>
+        )}
         {collections.length ? (
-          <div className={sparse ? "destination-sparse grid max-w-3xl gap-5 sm:grid-cols-2" : "space-y-section"}>
-            {collections.map(({ id: groupId, title, listings }) => (
+          <div className="space-y-3">
+            {supplierPage.listings.length > 0 && <p className="text-label font-semibold text-muted-foreground">Sample listings</p>}
+            <div className={sparse ? "destination-sparse grid max-w-3xl gap-5 sm:grid-cols-2" : "space-y-section"}>
+              {collections.map(({ id: groupId, title, listings }) => (
               <DestinationCollection key={groupId} id={groupId} title={title}
                 listings={listings} destinationId={id} sparse={sparse} />
-            ))}
+              ))}
+            </div>
           </div>
-        ) : (
+        ) : (!supplierPage.listings.length && !supplierPage.next && !supplierPage.unavailable && (
           <EmptyState heading="h2" title={query ? "No matching examples" : "No catalogue examples yet"}
             description={query ? "Try a different search or clear it to see this destination’s examples." : "Explore nearby destinations or plan a custom trip."} />
-        )}
+        ))}
 
         {nearby.length > 0 && (
           <HorizontalCarousel title="Nearby destinations" size="discovery-places">

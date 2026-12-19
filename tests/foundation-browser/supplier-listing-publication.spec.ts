@@ -180,7 +180,26 @@ test("a supplier publishes a stay and a ticket through the shared review queue",
         await expect(card).toHaveAttribute("href", detail);
         expect((await publicContext.request.get(`${app.baseURL}/listings/supplier-listing-${id}/stale-slug`, { maxRedirects: 0 })).status()).toBe(308);
 
-        const discovery = [route, results, `/search?q=${encodeURIComponent(offer.title)}`];
+        const destination = `/destinations/${offer.destination}`;
+        await traveller.goto(`${baseURL}/destinations/bhaktapur?q=${encodeURIComponent(offer.title)}`);
+        await expect(card).toHaveCount(0);
+        await traveller.goto(baseURL + destination);
+        const destinationListings = traveller.getByRole("region", { name: "Supplier listings" });
+        await expect(destinationListings.getByRole("link", { name: new RegExp(offer.title) })).toHaveAttribute("href", detail);
+        await expect(traveller.getByText("Sample listings", { exact: true })).toBeVisible();
+        await destinationListings.getByRole("link", { name: new RegExp(offer.title) }).focus();
+        await expect(destinationListings.getByRole("link", { name: new RegExp(offer.title) })).toBeFocused();
+        expect(await traveller.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+        if (offer.category === "hotels-stays") {
+          const result = await new AxeBuilder({ page: traveller }).include('[aria-labelledby="destination-suppliers"]')
+            .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+          expect(result.violations).toEqual([]);
+          await destinationListings.screenshot({ path: testInfo.outputPath("destination-supplier-390.png") });
+        }
+        await destinationListings.getByRole("link", { name: new RegExp(offer.title) }).tap();
+        await expect(traveller).toHaveURL(baseURL + detail);
+
+        const discovery = [route, results, `/search?q=${encodeURIComponent(offer.title)}`, destination];
         async function expectHidden() {
           expect((await publicContext.request.get(baseURL + detail)).status()).toBe(404);
           for (const path of discovery) {
@@ -207,6 +226,11 @@ test("a supplier publishes a stay and a ticket through the shared review queue",
         await reviewer.getByRole("button", { name: "Withdraw listing" }).click();
         await expect(reviewer.getByRole("link", { name: new RegExp(offer.title) })).toHaveCount(0);
         await expectHidden();
+        await reviewer.getByRole("link", { name: "Listing history" }).click();
+        await reviewer.getByRole("link", { name: new RegExp(`${offer.title}.*Withdrawn`) }).click();
+        await expect(reviewer.getByRole("heading", { name: offer.title })).toBeVisible();
+        await expect(reviewer.getByRole("button", { name: "Approve and publish" })).toHaveCount(0);
+        await reviewer.getByRole("link", { name: "Current listings" }).click();
       }
     } finally {
       await app.admin.query(`UPDATE supplier_tour_revision SET state = 'withdrawn'

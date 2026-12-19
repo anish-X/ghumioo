@@ -61,6 +61,12 @@ next-env.d.ts
 !/docs/production/phase-4e-website-content/evidence/
 /docs/production/phase-4e-website-content/evidence/*
 !/docs/production/phase-4e-website-content/evidence/*.png
+!/docs/production/phase-4f-catalogue/
+/docs/production/phase-4f-catalogue/*
+!/docs/production/phase-4f-catalogue/*.md
+!/docs/production/phase-4f-catalogue/evidence/
+/docs/production/phase-4f-catalogue/evidence/*
+!/docs/production/phase-4f-catalogue/evidence/*.png
 !/docs/production/phase-6/
 /docs/production/phase-6/*
 !/docs/production/phase-6/6.3R3B0-acceptance-and-sms-readiness/

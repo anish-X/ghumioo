@@ -11,14 +11,16 @@ import {
 import { canonicalListings, listingHref } from "@/server/listings/catalogue";
 import { marketplaceSearchListings } from "@/server/marketplace/search-index";
 import { isPublishedSupplierTour, readPublishedSupplierListings, type PublishedSupplierListing } from "@/server/listings/public-supplier-listings";
+import { getDestination } from "@/config/destinations";
 import { categories, type CategoryId } from "@/config/categories";
+import { SupplierCataloguePages } from "@/features/listings/supplier-catalogue-pages";
 import { SupplierListingCard } from "@/features/listings/supplier-listing-detail";
 import { SupplierTourCard } from "@/features/listings/supplier-tour-detail";
 
 export const metadata: Metadata = { title: "Search · Ghumioo", robots: { index: false, follow: true } };
 
 interface SearchPageProps {
-  searchParams: Promise<{ q?: string | string[]; type?: string | string[]; kind?: string | string[]; sort?: string | string[] }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }
 
 const titles = {
@@ -81,20 +83,28 @@ function SearchMatch({ result, supplierListing, showSamples }: {
 }
 
 export default async function MarketplaceSearchPage({ searchParams }: SearchPageProps) {
-  const { q, type, kind, sort } = await searchParams;
+  const raw = await searchParams;
+  const { q, type, kind, sort, supplierAfter } = raw;
   const query = normalizeMarketplaceQuery(typeof q === "string" ? q : "");
   const placesOnly = type === "destination";
-  const supplierListings = placesOnly ? [] : await readPublishedSupplierListings();
+  const sortByName = sort === "name";
+  const words = query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const selected = Object.keys(titles).find(entry => entry === kind) as MarketplaceSearchResult["kind"] | undefined;
+  const supplierCategories = selected ? categories.filter(({ id }) => supplierSearchKinds[id] === selected).map(({ id }) => id) : undefined;
+  const supplierPage = !placesOnly && words.length && supplierCategories?.length !== 0 ? await readPublishedSupplierListings({
+    words, categories: supplierCategories, order: sortByName ? "name" : undefined,
+    after: typeof supplierAfter === "string" ? supplierAfter : undefined,
+  }) : { listings: [], enabled: false };
+  const supplierListings = supplierPage.listings;
   const supplierMatches = new Map(supplierListings.map(listing => [listing.id, listing]));
   const matches = findMarketplaceResults(query, [...supplierListings.map(listing => ({
     kind: supplierSearchKinds[listing.category], id: listing.id, name: listing.content.title, route: listingHref(listing),
-    keywords: [listing.destination.label, listing.content.description, listing.supplier,
+    keywords: [listing.destination.label, listing.destination.region, listing.content.description, listing.supplier,
+      "details" in listing.content ? getDestination(String(listing.content.details.origin))?.label : undefined,
       categories.find(category => category.id === listing.category)?.name,
       ...("details" in listing.content ? Object.values(listing.content.details) : [])].join(" "),
   })), ...marketplaceSearchListings]);
-  const types = [...new Set(matches.map((result) => result.kind))];
-  const selected = !placesOnly && types.find((entry) => entry === kind);
-  const sortByName = sort === "name";
+  const types = [...new Set([...matches.map((result) => result.kind), ...(!placesOnly && selected ? [selected] : [])])];
   const filtered = placesOnly
     ? (query ? matches.filter(({ kind }) => kind === "destination") : marketplaceDestinationResults)
     : selected ? matches.filter(({ kind }) => kind === selected) : matches;
@@ -139,7 +149,7 @@ export default async function MarketplaceSearchPage({ searchParams }: SearchPage
       </section>
       <Container className="min-h-72 space-y-4 pb-section pt-4 sm:space-y-5 sm:pt-5">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg bg-card px-3 py-2 sm:px-4">
-          <p className="text-label font-semibold">{results.length} {results.length === 1 ? "result" : "results"}
+          <p className="text-label font-semibold">{results.length} {results.length === 1 ? "result" : "results"}{supplierPage.enabled && (supplierPage.next || supplierAfter) ? " on this page" : ""}
             {!placesOnly && <span className="ml-2 inline-block text-meta font-normal text-muted-foreground">
               {showSamples ? "Sample listings use example prices and terms" : "Example prices and terms"}
             </span>}
@@ -178,6 +188,7 @@ export default async function MarketplaceSearchPage({ searchParams }: SearchPage
             ? "Try a place such as Bhaktapur or Pokhara."
             : "Try a place such as Bhaktapur or a listing such as Phewa lakeside walk."} />
         )}
+        {supplierPage.enabled && <SupplierCataloguePages path="/search" query={raw} next={supplierPage.next} unavailable={supplierPage.unavailable} />}
       </Container>
     </div>
   );

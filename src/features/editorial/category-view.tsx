@@ -13,6 +13,7 @@ import { LeisureLanding } from "@/features/catalogue/leisure/pages";
 import { TransportLanding } from "@/features/catalogue/transport/pages";
 import { RentalLanding } from "@/features/catalogue/rentals/pages";
 import { isPublishedSupplierTour, readPublishedSupplierListings } from "@/server/listings/public-supplier-listings";
+import { SupplierCataloguePages } from "@/features/listings/supplier-catalogue-pages";
 import { SupplierListingSection } from "@/features/listings/supplier-listing-detail";
 import { categoryIntroDefaults, type CategoryContent } from "./contract";
 
@@ -32,12 +33,12 @@ export function categoryDefaults(category: Category): CategoryContent {
 }
 
 export async function CategoryView({ category, editorial }: { category: Category; editorial?: CategoryContent }) {
-  const published = await readPublishedSupplierListings(category.id);
+  const { listings: published, unavailable } = await readPublishedSupplierListings({ categories: [category.id] });
   const supplierTours = published.filter(isPublishedSupplierTour);
   const otherListings = published.filter(listing => !isPublishedSupplierTour(listing));
-  const supplierListings = otherListings.length > 0
-    ? <SupplierListingSection category={category} listings={otherListings} />
-    : undefined;
+  const supplierListings = unavailable
+    ? <Container><SupplierCataloguePages path={category.route} query={{}} unavailable /></Container>
+    : otherListings.length > 0 ? <SupplierListingSection category={category} listings={otherListings} /> : undefined;
 
   const withQuotes = (landing: React.ReactNode) => <>{landing}<Container className="pb-section"><CategoryQuoteBanner category={category.id} /></Container></>;
 

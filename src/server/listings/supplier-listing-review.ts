@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import type { CategoryId } from "@/config/categories";
 import { supplierCategoryId, supplierPublicationSchema } from "@/features/listings/supplier-listing";
-import { upcomingTourDates } from "@/features/listings/supplier-tour";
+import { supplierCatalogueToday, upcomingTourDates } from "@/features/listings/supplier-tour";
 import { limitAccountOperation } from "@/server/accounts/operation-limit";
 import { FoundationError, requirePlatformAccess, requireUnconflictedOperator, withActor } from "@/server/auth/authorization";
 import { requireVerifiedContacts } from "@/server/auth/contact-authorization";
@@ -76,10 +76,10 @@ export function submitSupplierListing(headers: Headers, organization: unknown, l
 }
 
 type ReviewRow = {
-  id: string; version: number; title: string; supplier: string; category: CategoryId; state: ListingReviewState;
+  id: string; version: number; title: string; supplier: string; category: CategoryId; state: ListingReviewState; eligible: boolean;
 };
 
-export function readListingReviewQueue(headers: Headers, selection: unknown, requestedCategory: unknown) {
+export function readListingReviewQueue(headers: Headers, selection: unknown, requestedCategory: unknown, historical = false) {
   return withActor(headers, async (client, actor) => {
     const enabled = requirePublication();
     await requirePlatformAccess(client, actor);
@@ -87,17 +87,26 @@ export function readListingReviewQueue(headers: Headers, selection: unknown, req
     const listing = selection === undefined ? null : parse(z.uuid(), selection);
     const category = requestedCategory === undefined ? null : parse(supplierCategoryId, requestedCategory);
     const fields = `l.id, r.version, r.content->>'title' AS title, p.business_name AS supplier,
-      l.category_id AS category, r.state`;
+      l.category_id AS category, r.state, (o.status = 'active' AND p.verification_status = 'verified'
+        AND p.eligibility_status = 'eligible' AND a.status = 'approved' AND a.organization_id = o.id
+        AND a.version = r.application_version AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(
+          CASE WHEN jsonb_typeof(r.content->'dates') = 'array' THEN r.content->'dates' ELSE '[]' END
+        ) AS dates(value) WHERE dates.value COLLATE "C" >= $5)) AS eligible`;
     const source = `FROM supplier_tour_revision r JOIN supplier_listing l ON l.id = r.listing_id
-      JOIN supplier_profile p ON p.organization_id = l.organization_id WHERE l.category_id = ANY($1::text[])
-      AND r.state IN ('submitted', 'published')
+      JOIN supplier_profile p ON p.organization_id = l.organization_id
+      JOIN organization o ON o.id = l.organization_id
+      JOIN supplier_application a ON a.id = r.application_id
+      WHERE l.category_id = ANY($1::text[]) AND CASE WHEN $4::boolean THEN r.state IN ('returned', 'withdrawn')
+        AND NOT EXISTS (SELECT 1 FROM supplier_tour_revision newer WHERE newer.listing_id = r.listing_id AND newer.version > r.version)
+        ELSE r.state IN ('submitted', 'published') END
       AND NOT EXISTS (SELECT 1 FROM organization_membership m WHERE m.user_id = $2 AND m.organization_id = l.organization_id)`;
+    const today = supplierCatalogueToday();
     const { rows } = await client.query<ReviewRow>(
       `SELECT ${fields} ${source} AND ($3::text IS NULL OR l.category_id = $3)
-       ORDER BY (r.state = 'submitted') DESC, l.updated_at DESC, l.id LIMIT 100`, [enabled, actor.id, category],
+       ORDER BY (r.state = 'submitted') DESC, l.updated_at DESC, l.id LIMIT 100`, [enabled, actor.id, category, historical, today],
     );
     const selected = listing ? (await client.query<ReviewRow & { content: unknown }>(
-      `SELECT ${fields}, r.content ${source} AND l.id = $3`, [enabled, actor.id, listing],
+      `SELECT ${fields}, r.content ${source} AND l.id = $3`, [enabled, actor.id, listing, historical, today],
     )).rows[0] : undefined;
     if (listing && !selected) throw new FoundationError("missing", "This listing review is unavailable.");
     return { rows, enabled, category, selected: selected && { ...selected, content: reviewContent(selected.category, selected.content) } };

@@ -3,7 +3,8 @@ import type { PoolClient } from "pg";
 import { z } from "zod";
 import { categories, type CategoryId } from "@/config/categories";
 import { getDestination } from "@/config/destinations";
-import { supplierCategoryId, supplierDraftSchema, tourCategory } from "@/features/listings/supplier-listing";
+import { supplierCategoryId, supplierDraftSchema, supplierPublicationSchema, tourCategory } from "@/features/listings/supplier-listing";
+import { upcomingTourDates } from "@/features/listings/supplier-tour";
 import { limitAccountOperation } from "@/server/accounts/operation-limit";
 import { FoundationError, withActor, type Actor } from "@/server/auth/authorization";
 import { audit } from "@/server/database/audit";
@@ -102,11 +103,17 @@ export function readSupplierListingDrafts(headers: Headers, organization: unknow
         ORDER BY updated_at DESC, id LIMIT $3 OFFSET $4`,
       [id, category, pageSize + 1, (pageNumber - 1) * pageSize],
     );
-    const review = selected && publication ? (await client.query<{ state: ListingReviewState; feedback: string; version: number; title: string }>(
-      `SELECT state, feedback, version, content->>'title' AS title
-       FROM supplier_tour_revision WHERE listing_id = $1 ORDER BY version DESC LIMIT 1`, [selected.id],
-    )).rows[0] ?? null : null;
-    return { available, category, destinations, drafts: rows.slice(0, pageSize), selected, review, publication,
+    const review = selected && publication ? (await client.query<{
+      state: ListingReviewState; feedback: string; version: number; title: string; content: unknown; scope_current: boolean;
+    }>(`SELECT state, feedback, version, content->>'title' AS title, content,
+         application_id = $2 AND application_version = $3 AS scope_current
+       FROM supplier_tour_revision WHERE listing_id = $1 ORDER BY version DESC LIMIT 1`,
+    [selected.id, scope?.application.id, scope?.application.version])).rows[0] : undefined;
+    const published = review?.state === "published" && review.scope_current
+      ? supplierPublicationSchema(category).safeParse(review.content).data : undefined;
+    return { available, category, destinations, drafts: rows.slice(0, pageSize), selected, publication,
+      review: review && { state: review.state, feedback: review.feedback, version: review.version, title: review.title,
+        visible: Boolean(published && withinListingCoverage(destinations, published) && upcomingTourDates(published.dates).length) },
       page: pageNumber, hasNext: rows.length > pageSize };
   });
 }
