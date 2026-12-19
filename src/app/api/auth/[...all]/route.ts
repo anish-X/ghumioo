@@ -40,6 +40,7 @@ import { database } from "@/server/database/connection";
 import { foundationConfig } from "@/server/database/environment";
 import { operatorEnvironment } from "@/server/auth/operator-environment";
 import { executeOperatorCommand, operatorCommandInput } from "@/server/auth/operator-commands";
+import { executeOperatorTotpCommand, operatorTotpCommandInput } from "@/server/auth/operator-totp";
 import { emailCanaryEnabled } from "@/server/email/staging-canary";
 import { drainMail } from "@/server/email/outbox";
 
@@ -207,12 +208,20 @@ export async function POST(request: Request, { params }: RouteContext<"/api/auth
     if (path === "sign-out" || path === "revoke-other-sessions") return await providerRequest(path, headers);
 
     if (path === "operator") {
-      const command = operatorCommandInput.parse(await readInput(request, 32_768));
-      const result = await executeOperatorCommand(headers, command);
+      const input: unknown = await readInput(request, 32_768);
+      const totp = operatorTotpCommandInput.safeParse(input);
+      const result = totp.success
+        ? await executeOperatorTotpCommand(headers, totp.data, address)
+        : await executeOperatorCommand(headers, operatorCommandInput.parse(input));
       if ("code" in result) {
         const status = result.code === "RATE_LIMITED" ? 429 : result.code === "FORBIDDEN" ? 403
           : result.code === "CHALLENGE_UNAVAILABLE" ? 409 : 400;
         return json(status, result.code);
+      }
+      if ("notification" in result && result.notification) {
+        const { notification, ...body } = result;
+        if (settings.productionMail) dispatchAfterResponse(notification);
+        return Response.json(body, { headers: privateHeaders });
       }
       return Response.json(result, { headers: privateHeaders });
     }

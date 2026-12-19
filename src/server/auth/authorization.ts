@@ -7,6 +7,7 @@ import { authentication } from "./provider";
 import { foundationConfig } from "@/server/database/environment";
 import { localDemo, localDemoPreview } from "@/server/database/environment-config";
 import { operatorEnvironment } from "./operator-environment";
+import { readOperatorTotpKeys } from "./operator-totp-keys";
 
 export class FoundationError extends Error {
   constructor(
@@ -124,19 +125,45 @@ export async function currentOperator(client: PoolClient, actor: Actor) {
 
 export type OperatorIdentity = NonNullable<Awaited<ReturnType<typeof currentOperator>>>;
 
+export async function readOperatorAssurance(
+  client: PoolClient,
+  operator: OperatorIdentity,
+  method?: "webauthn" | "totp",
+) {
+  const dual = operator.mode !== "fixture" && operator.totp;
+  if (!dual && method === "totp") return;
+  const params: unknown[] = [operator.sessionId, operator.grantId, operator.generation];
+  const { rows: [assurance] } = await client.query<{ expiresAt: Date; recent: boolean }>(
+    dual ? `SELECT a.expires_at AS "expiresAt",
+               NOT a.recovery AND a.verified_at > clock_timestamp() - interval '5 minutes' AS recent
+             FROM operator_assurance a
+             LEFT JOIN operator_credential w ON w.id = a.credential_id
+             LEFT JOIN operator_totp_credential t ON t.id = a.totp_credential_id
+            WHERE a.session_id = $1 AND a.grant_id = $2 AND a.auth_generation = $3
+              AND a.expires_at > clock_timestamp()
+              AND (a.verification_origin IS NULL OR a.verification_origin = $4)
+              AND ((w.id IS NOT NULL AND w.revoked_at IS NULL AND $6 IS DISTINCT FROM 'totp')
+                OR (t.id IS NOT NULL AND t.revoked_at IS NULL AND t.origin = $4 AND t.key_id = ANY($5::text[])
+                    AND $6 IS DISTINCT FROM 'webauthn'))`
+      : `SELECT a.expires_at AS "expiresAt",
+                a.verified_at > clock_timestamp() - interval '5 minutes' AS recent
+           FROM operator_assurance a JOIN operator_credential c ON c.id = a.credential_id
+          WHERE a.session_id = $1 AND a.grant_id = $2 AND a.auth_generation = $3
+            AND c.revoked_at IS NULL AND a.expires_at > clock_timestamp()`,
+    dual ? [...params, operator.origin.origin, [...(readOperatorTotpKeys(process.env.OPERATOR_TOTP_KEYS)?.keys() ?? [])], method ?? null]
+      : params,
+  );
+  return assurance;
+}
+
 export async function operatorAssurance(
   client: PoolClient,
   operator: OperatorIdentity,
   level: OperatorAssuranceLevel = "current",
+  method?: "webauthn" | "totp",
 ) {
-  const { rowCount } = await client.query(
-    `SELECT 1 FROM operator_assurance a JOIN operator_credential c ON c.id = a.credential_id
-     WHERE a.session_id = $1 AND a.grant_id = $2 AND a.auth_generation = $3
-       AND c.revoked_at IS NULL AND a.expires_at > clock_timestamp()
-       AND (NOT $4::boolean OR a.verified_at > clock_timestamp() - interval '5 minutes')`,
-    [operator.sessionId, operator.grantId, operator.generation, level === "recent"],
-  );
-  return rowCount === 1;
+  const assurance = await readOperatorAssurance(client, operator, method);
+  return Boolean(assurance && (level === "current" || assurance.recent));
 }
 
 export async function hasPlatformAccess(client: PoolClient, actor: Actor) {
@@ -155,7 +182,7 @@ export async function requirePlatformAccess(
   const assurance = options?.assurance ?? "current";
   const operator = await currentOperator(client, actor);
   if (!operator) throw new FoundationError("forbidden", "This operation requires platform administrator access.");
-  if (operator.mode === "webauthn" && !await operatorAssurance(client, operator, assurance)) {
+  if (operator.mode !== "fixture" && !await operatorAssurance(client, operator, assurance)) {
     throw new FoundationError(
       "operator_mfa",
       assurance === "recent"
@@ -166,12 +193,17 @@ export async function requirePlatformAccess(
   }
 }
 
-export async function requireWebAuthnOversightAccess(
+export function operatorMfaEnabled() {
+  const environment = operatorEnvironment();
+  return Boolean(environment && environment.mode !== "fixture");
+}
+
+export async function requireOperatorOversightAccess(
   client: PoolClient,
   actor: Actor,
   options?: PlatformAccessOptions,
 ) {
-  if (operatorEnvironment()?.mode === "webauthn") {
+  if (operatorMfaEnabled()) {
     await requirePlatformAccess(client, actor, options);
   }
 }

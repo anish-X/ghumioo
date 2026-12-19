@@ -89,6 +89,20 @@ describe("operatorEnvironment isolation boundaries", () => {
     });
   });
 
+  test("authenticator-app verification requires a secure local operator environment and rejects mixed fixture mode", () => {
+    const totp = configFor({ GHUMIOO_LOCAL_OPERATOR_TOTP: "true", OPERATOR_TOTP_KEYS: "e".repeat(64) });
+    expect(operatorEnvironment(totp.settings, totp.env)).toMatchObject({ totp: true });
+    const mixed = configFor({
+      NODE_ENV: "production",
+      AUTH_LOCAL_TEST_MODE: "true",
+      DATABASE_URL: "postgresql://runtime:secret@127.0.0.1:56634/combined_test",
+      GHUMIOO_LOCAL_OPERATOR_TOTP: "true",
+      GHUMIOO_TEST_PLATFORM_FIXTURES: "true",
+      OPERATOR_TOTP_KEYS: "e".repeat(64),
+    });
+    expect(operatorEnvironment(mixed.settings, mixed.env)).toBeUndefined();
+  });
+
   test("denies operator access on 127.0.0.1 without explicit isolated fixture mode, and denies all hosted or Vercel configurations", () => {
     const ipWithoutFixture = configFor({
       NODE_ENV: "production",
@@ -156,7 +170,11 @@ describe("operatorEnvironment isolation boundaries", () => {
     expect(operatorEnvironment(settings, env)).toEqual({
       mode: "webauthn", origin: new URL(production.BETTER_AUTH_URL), rpId: "ghumioo.com",
     });
-    expect(operatorEnvironment(settings, { ...env, GHUMIOO_HOSTED_OPERATOR_WEBAUTHN: undefined })).toBeUndefined();
+    const totp = { GHUMIOO_HOSTED_OPERATOR_TOTP: "true", OPERATOR_TOTP_KEYS: "d".repeat(64) };
+    expect(operatorEnvironment(settings, { ...env, ...totp })).toMatchObject({ totp: true });
+    expect(operatorEnvironment(settings, { ...env, ...totp, OPERATOR_TOTP_KEYS: "invalid" })).not.toHaveProperty("totp");
+    expect(operatorEnvironment(settings, { ...env, ...totp, VERCEL_TARGET_ENV: "preview" })).toBeUndefined();
+    expect(operatorEnvironment(settings, { ...env, ...totp, GHUMIOO_HOSTED_OPERATOR_WEBAUTHN: undefined })).toBeUndefined();
     for (const overrides of [
       { VERCEL_TARGET_ENV: "preview" },
       { BETTER_AUTH_URL: "https://ghumioo.vercel.app" },

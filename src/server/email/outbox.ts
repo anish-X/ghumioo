@@ -19,6 +19,7 @@ const copy = {
   phone_change_requested: ["Ghumioo mobile number change requested", "Someone with your current password requested a mobile number change on your Ghumioo account. Your current verified mobile number remains active until the replacement number is confirmed. If this was not you, reset your password and review your account security.", "Account security"],
   phone_changed: ["Your Ghumioo mobile number changed", "The verified mobile number for your Ghumioo account was updated and your other signed-in sessions were signed out. If you did not request this, secure your account immediately.", "Account security"],
   password_changed: ["Your Ghumioo password changed", "Your password was updated and your existing sessions were signed out. If you did not request this, secure your account.", "Account security"],
+  operator_authenticator_activity: ["Ghumioo administrator security activity", "An authenticator or recovery code was used to change or recover administrator access. If you did not initiate this activity, contact the platform owner promptly.", "Account security"],
   invitation: ["You’re invited to a Ghumioo organization", "Sign in with this email address and enter the invitation code from this message.", "Open organizations"],
 } as const;
 
@@ -86,7 +87,7 @@ async function drain(
     ...(canary.allowVerify ? ["verify"] : []),
     "reset",
     ...(canary.emailChange ? ["email_change", "email_change_requested", ...(canary.postChange ? ["email_changed"] : [])] : []),
-  ] : production ? ["verify", "reset", "password_changed"] : null;
+  ] : production ? ["verify", "reset", "password_changed", "operator_authenticator_activity"] : null;
   const { rows } = await pool.query<{ id: string; source_id: string | null; kind: Kind; payload: string; attempts: number }>(
     `WITH ready AS (
        SELECT id FROM transactional_email

@@ -35,6 +35,7 @@ export type FoundationTestOptions = {
   hostname?: "127.0.0.1" | "localhost";
   platformFixtures?: boolean;
   otpLocalSimulation?: boolean;
+  operatorTotp?: boolean;
 };
 
 export type ProvisionOptions = {
@@ -105,6 +106,8 @@ export async function startFoundation(
     OPPORTUNITY_ISOLATED_TEST_ENABLED: String(enableTestOpportunities),
     GHUMIOO_ANONYMOUS_OFFER_FIXTURES: String(enableAnonymousOfferFixtures),
     GHUMIOO_TEST_PLATFORM_FIXTURES: String(platformFixtures),
+    GHUMIOO_LOCAL_OPERATOR_TOTP: String(options?.operatorTotp ?? false),
+    OPERATOR_TOTP_KEYS: options?.operatorTotp ? randomBytes(32).toString("hex") : undefined,
   };
   const admin = new Pool({ connectionString: maintenance, max: 4 });
   const app = new Pool({ connectionString: runtime, max: 2 });

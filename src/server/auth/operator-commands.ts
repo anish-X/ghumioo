@@ -8,7 +8,7 @@ import { decodeClientDataJSON } from "@simplewebauthn/server/helpers";
 import type { PoolClient } from "pg";
 import { z } from "zod";
 import { audit } from "@/server/database/audit";
-import { currentOperator, FoundationError, operatorAssurance, withActor, type Actor, type OperatorIdentity } from "./authorization";
+import { currentOperator, FoundationError, operatorAssurance, readOperatorAssurance, withActor, type Actor, type OperatorIdentity } from "./authorization";
 import { allowAuthAttempt } from "./limiter";
 
 const encoded = (max: number) => z.string().min(1).max(max).regex(/^[A-Za-z0-9_-]+$/);
@@ -143,26 +143,29 @@ function topLevel(clientData: string) {
   }
 }
 
+async function hasTotp(client: PoolClient, actor: Actor, operator: SecureOperator) {
+  if (!operator.totp) return false;
+  const { rowCount } = await client.query(
+    "SELECT 1 FROM operator_totp_credential WHERE user_id = $1 AND grant_id = $2 AND revoked_at IS NULL", [actor.id, operator.grantId],
+  );
+  return Boolean(rowCount);
+}
+
 export function readOperatorSecurity(headers: Headers) {
   return withActor(headers, async (client, actor) => {
     const operator = await currentOperator(client, actor);
     if (operator?.mode !== "webauthn") throw new FoundationError("missing", "Operator security is unavailable.");
     const enrolled = await credentials(client, actor, operator);
-    const { rows: [assurance] } = await client.query<{ expiresAt: Date; recent: boolean }>(
-      `SELECT a.expires_at AS "expiresAt",
-              a.verified_at > clock_timestamp() - interval '5 minutes' AS recent
-         FROM operator_assurance a
-         JOIN operator_credential c ON c.id = a.credential_id
-        WHERE a.session_id = $1 AND a.grant_id = $2 AND a.auth_generation = $3
-          AND c.revoked_at IS NULL AND a.expires_at > clock_timestamp()`,
-      [operator.sessionId, operator.grantId, operator.generation],
-    );
+    const assurance = await readOperatorAssurance(client, operator);
+    const totpEnrolled = await hasTotp(client, actor, operator);
     return {
       verified: Boolean(assurance),
       recent: Boolean(assurance?.recent),
       assuranceExpiresAt: assurance?.expiresAt ?? null,
       recommendedMinimum: recommendedOperatorCredentials,
       maximum: maxOperatorCredentials,
+      totpEnabled: Boolean(operator.totp),
+      totpEnrolled,
       credentials: enrolled.map(({ id, deviceType, backedUp, createdAt }) => ({
         id,
         deviceType,
@@ -184,10 +187,11 @@ export function executeOperatorCommand(headers: Headers, command: OperatorComman
       case "begin-registration": {
         const enrolled = await credentials(client, actor, operator);
         if (enrolled.length >= maxOperatorCredentials) return { code: "CREDENTIAL_LIMIT" } as const;
-        const authorizationId = command.code && enrolled.length === 0
+        const hasFactor = enrolled.length > 0 || await hasTotp(client, actor, operator);
+        const authorizationId = command.code && !hasFactor
           ? await enrollmentAuthorization(client, actor, operator, command.code) : undefined;
-        if (!enrolled.length && !authorizationId) return denied;
-        if (enrolled.length && !await operatorAssurance(client, operator, "recent")) return reverify;
+        if (!hasFactor && !authorizationId) return denied;
+        if (hasFactor && !await operatorAssurance(client, operator, "recent", enrolled.length ? "webauthn" : "totp")) return reverify;
         const options = await generateRegistrationOptions({
           rpName: "Ghumioo", rpID: operator.rpId, userID: new Uint8Array(userHandle(actor)),
           userName: actor.email, userDisplayName: actor.name, timeout: challengeSeconds * 1000,
@@ -212,8 +216,9 @@ export function executeOperatorCommand(headers: Headers, command: OperatorComman
         const ceremony = await consumeCeremony(client, operator, command.ceremonyId, "register");
         if (!ceremony) return expired;
         const enrolled = await credentials(client, actor, operator, true);
-        if (enrolled.length >= maxOperatorCredentials || Boolean(ceremony.authorizationId) !== (enrolled.length === 0)) return denied;
-        if (!ceremony.authorizationId && !await operatorAssurance(client, operator, "recent")) return reverify;
+        const hasFactor = enrolled.length > 0 || await hasTotp(client, actor, operator);
+        if (enrolled.length >= maxOperatorCredentials || Boolean(ceremony.authorizationId) === hasFactor) return denied;
+        if (!ceremony.authorizationId && !await operatorAssurance(client, operator, "recent", enrolled.length ? "webauthn" : "totp")) return reverify;
         if (!topLevel(command.credential.response.clientDataJSON)) return invalid;
         const result = await verifyRegistrationResponse({
           response: command.credential, ...verification(operator, ceremony), expectedType: "webauthn.create",
@@ -269,15 +274,18 @@ export function executeOperatorCommand(headers: Headers, command: OperatorComman
         );
         await client.query("DELETE FROM operator_assurance WHERE session_id = $1", [operator.sessionId]);
         await client.query(
-          `INSERT INTO operator_assurance (session_id, user_id, grant_id, auth_generation, credential_id, verified_at, expires_at)
-           SELECT $1, $2, $3, $4, $5, verified_at, verified_at + interval '30 minutes' FROM (SELECT clock_timestamp() AS verified_at) t`,
-          [operator.sessionId, actor.id, operator.grantId, operator.generation, stored.id],
+          `INSERT INTO operator_assurance (session_id, user_id, grant_id, auth_generation, credential_id, verified_at, expires_at
+             ${operator.totp ? ", verification_origin" : ""})
+           SELECT $1, $2, $3, $4, $5, verified_at, verified_at + interval '30 minutes'${operator.totp ? ", $6" : ""}
+             FROM (SELECT clock_timestamp() AS verified_at) t`,
+          [operator.sessionId, actor.id, operator.grantId, operator.generation, stored.id,
+            ...(operator.totp ? [operator.origin.origin] : [])],
         );
         await audit(client, actor, { type: "operator", action: "strong_authentication", id: stored.id });
         return success;
       }
       case "revoke-credential": {
-        if (!await operatorAssurance(client, operator, "recent")) return reverify;
+        if (!await operatorAssurance(client, operator, "recent", "webauthn")) return reverify;
         const { rows: [target] } = await client.query<{ id: string; revokedAt: Date | null }>(
           `SELECT id, revoked_at AS "revokedAt" FROM operator_credential
             WHERE id = $1 AND user_id = $2 AND grant_id = $3 FOR UPDATE`,
@@ -299,6 +307,7 @@ export function executeOperatorCommand(headers: Headers, command: OperatorComman
         await client.query("UPDATE operator_credential SET revoked_at = clock_timestamp() WHERE id = $1", [command.id]);
         await client.query("DELETE FROM operator_ceremony WHERE user_id = $1", [actor.id]);
         await client.query("DELETE FROM operator_assurance WHERE user_id = $1", [actor.id]);
+        if (operator.totp) await client.query("DELETE FROM operator_totp_pending WHERE user_id = $1", [actor.id]);
         await audit(client, actor, { type: "operator", action: "credential_revoked", id: command.id });
         return success;
       }

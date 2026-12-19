@@ -6,6 +6,7 @@ import { AccountPanel, accountRobots } from "@/components/accounts/account-layou
 import { AuthForm } from "@/components/accounts/auth-form";
 import { IncompleteContactBanner } from "@/components/accounts/incomplete-contact-banner";
 import { OperatorSecurityControls } from "@/components/accounts/operator-security-controls";
+import { OperatorTotpControls } from "@/components/accounts/operator-totp-controls";
 import { PhoneSecurityControls } from "@/components/accounts/phone-security-controls";
 import { RevokeOtherSessions, SignOutButton } from "@/components/accounts/session-controls";
 import { PrivateLink } from "@/components/authenticated/private-link";
@@ -38,6 +39,23 @@ export default async function AccountSecurityPage({
   const prompt = params.operator === "recent" ? "recent" : params.operator === "1" ? "required" : undefined;
   const next = safeOperatorReturnPath(params.next);
 
+  const passkeys = operatorSecurity && (
+    <OperatorSecurityControls
+      security={{
+        ...operatorSecurity,
+        assuranceExpiresAt: operatorSecurity.assuranceExpiresAt?.toISOString() ?? null,
+        credentials: operatorSecurity.credentials.map((item) => ({
+          ...item,
+          createdAt: item.createdAt.toISOString(),
+        })),
+      }}
+      prompt={prompt}
+      next={next}
+      totpEnrolled={operatorSecurity.totpEnrolled}
+      totpEnabled={operatorSecurity.totpEnabled}
+    />
+  );
+
   return (
     <AccountPanel title="Account security">
       <section aria-labelledby="security-account" className="space-y-3 rounded-xl border bg-card p-4 sm:p-5">
@@ -62,26 +80,23 @@ export default async function AccountSecurityPage({
         </dl>
         {operatorSecurity && (
           <p className="border-t pt-3 text-label text-muted-foreground">
-            {operatorSecurity.verified ? "Platform operations are available for this session." : "Verify a passkey to open platform operations."}
+            {operatorSecurity.verified ? "Platform operations are available for this session." : "Verify an authenticator to open platform operations."}
             {" "}Sensitive decisions such as supplier approval require recent verification.
           </p>
         )}
       </section>
       <IncompleteContactBanner contact={profile.contact} nextPath="/account/security" />
-      {operatorSecurity && (
-        <OperatorSecurityControls
-          security={{
-            ...operatorSecurity,
-            assuranceExpiresAt: operatorSecurity.assuranceExpiresAt?.toISOString() ?? null,
-            credentials: operatorSecurity.credentials.map((item) => ({
-              ...item,
-              createdAt: item.createdAt.toISOString(),
-            })),
-          }}
-          prompt={prompt}
-          next={next}
-        />
+      {operatorSecurity?.totpEnabled && (
+        <OperatorTotpControls enrolled={operatorSecurity.totpEnrolled}
+          hasPasskey={operatorSecurity.credentials.length > 0} recent={operatorSecurity.recent}
+          verified={operatorSecurity.verified} prompt={prompt} next={next} />
       )}
+      {operatorSecurity?.totpEnabled ? (
+        <details className="space-y-4 border-b pb-4">
+          <summary className="focus-ring cursor-pointer rounded-md font-semibold">Passkeys and security keys</summary>
+          {passkeys}
+        </details>
+      ) : passkeys}
       <PhoneSecurityControls
         initial={{
           serverTimeMs: phoneState.serverTimeMs,

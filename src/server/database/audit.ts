@@ -21,7 +21,8 @@ type AuditResource =
   | { type: "payment_order"; action: "created" | "closed" | "read"; organizationId?: never }
   | { type: "customer_selection"; action: "selected" | "changed" | "removed"; organizationId?: never }
   | { type: "negotiation"; action: "opened" | "message_sent" | "ended" | "permission_withdrawn"; organizationId: string }
-  | { type: "operator"; action: "credential_enrolled" | "credential_revoked" | "strong_authentication" | "last_credential_removal_blocked"; organizationId?: never }
+  | { type: "operator"; action: "credential_enrolled" | "credential_revoked" | "strong_authentication" | "last_credential_removal_blocked"
+    | "totp_enrolled" | "totp_replaced" | "totp_revoked" | "totp_verified" | "totp_recovery_used" | "totp_recovery_regenerated"; organizationId?: never }
   | { type: "geographic_match"; action: "retried"; organizationId?: never }
   | { type: "geographic_place"; action: "verified" | "rejected" | "retired"; organizationId?: never }
   | { type: "supplier_operating_location"; action: "created" | "updated" | "submitted" | "under_review" | "approved" | "changes_requested" | "rejected" | "revoked" | "relocation_declared" | "closed"; organizationId: string }

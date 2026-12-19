@@ -12,6 +12,7 @@ import { readInternalQuotation, readQuotationOversight } from "@/server/quotatio
 import { changeApplicantApplication, createApplication, listReviewApplications, readReviewApplication, reviewApplication, saveApplication } from "@/server/supplier-onboarding/applications";
 import { blankApplication } from "@/features/supplier-onboarding/application";
 import { fixtureAddress, fixturePassword, startFoundation } from "../support/foundation";
+import { fixtureTotpCode } from "../support/operator-totp";
 import { buildAuthenticationResponse, buildRegistrationResponse, createSoftwareAuthenticator, type SoftwareAuthenticatorKey } from "../support/webauthn-authenticator";
 
 let app: Awaited<ReturnType<typeof startFoundation>>;
@@ -21,6 +22,7 @@ beforeAll(async () => {
   app = await startFoundation(3127, true, true, true, true, true, {
     hostname: "localhost",
     platformFixtures: false,
+    operatorTotp: true,
   });
   for (const [key, value] of Object.entries(app.env)) {
     if (value !== undefined) vi.stubEnv(key, value);
@@ -797,4 +799,157 @@ describe("Phase 6.3A WebAuthn authentication, enrollment, authorization, recover
     );
     expect(remainingActive).toBe(1);
   });
+});
+
+async function beginTotp(session: Headers, code?: string) {
+  const response = await operatorApi(session, { operation: "totp-begin", code });
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toBe("private, no-store");
+  return await response.json() as { enrollmentId: string; setupKey: string; qr: string };
+}
+
+test("TOTP bootstrap is owner-issued, factor-specific, session-bound, expiring and invalidated on identity or grant changes", async () => {
+  const operator = await provisionGrantedOperator();
+  const peer = await provisionGrantedOperator();
+  const customer = await app.provision();
+  const code = runOperatorCli(["enroll-totp", operator.email]);
+  const begin = { operation: "totp-begin", code };
+  expect((await operatorApi(customer.session, begin)).status).toBe(403);
+  expect((await operatorApi(peer.session, begin)).status).toBe(400);
+  const peerSetup = await beginTotp(peer.session, runOperatorCli(["enroll-totp", peer.email]));
+  const cancel = { operation: "totp-cancel", enrollmentId: peerSetup.enrollmentId };
+  expect((await operatorApi(peer.session, cancel)).status).toBe(200);
+  expect((await operatorApi(peer.session, {
+    operation: "totp-confirm", enrollmentId: peerSetup.enrollmentId, code: fixtureTotpCode(peerSetup.setupKey),
+  })).status).toBe(409);
+  expect((await operatorApi(operator.session, { operation: "begin-registration", code })).status).toBe(400);
+  expect((await operatorApi(operator.session, begin, { origin: "https://ghumioo.com" })).status).toBe(403);
+  expect((await operatorApi(operator.session, { ...begin, code: "a".repeat(43) })).status).toBe(400);
+
+  const previous = await beginTotp(operator.session, code);
+  const newest = await beginTotp(operator.session, code);
+  const confirm = (setup: typeof newest) => ({
+    operation: "totp-confirm", enrollmentId: setup.enrollmentId, code: fixtureTotpCode(setup.setupKey),
+  });
+  const alternate = (await app.signIn(operator.email, app.newIp())).session;
+  expect((await operatorApi(alternate, confirm(newest))).status).toBe(409);
+  expect((await operatorApi(operator.session, confirm(previous))).status).toBe(409);
+  await expect(operationsOverview(hostSession(operator.session))).rejects.toMatchObject({ code: "operator_mfa" });
+
+  await app.admin.query("UPDATE platform_administrator SET grant_id = gen_random_uuid() WHERE user_id = $1", [operator.id]);
+  expect((await operatorApi(operator.session, confirm(newest))).status).toBe(409);
+  expect((await operatorApi(operator.session, begin)).status).toBe(400);
+
+  const changed = await beginTotp(operator.session, runOperatorCli(["enroll-totp", operator.email]));
+  await app.admin.query('UPDATE "user" SET status = $2 WHERE id = $1', [operator.id, "suspended"]);
+  await app.admin.query('UPDATE "user" SET status = $2 WHERE id = $1', [operator.id, "active"]);
+  const stale = await app.admin.query("SELECT 1 FROM operator_enrollment_authorization WHERE user_id = $1", [operator.id]);
+  expect(stale.rowCount).toBe(0);
+  expect((await operatorApi(operator.session, confirm(changed))).status).toBe(409);
+
+  const expired = runOperatorCli(["enroll-totp", operator.email]);
+  await app.admin.query(
+    "UPDATE operator_enrollment_authorization SET created_at = now() - interval '16 minutes', expires_at = now() - interval '1 minute' WHERE user_id = $1",
+    [operator.id],
+  );
+  expect((await operatorApi(operator.session, { ...begin, code: expired })).status).toBe(400);
+  expect((await operatorApi(operator.session, { ...begin, code: expired })).status).toBe(429);
+  await app.admin.query('UPDATE "user" SET "emailVerified" = false WHERE id = $1', [operator.id]);
+  expect((await operatorApi(operator.session, begin)).status).toBe(401);
+  await app.admin.query('UPDATE "user" SET status = $2 WHERE id = $1', [peer.id, "suspended"]);
+  expect((await operatorApi(peer.session, begin)).status).toBe(401);
+});
+
+test("TOTP confirmation, six-digit verification and recovery codes survive concurrent PostgreSQL requests exactly once", async () => {
+  const operator = await provisionGrantedOperator();
+  const customer = await app.provision();
+  const bootstrap = runOperatorCli(["enroll-totp", operator.email]);
+  const setup = await beginTotp(operator.session, bootstrap);
+  expect(setup.qr.startsWith("data:image/gif;base64,")).toBe(true);
+  const current = Math.floor(Date.now() / 30_000);
+  const previousCode = fixtureTotpCode(setup.setupKey, current - 1);
+  const confirm = { operation: "totp-confirm", enrollmentId: setup.enrollmentId, code: previousCode };
+  const confirmation = await Promise.all([operatorApi(operator.session, confirm), operatorApi(operator.session, confirm)]);
+  expect(confirmation.map((result) => result.status).sort()).toEqual([200, 409]);
+  const enrolled = await confirmation.find((result) => result.ok)!.json() as { recoveryCodes: string[] };
+  expect(enrolled.recoveryCodes.length).toBe(10);
+  expect(Object.keys(enrolled)).toEqual(["recoveryCodes"]);
+  await expect(operationsOverview(hostSession(operator.session))).rejects.toMatchObject({ code: "operator_mfa" });
+  expect((await operatorApi(operator.session, { operation: "totp-verify", code: previousCode })).status).toBe(400);
+  expect((await operatorApi(operator.session, { operation: "totp-begin", code: bootstrap })).status).toBe(400);
+
+  const second = (await app.signIn(operator.email, app.newIp())).session;
+  const third = (await app.signIn(operator.email, app.newIp())).session;
+  const attempt = { operation: "totp-verify", code: fixtureTotpCode(setup.setupKey, current) };
+  const sessions = [operator.session, second];
+  const verified = await Promise.all(sessions.map((session) => operatorApi(session, attempt)));
+  expect(verified.map((result) => result.status).sort()).toEqual([200, 400]);
+  const assured = hostSession(sessions[verified.findIndex((result) => result.ok)]!);
+  const passwordOnly = hostSession(sessions[verified.findIndex((result) => !result.ok)]!);
+  await expect(operationsOverview(passwordOnly)).rejects.toMatchObject({ code: "operator_mfa" });
+  await expect(operationsOverview(assured)).resolves.toBeDefined();
+  await expect(setAccountStatus(assured, { email: customer.email, status: "suspended" })).resolves.toBeUndefined();
+
+  const firstRecovery = { operation: "totp-recover", code: enrolled.recoveryCodes[0] };
+  const recoverySessions = [passwordOnly, hostSession(third)];
+  const recovered = await Promise.all(recoverySessions.map((session) => operatorApi(session, firstRecovery)));
+  expect(recovered.map((result) => result.status).sort()).toEqual([200, 400]);
+  const recoveredSession = recoverySessions[recovered.findIndex((result) => result.ok)]!;
+  await expect(operationsOverview(recoveredSession)).resolves.toBeDefined();
+  await expect(setAccountStatus(recoveredSession, { email: customer.email, status: "active" })).rejects.toMatchObject({ reason: "recent" });
+  for (const operation of ["totp-begin", "totp-regenerate", "totp-revoke", "begin-registration"]) {
+    expect((await operatorApi(recoveredSession, { operation })).status).toBe(400);
+  }
+  const regenerated = await operatorApi(assured, { operation: "totp-regenerate" });
+  expect(regenerated.status).toBe(200);
+  await expect(operationsOverview(recoveredSession)).rejects.toMatchObject({ code: "operator_mfa" });
+  expect((await operatorApi(passwordOnly, { operation: "totp-recover", code: enrolled.recoveryCodes[1] })).status).toBe(400);
+  expect((await operatorApi(assured, { operation: "totp-revoke" })).status).toBe(400);
+  const events = await app.admin.query("SELECT action, metadata FROM audit_event WHERE actor_id = $1 AND action LIKE 'operator.totp%'", [operator.id]);
+  expect(events.rows.map(({ action }) => action).sort()).toEqual([
+    "operator.totp_enrolled", "operator.totp_recovery_regenerated", "operator.totp_recovery_used", "operator.totp_verified",
+  ]);
+  expect(events.rows.every(({ metadata }) => Object.keys(metadata).length === 0)).toBe(true);
+
+  await app.admin.query(`UPDATE operator_assurance SET verified_at = now() - interval '7 minutes',
+    expires_at = now() + interval '15 minutes' WHERE user_id = $1`, [operator.id]);
+  await expect(setAccountStatus(assured, { email: customer.email, status: "active" })).rejects.toMatchObject({ reason: "recent" });
+  await app.admin.query(`UPDATE operator_assurance SET verified_at = now() - interval '31 minutes',
+    expires_at = now() - interval '1 minute' WHERE user_id = $1`, [operator.id]);
+  await expect(operationsOverview(assured)).rejects.toMatchObject({ code: "operator_mfa" });
+
+  const offlineCode = runOperatorCli(["recover-totp", operator.email, `--confirm-recover=${operator.email}`]);
+  await expect(operationsOverview(assured)).rejects.toMatchObject({ code: "unauthenticated" });
+  const newSession = (await app.signIn(operator.email, app.newIp())).session;
+  await expect(operationsOverview(hostSession(newSession))).rejects.toMatchObject({ code: "operator_mfa" });
+  const replacement = await beginTotp(newSession, offlineCode);
+  expect(replacement.setupKey !== setup.setupKey).toBe(true);
+  const counts = await app.admin.query(`SELECT count(*)::int AS count FROM operator_totp_recovery r JOIN operator_totp_credential c
+    ON c.id = r.credential_id WHERE c.user_id = $1`, [operator.id]);
+  expect(counts.rows[0]?.count).toBe(0);
+});
+
+test("WebAuthn can add and revoke TOTP with recent passkey assurance and prior credentials stay in history", async () => {
+  const operator = await provisionGrantedOperator();
+  const key = await enrollAuthenticator(operator.session, { code: runOperatorCli(["enroll", operator.email]) });
+  expect((await operatorApi(operator.session, { operation: "totp-begin" })).status).toBe(400);
+  await authenticateSession(operator.session, key);
+  const setup = await beginTotp(operator.session);
+  const now = Math.floor(Date.now() / 30_000);
+  expect((await operatorApi(operator.session, { operation: "totp-confirm", enrollmentId: setup.enrollmentId,
+    code: fixtureTotpCode(setup.setupKey, now - 1) })).status).toBe(200);
+  await expect(operationsOverview(hostSession(operator.session))).rejects.toMatchObject({ code: "operator_mfa" });
+  expect((await operatorApi(operator.session, { operation: "totp-verify", code: fixtureTotpCode(setup.setupKey, now) })).status).toBe(200);
+  const otherSession = (await app.signIn(operator.email, app.newIp())).session;
+  const replacement = await beginTotp(operator.session);
+  expect((await operatorApi(operator.session, { operation: "totp-confirm", enrollmentId: replacement.enrollmentId,
+    code: fixtureTotpCode(replacement.setupKey, now) })).status).toBe(200);
+  await expect(operationsOverview(hostSession(otherSession))).rejects.toMatchObject({ code: "unauthenticated" });
+  await authenticateSession(operator.session, key);
+  expect((await operatorApi(operator.session, { operation: "totp-revoke" })).status).toBe(200);
+  await expect(operationsOverview(hostSession(operator.session))).rejects.toMatchObject({ code: "operator_mfa" });
+  await authenticateSession(operator.session, key);
+  await expect(operationsOverview(hostSession(operator.session))).resolves.toBeDefined();
+  const { rows } = await app.admin.query("SELECT revoked_at IS NOT NULL AS revoked FROM operator_totp_credential WHERE user_id = $1", [operator.id]);
+  expect(rows).toEqual([{ revoked: true }, { revoked: true }]);
 });

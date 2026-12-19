@@ -4,7 +4,7 @@ import { z } from "zod";
 import { anonymousOfferPolicy } from "@/features/quotations/customer-comparison";
 import { maxQuotationVersions, quotationPrice } from "@/features/quotations/contract";
 import { limitAccountOperation } from "@/server/accounts/operation-limit";
-import { FoundationError, requirePlatformAccess, requireWebAuthnOversightAccess, withActor } from "@/server/auth/authorization";
+import { FoundationError, requirePlatformAccess, requireOperatorOversightAccess, withActor } from "@/server/auth/authorization";
 import { audit } from "@/server/database/audit";
 import { anonymousOfferPilotEnabled, requireOpportunityOrigin } from "@/server/opportunities/policy";
 import { requestScope } from "@/server/opportunities/requests";
@@ -64,7 +64,7 @@ export async function readPublicationQueue(headers: Headers) {
       await requirePlatformAccess(client, actor);
       return [];
     }
-    await requireWebAuthnOversightAccess(client, actor);
+    await requireOperatorOversightAccess(client, actor);
     const { rows } = await client.query<Pick<AssignedQuote, "sourceId" | "requestId" | "category"> & { version: number; decision: Decision | null }>(
       `SELECT b.id AS "sourceId", a.request_id AS "requestId", a.category_id AS category, latest.version,
          (SELECT d.decision FROM anonymous_offer_review d WHERE (d.source_quotation_id, d.source_version) = (b.id, latest.version)
@@ -123,7 +123,7 @@ export function readPublicationReview(headers: Headers, value: unknown) {
   if (!anonymousOfferPilotEnabled() || automaticQuotationPublicationEnabled()) throw unavailable();
   const sourceId = parse(z.uuid(), value);
   return withActor(headers, async (client, actor, assertSessionCurrent) => {
-    await requireWebAuthnOversightAccess(client, actor);
+    await requireOperatorOversightAccess(client, actor);
     const scope = await assignedQuote(client, actor.id, sourceId, true);
     const org = await lockOrganization(client, scope.organizationId, "read");
     // Inactive bids remain visible only as decision metadata in the assigned queue.
@@ -149,7 +149,7 @@ export async function reviewAnonymousOffer(headers: Headers, value: unknown) {
   requireOpportunityOrigin(headers);
   const { sourceId, version, decision } = parse(commandSchema, value);
   return withActor(headers, async (client, actor, assertSessionCurrent) => {
-    await requireWebAuthnOversightAccess(client, actor, { assurance: "recent" });
+    await requireOperatorOversightAccess(client, actor, { assurance: "recent" });
     const scope = await assignedQuote(client, actor.id, sourceId);
     const org = decision === "unpublish" ? null : await lockOrganization(client, scope.organizationId, "read");
     const grant = org ? await lockLiveOpportunity(client, org, scope.opportunityId) : null;

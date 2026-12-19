@@ -3,6 +3,7 @@
 import { useId, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { KeyRound, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
+import { postOperatorCommand } from "./auth-requests";
 import { PrivateLink } from "@/components/authenticated/private-link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -30,27 +31,18 @@ function formatUtc(iso: string) {
   return `${utcFormatter.format(new Date(iso))} UTC`;
 }
 
-async function postOperatorCommand(payload: Record<string, unknown>) {
-  const response = await fetch("/api/auth/operator", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  const body = response.headers.get("content-type")?.includes("application/json")
-    ? (await response.json()) as Record<string, unknown>
-    : undefined;
-  return { ok: response.ok, status: response.status, body };
-}
-
 export function OperatorSecurityControls({
   security,
   prompt,
   next,
+  totpEnrolled = false,
+  totpEnabled = false,
 }: {
   security: OperatorSecuritySnapshot;
   prompt?: "required" | "recent";
   next: string | null;
+  totpEnrolled?: boolean;
+  totpEnabled?: boolean;
 }) {
   const router = useRouter();
   const codeInputId = useId();
@@ -136,7 +128,7 @@ export function OperatorSecurityControls({
   async function enrollAuthenticator(code?: string) {
     if (busy || !ensureWebAuthnSupported()) return;
     const trimmed = code?.trim();
-    if (needsEnrollment && (!trimmed || trimmed.length !== 43 || !/^[A-Za-z0-9_-]+$/.test(trimmed))) {
+    if (needsEnrollment && !totpEnrolled && (!trimmed || trimmed.length !== 43 || !/^[A-Za-z0-9_-]+$/.test(trimmed))) {
       setFeedback({
         error: true,
         message: "Enter the 43-character one-time enrollment code from the local maintenance command.",
@@ -253,7 +245,9 @@ export function OperatorSecurityControls({
             Platform operator authentication
           </h2>
           <p className="text-body text-muted-foreground">
-            Platform operations require a phishing-resistant passkey or hardware security key bound to your active session.
+            {totpEnabled
+              ? "Verify with a passkey or hardware security key for phishing-resistant access."
+              : "Platform operations require a phishing-resistant passkey or hardware security key bound to your active session."}
           </p>
         </div>
         <span
@@ -282,8 +276,14 @@ export function OperatorSecurityControls({
       )}
 
       <div className="space-y-4 rounded-xl border bg-card p-4 sm:p-5">
-        {needsEnrollment ? (
-          <form onSubmit={handleBootstrapSubmit} className="max-w-lg space-y-3" aria-busy={busy === "enroll"}>
+        {needsEnrollment && totpEnrolled ? (
+          <div className="space-y-3">
+            <p className="text-label text-muted-foreground">Verify your authenticator app to add a passkey for phishing-resistant access.</p>
+            <Button type="button" variant="outline" disabled={!hydrated || busy !== null || !security.recent}
+              onClick={() => void enrollAuthenticator()}>Add passkey</Button>
+          </div>
+        ) : needsEnrollment ? (
+          <form method="post" onSubmit={handleBootstrapSubmit} className="max-w-lg space-y-3" aria-busy={busy === "enroll"}>
             <div className="space-y-1">
               <h3 className="text-card-title font-title">Register your first authenticator</h3>
               <p className="text-label text-muted-foreground">
@@ -431,7 +431,7 @@ export function OperatorSecurityControls({
       <div className="space-y-1.5 rounded-xl border bg-muted/40 p-3.5 text-label text-muted-foreground">
         <p className="font-semibold text-foreground">Operator recovery guidance</p>
         <p>
-          Password resets never remove or satisfy operator WebAuthn authentication. Keep at least {security.recommendedMinimum}{" "}
+          Password resets keep operator passkey verification in place. Keep at least {security.recommendedMinimum}{" "}
           authenticators enrolled so a backup key can verify your session and remove a lost authenticator.
         </p>
         <p>
