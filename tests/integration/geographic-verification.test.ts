@@ -342,7 +342,11 @@ test("Phase 6.3B.2A end-to-end: quarantine, idempotent repeat import, accuracy b
       accuracyBasis: "corroborated_multiple_sources",
       notes: "",
     }),
-  ).rejects.toThrow(/Verify your authenticator again/i);
+  ).rejects.toMatchObject({
+    code: "operator_mfa",
+    reason: "recent",
+    message: "Verify your authenticator app again to continue.",
+  });
 
   await seedOperatorTotpAssurance(app, operator.id, 10);
 
