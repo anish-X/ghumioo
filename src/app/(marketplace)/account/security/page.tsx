@@ -22,7 +22,7 @@ export const metadata: Metadata = { title: "Account security · Ghumioo", robots
 export default async function AccountSecurityPage({
   searchParams,
 }: {
-  searchParams: Promise<{ operator?: string; next?: string }>;
+  searchParams: Promise<{ operator?: string; next?: string; factor?: string }>;
 }) {
   const requestHeaders = await headers();
   const [profile, phoneState, params] = await Promise.all([
@@ -37,19 +37,24 @@ export default async function AccountSecurityPage({
     })
     : null;
   const prompt = params.operator === "recent" ? "recent" : params.operator === "1" ? "required" : undefined;
+  const passkeyPrompt = params.factor !== "either" || !operatorSecurity?.totpEnabled ? prompt : undefined;
   const next = safeOperatorReturnPath(params.next);
+  const passkeyVerified = operatorSecurity?.factor === "webauthn";
+  const passkeyRecent = passkeyVerified && Boolean(operatorSecurity?.recent);
 
   const passkeys = operatorSecurity && (
     <OperatorSecurityControls
       security={{
         ...operatorSecurity,
+        verified: passkeyVerified,
+        recent: passkeyRecent,
         assuranceExpiresAt: operatorSecurity.assuranceExpiresAt?.toISOString() ?? null,
         credentials: operatorSecurity.credentials.map((item) => ({
           ...item,
           createdAt: item.createdAt.toISOString(),
         })),
       }}
-      prompt={prompt}
+      prompt={passkeyPrompt}
       next={next}
       totpEnrolled={operatorSecurity.totpEnrolled}
       totpEnabled={operatorSecurity.totpEnabled}
@@ -80,23 +85,26 @@ export default async function AccountSecurityPage({
         </dl>
         {operatorSecurity && (
           <p className="border-t pt-3 text-label text-muted-foreground">
-            {operatorSecurity.verified ? "Platform operations are available for this session." : "Verify an authenticator to open platform operations."}
-            {" "}Sensitive decisions such as supplier approval require recent verification.
+            {passkeyVerified ? "Passkey verification is active for this session."
+              : operatorSecurity.factor === "totp" ? "Authenticator app verification is active for routine summaries."
+                : operatorSecurity.factor === "recovery" ? "Recovery code accepted for account security."
+                  : "Verify an authenticator to open platform operations."}
+            {" "}Sensitive decisions such as supplier approval require a recent passkey verification.
           </p>
         )}
       </section>
       <IncompleteContactBanner contact={profile.contact} nextPath="/account/security" />
-      {operatorSecurity?.totpEnabled && (
-        <OperatorTotpControls enrolled={operatorSecurity.totpEnrolled}
-          hasPasskey={operatorSecurity.credentials.length > 0} recent={operatorSecurity.recent}
-          verified={operatorSecurity.verified} prompt={prompt} next={next} />
-      )}
       {operatorSecurity?.totpEnabled ? (
-        <details className="space-y-4 border-b pb-4">
+        <details open={Boolean(passkeyPrompt)} className="space-y-4 border-b pb-4">
           <summary className="focus-ring cursor-pointer rounded-md font-semibold">Passkeys and security keys</summary>
           {passkeys}
         </details>
       ) : passkeys}
+      {operatorSecurity?.totpEnabled && (
+        <OperatorTotpControls enrolled={operatorSecurity.totpEnrolled}
+          hasPasskey={operatorSecurity.credentials.length > 0} passkeyRecent={passkeyRecent}
+          verified={operatorSecurity.verified} passkeyRequired={Boolean(passkeyPrompt)} next={next} />
+      )}
       <PhoneSecurityControls
         initial={{
           serverTimeMs: phoneState.serverTimeMs,

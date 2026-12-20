@@ -176,15 +176,16 @@ export function saveApplication(headers: Headers, id: string, version: unknown, 
 
 export function listReviewApplications(headers: Headers, input: unknown) {
   return withActor(headers, async (client, actor) => {
-    await requirePlatformAccess(client, actor);
+    await requirePlatformAccess(client, actor, { factor: "webauthn-or-totp" });
     await requireUnconflictedOperator(client, actor);
     const { search, status, offset } = parse(emailSafeQueuePage, input);
-    const { rows } = await client.query<ApplicationRecord & { businessName: string }>(
-      `SELECT ${names}, r.business_name AS "businessName" FROM supplier_application a
+    const { rows } = await client.query<Pick<ApplicationRecord, "id" | "status" | "updatedAt"> & { businessName: string }>(
+      `SELECT a.id, a.status, a.updated_at AS "updatedAt", r.business_name AS "businessName" FROM supplier_application a
        JOIN supplier_application_revision r ON r.application_id = a.id AND r.revision = (
          SELECT revision FROM supplier_application_event WHERE application_id = a.id AND action = 'submit' ORDER BY version DESC LIMIT 1
        )
        WHERE a.applicant_id <> $1
+         AND NOT EXISTS (SELECT 1 FROM organization_membership m WHERE m.user_id = $1 AND m.organization_id = a.organization_id)
          AND ($2 = '' OR a.status = $2) AND ($3 = '' OR strpos(lower(r.business_name), lower($3)) > 0)
        ORDER BY a.updated_at DESC, a.id LIMIT 26 OFFSET $4`, [actor.id, status, search, offset],
     );

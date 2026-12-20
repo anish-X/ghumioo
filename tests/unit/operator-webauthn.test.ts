@@ -188,7 +188,7 @@ describe("operator WebAuthn browser serialization and server contract compatibil
 
   test("maps server error codes and WebAuthn DOMExceptions to understandable guidance", () => {
     expect(operatorServerErrorMessage("CHALLENGE_UNAVAILABLE", "verify")).toMatch(/expired or was already used/i);
-    expect(operatorServerErrorMessage("RECENT_VERIFICATION_REQUIRED", "enroll")).toMatch(/within 5 minutes/i);
+    expect(operatorServerErrorMessage("RECENT_VERIFICATION_REQUIRED", "enroll")).toMatch(/passkey or security key.*within five minutes/i);
     expect(operatorServerErrorMessage("LAST_CREDENTIAL", "revoke")).toMatch(/At least one active authenticator/i);
     expect(operatorServerErrorMessage("ENROLLMENT_UNAVAILABLE", "enroll")).toMatch(/bootstrap code/i);
     expect(operatorServerErrorMessage("RATE_LIMITED", "verify")).toMatch(/Too many security attempts/i);

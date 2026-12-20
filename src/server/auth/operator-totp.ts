@@ -101,7 +101,7 @@ export function executeOperatorTotpCommand(headers: Headers, command: Command, s
       case "totp-begin": {
         let authorizationId: string | undefined;
         if (active || await hasWebAuthn()) {
-          if (!await operatorAssurance(client, operator, "recent", active ? undefined : "webauthn")) return recent;
+          if (!await operatorAssurance(client, operator, "recent", "webauthn")) return recent;
         } else {
           if (!command.code) return denied;
           const digest = createHash("sha256").update("ghumioo/operator-totp-enrollment/v1:").update(command.code).digest();
@@ -153,7 +153,7 @@ export function executeOperatorTotpCommand(headers: Headers, command: Command, s
         if (!pending) return { code: "CHALLENGE_UNAVAILABLE" } as const;
         if (pending.authorizationId) {
           if (active || await hasWebAuthn()) return denied;
-        } else if (!await operatorAssurance(client, operator, "recent", active ? undefined : "webauthn")) {
+        } else if (!await operatorAssurance(client, operator, "recent", "webauthn")) {
           return recent;
         }
         const secret = openTotpSecret(pending.sealed, keys.get(pending.keyId), { ...context, id: pending.id });
@@ -213,7 +213,7 @@ export function executeOperatorTotpCommand(headers: Headers, command: Command, s
       }
       case "totp-regenerate": {
         if (!active || active.origin !== origin) return denied;
-        if (!await operatorAssurance(client, operator, "recent")) return recent;
+        if (!await operatorAssurance(client, operator, "recent", "webauthn")) return recent;
         await assertSessionCurrent();
         await client.query("DELETE FROM operator_totp_recovery WHERE credential_id = $1", [active.id]);
         await client.query("DELETE FROM operator_assurance WHERE totp_credential_id = $1 AND recovery", [active.id]);

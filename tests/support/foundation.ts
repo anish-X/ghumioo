@@ -181,10 +181,13 @@ export async function startFoundation(
     throw new Error(`No local mail arrived for ${route}.`);
   }
 
-  const [subnetA, subnetB] = randomBytes(2);
+  const ipRange = randomBytes(2).readUInt16BE(0) << 8;
   let nextIp = 10;
   const headersFor = (ip: string): Record<string, string> => useTrustedIp ? { [ipHeader]: ip } : {};
-  const newIp = () => `10.${subnetA}.${subnetB}.${nextIp++}`;
+  function newIp() {
+    const address = ipRange + nextIp++;
+    return `10.${(address >>> 16) & 255}.${(address >>> 8) & 255}.${address & 255}`;
+  }
 
   function authPost(route: string, body: Record<string, string>, ip: string, session?: Headers) {
     const headers = new Headers(session);

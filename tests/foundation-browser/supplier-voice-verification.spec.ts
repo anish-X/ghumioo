@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { fixtureAddress, fixturePassword, startFoundation } from "../support/foundation";
+import { fixtureTotpCode } from "../support/operator-totp";
 
 const operatorRoute = "/operations/foundation/supplier-phone";
 const pilotVariable = "GHUMIOO_SUPPLIER_VOICE_PILOT_APPLICATION_ID";
@@ -11,7 +12,9 @@ test("a recent passkey operator verifies only the nominated supplier's current c
   test.setTimeout(115_000);
   const previousPilot = process.env[pilotVariable];
   delete process.env[pilotVariable];
-  const app = await startFoundation(3144, true, false, true, false, false, { hostname: "localhost", platformFixtures: false });
+  const app = await startFoundation(3144, true, false, true, false, false, {
+    hostname: "localhost", platformFixtures: false, operatorTotp: true,
+  });
   const applicantContext = await browser.newContext({ hasTouch: true });
   const operatorContext = await browser.newContext();
   const otherContext = await browser.newContext();
@@ -75,6 +78,32 @@ test("a recent passkey operator verifies only the nominated supplier's current c
     await review.getByRole("button", { name: "Verify authenticator", exact: true }).click();
     await expect(review).toHaveURL(app.baseURL + operatorRoute);
     await expect(review.getByText(/No active call code/)).toBeVisible();
+
+    async function operatorCommand(data: Record<string, unknown>) {
+      return review.request.post(app.baseURL + "/api/auth/operator", {
+        headers: { origin: app.baseURL, ...app.headersFor(app.newIp()) }, data,
+      });
+    }
+    const setupStart = await operatorCommand({ operation: "totp-begin" });
+    expect(setupStart.status()).toBe(200);
+    const setup = await setupStart.json() as { enrollmentId: string; setupKey: string };
+    const step = Math.floor(Date.now() / 30_000);
+    const setupFinish = await operatorCommand({ operation: "totp-confirm", enrollmentId: setup.enrollmentId,
+      code: fixtureTotpCode(setup.setupKey, step - 1) });
+    expect(setupFinish.status()).toBe(200);
+    const { recoveryCodes } = await setupFinish.json() as { recoveryCodes: string[] };
+    for (const [operation, code] of [
+      ["totp-verify", fixtureTotpCode(setup.setupKey, step)],
+      ["totp-recover", recoveryCodes[0]],
+    ]) {
+      expect((await operatorCommand({ operation, code })).status()).toBe(200);
+      await review.goto(app.baseURL + operatorRoute);
+      await expect(review).toHaveURL(/\/account\/security\?operator=recent/);
+      await expect(review.getByRole("status").filter({ hasText: "Verify with your passkey or security key again." })).toBeVisible();
+      await expect(review.getByLabel("Code received during the call")).toHaveCount(0);
+    }
+    await review.getByRole("button", { name: "Verify authenticator", exact: true }).click();
+    await expect(review).toHaveURL(app.baseURL + operatorRoute);
 
     const generate = applicant.getByRole("button", { name: "Generate call code" });
     const mobilePanel = applicant.getByRole("region", { name: "Mobile verification" });

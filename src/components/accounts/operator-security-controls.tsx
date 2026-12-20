@@ -261,26 +261,28 @@ export function OperatorSecurityControls({
         </span>
       </div>
 
-      {prompt === "required" && !security.verified && (
+      {prompt && needsEnrollment && (
         <div role="status" className="rounded-xl border border-link/30 bg-muted/40 p-3.5 text-label">
-          {needsEnrollment
-            ? "Enroll your first platform authenticator below, then verify it to open platform operations."
-            : "Verify an enrolled authenticator to continue to platform operations."}
+          A passkey or security key is required. Complete owner-authorized enrollment before continuing.
+        </div>
+      )}
+
+      {prompt === "required" && !security.verified && !needsEnrollment && (
+        <div role="status" className="rounded-xl border border-link/30 bg-muted/40 p-3.5 text-label">
+          Verify with your passkey or security key to continue.
         </div>
       )}
 
       {prompt === "recent" && !security.recent && !needsEnrollment && (
         <div role="status" className="rounded-xl border border-link/30 bg-muted/40 p-3.5 text-label">
-          Recent authenticator verification (within 5 minutes) is required before performing this sensitive administrative action.
+          Verify with your passkey or security key again. This action requires verification within five minutes.
         </div>
       )}
 
       <div className="space-y-4 rounded-xl border bg-card p-4 sm:p-5">
         {needsEnrollment && totpEnrolled ? (
           <div className="space-y-3">
-            <p className="text-label text-muted-foreground">Verify your authenticator app to add a passkey for phishing-resistant access.</p>
-            <Button type="button" variant="outline" disabled={!hydrated || busy !== null || !security.recent}
-              onClick={() => void enrollAuthenticator()}>Add passkey</Button>
+            <p className="text-label text-muted-foreground">Contact the platform owner for audited recovery and a one-time passkey enrollment code.</p>
           </div>
         ) : needsEnrollment ? (
           <form method="post" onSubmit={handleBootstrapSubmit} className="max-w-lg space-y-3" aria-busy={busy === "enroll"}>
@@ -420,7 +422,7 @@ export function OperatorSecurityControls({
               </Button>
               {!security.recent && (
                 <p className="text-xs text-muted-foreground">
-                  Adding or removing an authenticator requires authenticator verification within the last 5 minutes.
+                  Adding or removing an authenticator requires passkey verification within the last five minutes.
                 </p>
               )}
             </div>

@@ -22,7 +22,7 @@ export const metadata: Metadata = { title: "Platform operations · Ghumioo", rob
 const base = "/operations/foundation";
 export default async function OperationsLayout({ children }: { children: ReactNode }) {
   const operator = await withActor(await headers(), async (client, actor) => {
-    const platform = await hasPlatformAccess(client, actor);
+    const platform = await hasPlatformAccess(client, actor, "webauthn-or-totp");
     if (operatorMfaEnabled() && !platform) return null;
     const quotations = Boolean(await quotationStaff(client, actor.id));
     const checkout = await checkoutStaff(client, actor.id);

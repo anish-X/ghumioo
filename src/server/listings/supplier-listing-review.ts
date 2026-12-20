@@ -76,17 +76,19 @@ export function submitSupplierListing(headers: Headers, organization: unknown, l
 }
 
 type ReviewRow = {
-  id: string; version: number; title: string; supplier: string; category: CategoryId; state: ListingReviewState; eligible: boolean;
+  id: string; title: string; supplier: string; category: CategoryId; state: ListingReviewState; eligible: boolean;
 };
 
 export function readListingReviewQueue(headers: Headers, selection: unknown, requestedCategory: unknown, historical = false) {
   return withActor(headers, async (client, actor) => {
     const enabled = requirePublication();
-    await requirePlatformAccess(client, actor);
+    await requirePlatformAccess(client, actor, {
+      factor: selection === undefined ? "webauthn-or-totp" : "webauthn",
+    });
     await requireUnconflictedOperator(client, actor);
     const listing = selection === undefined ? null : parse(z.uuid(), selection);
     const category = requestedCategory === undefined ? null : parse(supplierCategoryId, requestedCategory);
-    const fields = `l.id, r.version, r.content->>'title' AS title, p.business_name AS supplier,
+    const fields = `l.id, r.content->>'title' AS title, p.business_name AS supplier,
       l.category_id AS category, r.state, (o.status = 'active' AND p.verification_status = 'verified'
         AND p.eligibility_status = 'eligible' AND a.status = 'approved' AND a.organization_id = o.id
         AND a.version = r.application_version AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(
@@ -105,8 +107,8 @@ export function readListingReviewQueue(headers: Headers, selection: unknown, req
       `SELECT ${fields} ${source} AND ($3::text IS NULL OR l.category_id = $3)
        ORDER BY (r.state = 'submitted') DESC, l.updated_at DESC, l.id LIMIT 100`, [enabled, actor.id, category, historical, today],
     );
-    const selected = listing ? (await client.query<ReviewRow & { content: unknown }>(
-      `SELECT ${fields}, r.content ${source} AND l.id = $3`, [enabled, actor.id, listing, historical, today],
+    const selected = listing ? (await client.query<ReviewRow & { version: number; content: unknown }>(
+      `SELECT ${fields}, r.version, r.content ${source} AND l.id = $3`, [enabled, actor.id, listing, historical, today],
     )).rows[0] : undefined;
     if (listing && !selected) throw new FoundationError("missing", "This listing review is unavailable.");
     return { rows, enabled, category, selected: selected && { ...selected, content: reviewContent(selected.category, selected.content) } };
@@ -116,7 +118,7 @@ export function readListingReviewQueue(headers: Headers, selection: unknown, req
 export function reviewSupplierListing(headers: Headers, listing: unknown, expected: unknown, decision: unknown, input: unknown) {
   return withActor(headers, async (client, actor) => {
     const enabled = requirePublication();
-    await requirePlatformAccess(client, actor, { assurance: "recent" });
+    await requirePlatformAccess(client, actor, { assurance: "recent", factor: "webauthn" });
     const listingId = parse(z.uuid(), listing);
     const reviewVersion = parse(version, expected);
     const action = parse(reviewAction, decision);

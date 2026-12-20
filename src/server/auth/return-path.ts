@@ -3,6 +3,8 @@ import { z } from "zod";
 import { charterQuotationHref, readCharterQuotation } from "@/features/catalogue/charters/quotation";
 import { charterPlaces, charterServices } from "@/server/listings/charters";
 import { editablePage, websiteContentPath } from "@/features/editorial/contract";
+import { supplierCategoryId } from "@/features/listings/supplier-listing";
+import type { OperatorFactorRequirement } from "./authorization";
 
 import { matchingPath } from "@/features/opportunities/contract";
 import { maxQuotationVersions } from "@/features/quotations/contract";
@@ -15,7 +17,7 @@ const supplierPath = /^\/(?:partners\/application|operations\/foundation\/suppli
 const organizationPath = /^\/account\/organizations\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 const uuidSegment = "[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}";
-const operationsPaths = new RegExp(`^/operations/foundation/(?:travel-requests|grants|geographic-matching|notifications|supplier-organizations(?:/${uuidSegment})?|supplier-phone|tour-listings|users|activity|acceptance|payment-orders|quotations(?:/${uuidSegment})?)$`, "i");
+const operationsPaths = new RegExp(`^/operations/foundation/(?:travel-requests|grants|geographic-matching|notifications|supplier-organizations(?:/${uuidSegment})?|supplier-phone|tour-listings|users|activity|acceptance|payment-orders|quotations(?:/(?:${uuidSegment}|packages))?)$`, "i");
 const supplierWorkspaceSection = new RegExp(`^/supplier/${uuidSegment}/(?:business|quotations|notifications|operating-locations|listings)$`, "i");
 const requestPath = new RegExp(`^/account/travel-requests/${uuidSegment}(?:/edit|/revision|/review|/checkout(?:/${uuidSegment})?|/quotations)?$`, "i");
 const quotationPath = new RegExp(`^/account/travel-requests/(${uuidSegment})/(?:package-quotations|quotations/(${uuidSegment})/([1-9]\\d?))$`);
@@ -33,6 +35,15 @@ function internalUrl(value: unknown) {
 export function safeReturnPath(value: unknown) {
   const url = internalUrl(value);
   if (!url) return "/account";
+  if (url.pathname === "/operations/foundation/tour-listings") {
+    const query = new URLSearchParams();
+    const category = supplierCategoryId.safeParse(url.searchParams.get("category"));
+    const listing = z.uuid().safeParse(url.searchParams.get("listing"));
+    if (url.searchParams.getAll("view").join(",") === "history") query.set("view", "history");
+    if (category.success && url.searchParams.getAll("category").length === 1) query.set("category", category.data);
+    if (listing.success && url.searchParams.getAll("listing").length === 1) query.set("listing", listing.data);
+    return query.size ? `${url.pathname}?${query}` : url.pathname;
+  }
   if (url.pathname === websiteContentPath) return url.pathname;
   if (url.pathname.startsWith(websiteContentPath + "/")) {
     const [target, preview, version, ...extra] = url.pathname.slice(websiteContentPath.length + 1).split("/");
@@ -90,9 +101,12 @@ export function safeOperatorReturnPath(value: unknown) {
   return destination;
 }
 
-export function operatorSecurityLink(next: unknown, reason: "required" | "recent" = "required") {
+export function operatorSecurityLink(
+  next: unknown, reason: "required" | "recent" = "required", factor: OperatorFactorRequirement = "webauthn",
+) {
   const params = new URLSearchParams({ operator: reason === "recent" ? "recent" : "1" });
   const destination = safeOperatorReturnPath(next);
   if (destination) params.set("next", destination);
+  if (factor === "webauthn-or-totp") params.set("factor", "either");
   return `/account/security?${params}`;
 }

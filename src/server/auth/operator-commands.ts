@@ -159,8 +159,9 @@ export function readOperatorSecurity(headers: Headers) {
     const assurance = await readOperatorAssurance(client, operator);
     const totpEnrolled = await hasTotp(client, actor, operator);
     return {
-      verified: Boolean(assurance),
+      verified: Boolean(assurance && assurance.factor !== "recovery"),
       recent: Boolean(assurance?.recent),
+      factor: assurance?.factor ?? null,
       assuranceExpiresAt: assurance?.expiresAt ?? null,
       recommendedMinimum: recommendedOperatorCredentials,
       maximum: maxOperatorCredentials,
@@ -191,7 +192,7 @@ export function executeOperatorCommand(headers: Headers, command: OperatorComman
         const authorizationId = command.code && !hasFactor
           ? await enrollmentAuthorization(client, actor, operator, command.code) : undefined;
         if (!hasFactor && !authorizationId) return denied;
-        if (hasFactor && !await operatorAssurance(client, operator, "recent", enrolled.length ? "webauthn" : "totp")) return reverify;
+        if (hasFactor && !await operatorAssurance(client, operator, "recent", "webauthn")) return reverify;
         const options = await generateRegistrationOptions({
           rpName: "Ghumioo", rpID: operator.rpId, userID: new Uint8Array(userHandle(actor)),
           userName: actor.email, userDisplayName: actor.name, timeout: challengeSeconds * 1000,
@@ -218,7 +219,7 @@ export function executeOperatorCommand(headers: Headers, command: OperatorComman
         const enrolled = await credentials(client, actor, operator, true);
         const hasFactor = enrolled.length > 0 || await hasTotp(client, actor, operator);
         if (enrolled.length >= maxOperatorCredentials || Boolean(ceremony.authorizationId) === hasFactor) return denied;
-        if (!ceremony.authorizationId && !await operatorAssurance(client, operator, "recent", enrolled.length ? "webauthn" : "totp")) return reverify;
+        if (!ceremony.authorizationId && !await operatorAssurance(client, operator, "recent", "webauthn")) return reverify;
         if (!topLevel(command.credential.response.clientDataJSON)) return invalid;
         const result = await verifyRegistrationResponse({
           response: command.credential, ...verification(operator, ceremony), expectedType: "webauthn.create",

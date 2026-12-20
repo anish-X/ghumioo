@@ -22,6 +22,7 @@ export class FoundationError extends Error {
       | "contact_verification_required",
     message: string,
     readonly reason?: "required" | "recent",
+    readonly factor?: OperatorFactorRequirement,
   ) {
     super(message);
   }
@@ -34,7 +35,9 @@ export interface Actor {
 }
 
 export type OperatorAssuranceLevel = "current" | "recent";
-export type PlatformAccessOptions = { assurance?: OperatorAssuranceLevel };
+export type OperatorFactorRequirement = "webauthn" | "webauthn-or-totp";
+export type PlatformAccessOptions = { assurance?: OperatorAssuranceLevel; factor?: OperatorFactorRequirement };
+type OperatorFactor = "webauthn" | "totp" | "recovery";
 
 const actorSessions = new WeakMap<Actor, {
   client: PoolClient;
@@ -128,13 +131,12 @@ export type OperatorIdentity = NonNullable<Awaited<ReturnType<typeof currentOper
 export async function readOperatorAssurance(
   client: PoolClient,
   operator: OperatorIdentity,
-  method?: "webauthn" | "totp",
 ) {
   const dual = operator.mode !== "fixture" && operator.totp;
-  if (!dual && method === "totp") return;
   const params: unknown[] = [operator.sessionId, operator.grantId, operator.generation];
-  const { rows: [assurance] } = await client.query<{ expiresAt: Date; recent: boolean }>(
+  const { rows: [assurance] } = await client.query<{ expiresAt: Date; recent: boolean; factor: OperatorFactor }>(
     dual ? `SELECT a.expires_at AS "expiresAt",
+               CASE WHEN a.recovery THEN 'recovery' WHEN w.id IS NOT NULL THEN 'webauthn' ELSE 'totp' END AS factor,
                NOT a.recovery AND a.verified_at > clock_timestamp() - interval '5 minutes' AS recent
              FROM operator_assurance a
              LEFT JOIN operator_credential w ON w.id = a.credential_id
@@ -142,15 +144,14 @@ export async function readOperatorAssurance(
             WHERE a.session_id = $1 AND a.grant_id = $2 AND a.auth_generation = $3
               AND a.expires_at > clock_timestamp()
               AND (a.verification_origin IS NULL OR a.verification_origin = $4)
-              AND ((w.id IS NOT NULL AND w.revoked_at IS NULL AND $6 IS DISTINCT FROM 'totp')
-                OR (t.id IS NOT NULL AND t.revoked_at IS NULL AND t.origin = $4 AND t.key_id = ANY($5::text[])
-                    AND $6 IS DISTINCT FROM 'webauthn'))`
-      : `SELECT a.expires_at AS "expiresAt",
+              AND ((w.id IS NOT NULL AND w.revoked_at IS NULL)
+                OR (t.id IS NOT NULL AND t.revoked_at IS NULL AND t.origin = $4 AND t.key_id = ANY($5::text[])))`
+      : `SELECT a.expires_at AS "expiresAt", 'webauthn' AS factor,
                 a.verified_at > clock_timestamp() - interval '5 minutes' AS recent
            FROM operator_assurance a JOIN operator_credential c ON c.id = a.credential_id
           WHERE a.session_id = $1 AND a.grant_id = $2 AND a.auth_generation = $3
             AND c.revoked_at IS NULL AND a.expires_at > clock_timestamp()`,
-    dual ? [...params, operator.origin.origin, [...(readOperatorTotpKeys(process.env.OPERATOR_TOTP_KEYS)?.keys() ?? [])], method ?? null]
+    dual ? [...params, operator.origin.origin, [...(readOperatorTotpKeys(process.env.OPERATOR_TOTP_KEYS)?.keys() ?? [])]]
       : params,
   );
   return assurance;
@@ -160,15 +161,16 @@ export async function operatorAssurance(
   client: PoolClient,
   operator: OperatorIdentity,
   level: OperatorAssuranceLevel = "current",
-  method?: "webauthn" | "totp",
+  factor: OperatorFactorRequirement = "webauthn",
 ) {
-  const assurance = await readOperatorAssurance(client, operator, method);
-  return Boolean(assurance && (level === "current" || assurance.recent));
+  const assurance = await readOperatorAssurance(client, operator);
+  return Boolean(assurance && (level === "current" || assurance.recent) &&
+    (assurance.factor === "webauthn" || (factor === "webauthn-or-totp" && assurance.factor === "totp")));
 }
 
-export async function hasPlatformAccess(client: PoolClient, actor: Actor) {
+export async function hasPlatformAccess(client: PoolClient, actor: Actor, factor?: OperatorFactorRequirement) {
   const operator = await currentOperator(client, actor);
-  return Boolean(operator && (operator.mode === "fixture" || await operatorAssurance(client, operator, "current")));
+  return Boolean(operator && (operator.mode === "fixture" || await operatorAssurance(client, operator, "current", factor)));
 }
 
 export async function requirePlatformAccess(
@@ -182,13 +184,17 @@ export async function requirePlatformAccess(
   const assurance = options?.assurance ?? "current";
   const operator = await currentOperator(client, actor);
   if (!operator) throw new FoundationError("forbidden", "This operation requires platform administrator access.");
-  if (operator.mode !== "fixture" && !await operatorAssurance(client, operator, assurance)) {
+  const factor = operator.mode !== "fixture" && operator.totp && options?.factor === "webauthn-or-totp"
+    ? "webauthn-or-totp" : "webauthn";
+  if (operator.mode !== "fixture" && !await operatorAssurance(client, operator, assurance, factor)) {
+    const authenticator = factor === "webauthn" ? "your passkey or security key" : "your passkey or authenticator app";
     throw new FoundationError(
       "operator_mfa",
       assurance === "recent"
-        ? "Verify your authenticator again to make this change."
-        : "Verify your authenticator to open platform operations.",
+        ? `Verify with ${authenticator} again to continue.`
+        : `Verify with ${authenticator} to continue.`,
       assurance === "recent" ? "recent" : "required",
+      factor,
     );
   }
 }

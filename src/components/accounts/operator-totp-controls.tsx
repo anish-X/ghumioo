@@ -14,17 +14,17 @@ const messages: Record<string, string> = {
   CHALLENGE_UNAVAILABLE: "This setup has expired or was replaced. Start setup again.",
   ENROLLMENT_UNAVAILABLE: "Setup is unavailable. Check your enrollment code or request a new one from the platform owner.",
   RATE_LIMITED: "Too many attempts. Wait before trying again.",
-  RECENT_VERIFICATION_REQUIRED: "Verify the required authenticator again before changing your security settings.",
+  RECENT_VERIFICATION_REQUIRED: "Verify with your passkey or security key before changing your security settings.",
   VERIFICATION_FAILED: "The code could not be verified. Check it or wait for a fresh code and try again.",
 };
 const disabledMessage = "The request could not be completed. Try again.";
 
-export function OperatorTotpControls({ enrolled, hasPasskey, recent, verified, prompt, next }: {
+export function OperatorTotpControls({ enrolled, hasPasskey, passkeyRecent, verified, passkeyRequired, next }: {
   enrolled: boolean;
   hasPasskey: boolean;
-  recent: boolean;
+  passkeyRecent: boolean;
   verified: boolean;
-  prompt?: "required" | "recent";
+  passkeyRequired: boolean;
   next: string | null;
 }) {
   const router = useRouter();
@@ -72,7 +72,7 @@ export function OperatorTotpControls({ enrolled, hasPasskey, recent, verified, p
         return;
       }
       if (operation === "totp-verify") {
-        const destination = sanitizeOperatorDestination(next);
+        const destination = passkeyRequired ? null : sanitizeOperatorDestination(next);
         if (destination) {
           window.location.assign(destination);
           return;
@@ -82,7 +82,7 @@ export function OperatorTotpControls({ enrolled, hasPasskey, recent, verified, p
       if (operation === "totp-cancel") return;
       if (Array.isArray(body.recoveryCodes)) setCodes(body.recoveryCodes);
       setFeedback({ message: operation === "totp-recover"
-        ? "Recovery code accepted. Use your authenticator app or a passkey for sensitive actions."
+        ? "Recovery code accepted for account security. Verify with an enrolled authenticator to open platform operations."
         : operation === "totp-revoke"
           ? "Authenticator app removed. Verify again with your passkey."
           : operation === "totp-verify"
@@ -115,9 +115,8 @@ export function OperatorTotpControls({ enrolled, hasPasskey, recent, verified, p
         <h2 id="totp-heading" className="text-section-title font-title">Administrator authenticator app</h2>
         <p className="text-label text-muted-foreground">
           {enrolled ? "Authenticator app enrolled." : "Set up Google Authenticator, Microsoft Authenticator or another compatible app."}
-          {" "}Verification lasts up to 30 minutes. Sensitive actions require verification within five minutes.
+          {" "}App verification opens routine summaries for up to 30 minutes.
         </p>
-        {prompt === "recent" && !recent && <p role="status" className="text-label font-medium">Verify again to complete the requested action.</p>}
       </div>
       <div className="space-y-4 rounded-xl border bg-card p-4 sm:p-5" aria-busy={busy}>
         {codes.length > 0 ? (
@@ -151,7 +150,7 @@ export function OperatorTotpControls({ enrolled, hasPasskey, recent, verified, p
               onSubmit={(event) => submit(event, recovery ? "totp-recover" : "totp-verify")}>
               <label htmlFor={inputId} className="block text-label font-semibold">{recovery ? "Recovery code" : "Six-digit authenticator code"}</label>
               {recovery && <p id={inputId + "-hint"} className="text-label text-muted-foreground">
-                Enter a saved code including its hyphens. Verify with your app or passkey for sensitive actions.
+                Enter a saved code including its hyphens. Recovery codes are for account security.
               </p>}
               <Input id={inputId} name="code" required maxLength={recovery ? 35 : 6}
                 inputMode={recovery ? "text" : "numeric"} autoComplete={recovery ? "off" : "one-time-code"}
@@ -162,7 +161,7 @@ export function OperatorTotpControls({ enrolled, hasPasskey, recent, verified, p
                 <Button type="button" variant="outline" disabled={busy} onClick={() => { setRecovery(!recovery); setFeedback(null); }}>
                   {recovery ? "Use authenticator app" : "Use a recovery code"}
                 </Button>
-                {verified && ((prompt !== "recent" && !next) || (next && (prompt !== "recent" || recent))) && (
+                {verified && !passkeyRequired && (
                   <Button asChild variant="outline">
                     <PrivateLink href={sanitizeOperatorDestination(next) ?? "/operations/foundation"}>Continue to platform operations</PrivateLink>
                   </Button>
@@ -172,13 +171,14 @@ export function OperatorTotpControls({ enrolled, hasPasskey, recent, verified, p
             <details className="space-y-3 border-t pt-3">
               <summary className="focus-ring cursor-pointer rounded-md font-semibold">Manage authenticator app</summary>
               <p className="text-label text-muted-foreground">
-                Verify again to change your setup. Replacing your app revokes the old setup and signs out other devices.
-                Generating recovery codes cancels the old codes.
+                {hasPasskey ? "Verify with your passkey or security key to change your setup."
+                  : "Contact the platform owner for audited recovery to replace your app or recovery codes."}
+                {" "}Replacing your app revokes the old setup and signs out other devices. Generating recovery codes cancels the old codes.
               </p>
               <div className="flex flex-wrap gap-2">
-                <Button type="button" variant="outline" disabled={busy || !recent} onClick={() => void run("totp-begin")}>Replace app</Button>
-                <Button type="button" variant="outline" disabled={busy || !recent} onClick={() => void run("totp-regenerate")}>Regenerate recovery codes</Button>
-                {hasPasskey && <Button type="button" variant="outline" disabled={busy || !recent} onClick={() => void run("totp-revoke")}>Remove app using passkey verification</Button>}
+                <Button type="button" variant="outline" disabled={busy || !passkeyRecent} onClick={() => void run("totp-begin")}>Replace app</Button>
+                <Button type="button" variant="outline" disabled={busy || !passkeyRecent} onClick={() => void run("totp-regenerate")}>Regenerate recovery codes</Button>
+                {hasPasskey && <Button type="button" variant="outline" disabled={busy || !passkeyRecent} onClick={() => void run("totp-revoke")}>Remove app using passkey verification</Button>}
               </div>
             </details>
           </>
@@ -192,7 +192,7 @@ export function OperatorTotpControls({ enrolled, hasPasskey, recent, verified, p
         ) : (
           <div className="space-y-3">
             <p className="text-label text-muted-foreground">Verify your passkey before adding an app. Passkeys provide stronger protection against phishing.</p>
-            <Button type="button" disabled={busy || !recent} onClick={() => void run("totp-begin")}>Start app setup</Button>
+            <Button type="button" disabled={busy || !passkeyRecent} onClick={() => void run("totp-begin")}>Start app setup</Button>
           </div>
         )}
         {feedback && <p role={feedback.error ? "alert" : "status"} className={feedback.error ? "text-label text-destructive" : "text-label"}>{feedback.message}</p>}

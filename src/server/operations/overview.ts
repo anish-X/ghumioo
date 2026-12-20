@@ -1,5 +1,5 @@
 import "server-only";
-import { requirePlatformAccess, withActor } from "@/server/auth/authorization";
+import { hasPlatformAccess, requirePlatformAccess, withActor } from "@/server/auth/authorization";
 import { testOpportunityAccessEnabled } from "@/server/opportunities/policy";
 import { activeMatchingRuntime } from "@/server/geographic-matching/policy";
 import { hasGeographicOperator } from "@/server/geographic-matching/workspaces";
@@ -7,7 +7,7 @@ import { quotationQueueCounts } from "@/server/quotations/oversight";
 
 export function operationsOverview(headers: Headers) {
   return withActor(headers, async (client, actor) => {
-    await requirePlatformAccess(client, actor);
+    await requirePlatformAccess(client, actor, { factor: "webauthn-or-totp" });
     const { rows: [suppliers] } = await client.query<{ organizations: number; verificationPending: number; ineligible: number }>(
       `SELECT count(*)::int AS organizations,
          count(*) FILTER (WHERE verification_status = 'pending')::int AS "verificationPending",
@@ -34,7 +34,7 @@ export function operationsOverview(headers: Headers) {
         JOIN travel_request r ON (r.id, r.revision) = (j.request_id, j.request_revision)
        WHERE r.status = 'submitted' AND j.status IN ('queued', 'failed') AND j.deadline > statement_timestamp()`,
     )).rows[0]?.count ?? 0 : null;
-    const quotes = await quotationQueueCounts(client, actor.id);
+    const quotes = await hasPlatformAccess(client, actor) ? await quotationQueueCounts(client, actor.id) : null;
     return { suppliers, applications, intake: intake ?? null, geographic, matchAttention, quotes };
   });
 }

@@ -217,7 +217,7 @@ test("operator completes genuine WebAuthn enrollment, step-up verification, revo
   await page.getByLabel("Account status").selectOption("suspended");
   await page.getByRole("button", { name: "Save account status" }).click();
   const recentAlert = page.getByRole("main").getByRole("alert");
-  await expect(recentAlert).toContainText("Verify your authenticator again to make this change.");
+  await expect(recentAlert).toContainText("Verify with your passkey or security key again to continue.");
   const reverifyLink = page.getByRole("main").getByRole("link", { name: "Verify your authenticator" });
   await expect(reverifyLink).toHaveAttribute(
     "href",

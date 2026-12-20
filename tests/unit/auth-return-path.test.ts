@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { authLink, safeReturnPath } from "@/server/auth/return-path";
+import { authLink, operatorSecurityLink, safeReturnPath } from "@/server/auth/return-path";
 
 vi.mock("server-only", () => ({}));
 
@@ -11,6 +11,7 @@ const packagePath = `${request}/package-quotations`;
 
 test.each([
   "/account", "/account/organizations", "/account/security", request, comparison, packagePath,
+  "/operations/foundation/quotations/packages",
   `${packagePath}?view=review`, `${comparison}/${offer}/1`, `${comparison}/${offer}/20`,
   `/account/travel-requests/${id.toUpperCase()}/quotations/${offer}/1`,
 ])("preserves the authorized route shape %s", path => {
@@ -32,4 +33,17 @@ test("removes unexpected and ambiguous quotation parameters", () => {
   expect(safeReturnPath(`${comparison}/${offer}/1?next=https://example.test/#foreign`)).toBe(`${comparison}/${offer}/1`);
   expect(safeReturnPath(`${packagePath}?view=review&view=other`)).toBe(packagePath);
   expect(safeReturnPath(`${packagePath}?view=review&next=//example.test`)).toBe(packagePath);
+});
+
+test("preserves a validated listing selection when passkey verification returns to the review page", () => {
+  const review = "/operations/foundation/tour-listings";
+  const next = `${review}?view=history&category=tours-experiences&listing=${id}`;
+  expect(safeReturnPath(next + "&next=//other.example")).toBe(next);
+  expect(safeReturnPath(review + "?view=foreign&category=wrong&listing=wrong")).toBe(review);
+  expect(safeReturnPath(next + `&listing=${offer}`)).toBe(`${review}?view=history&category=tours-experiences`);
+  const restricted = new URL(operatorSecurityLink(next, "recent"), "https://example.test");
+  expect(restricted.searchParams.get("next")).toBe(next);
+  expect(restricted.searchParams.has("factor")).toBe(false);
+  const summary = new URL(operatorSecurityLink(review, "required", "webauthn-or-totp"), "https://example.test");
+  expect(summary.searchParams.get("factor")).toBe("either");
 });

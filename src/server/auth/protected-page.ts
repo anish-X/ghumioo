@@ -11,7 +11,7 @@ export async function protectedPage<T>(result: Promise<T>, next: string) {
       if (error.code === "unauthenticated") redirect(authLink("/login", next));
       if (error.code === "operator_mfa") {
         if (safeReturnPath(next) === "/account/security") notFound();
-        redirect(operatorSecurityLink(next, error.reason ?? "required"));
+        redirect(operatorSecurityLink(next, error.reason ?? "required", error.factor));
       }
       if (["missing", "invalid", "forbidden"].includes(error.code)) notFound();
     }

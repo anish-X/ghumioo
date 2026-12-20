@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { generateKeyPairSync, randomUUID } from "node:crypto";
+import { copyFile, mkdir, rm } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { POST as authRoutePost } from "@/app/api/auth/[...all]/route";
 import { readProfile } from "@/server/accounts/profile";
@@ -8,11 +9,23 @@ import { database } from "@/server/database/connection";
 import { readGeographicOperations, revokeFixtureLocation } from "@/server/geographic-matching/workspaces";
 import { operationsOverview } from "@/server/operations/overview";
 import { createSupplierOrganization, platformDirectory, readPlatformSupplier, reviewSupplier, setAccountStatus, setOrganizationStatus } from "@/server/organizations/administration";
-import { readInternalQuotation, readQuotationOversight } from "@/server/quotations/oversight";
+import { changeQuotationOversight, readInternalQuotation, readQuotationOversight } from "@/server/quotations/oversight";
+import { readCheckoutOversight } from "@/server/checkout/orders";
+import { homeDefaults } from "@/features/editorial/contract";
+import { releaseEditorialRevision, saveEditorialDraft } from "@/server/editorial/content";
+import { saveSupplierListingDraft } from "@/server/listings/supplier-drafts";
+import { readListingReviewQueue, reviewSupplierListing, submitSupplierListing } from "@/server/listings/supplier-listing-review";
+import { supplierCatalogueIdentity } from "@/features/listings/supplier-listing";
+import { readOperatorNotificationDashboard, readOperatorNotificationJobDetail } from "@/server/notifications/diagnostics";
+import { resolveAmbiguousNotification } from "@/server/notifications/worker";
+import { createOpportunityGrant, revokeOpportunityGrant } from "@/server/opportunities/operations";
 import { changeApplicantApplication, createApplication, listReviewApplications, readReviewApplication, reviewApplication, saveApplication } from "@/server/supplier-onboarding/applications";
+import { openSupplierDocument, readSupplierDocuments, reviewSupplierDocument } from "@/server/supplier-onboarding/documents";
+import { confirmSupplierVoiceCall, readSupplierVoiceCall, requestSupplierVoiceCode } from "@/server/supplier-onboarding/voice-verification";
 import { blankApplication } from "@/features/supplier-onboarding/application";
 import { fixtureAddress, fixturePassword, startFoundation } from "../support/foundation";
 import { fixtureTotpCode } from "../support/operator-totp";
+import { approveFixtureSupplier, fixtureUserId } from "../support/opportunities";
 import { buildAuthenticationResponse, buildRegistrationResponse, createSoftwareAuthenticator, type SoftwareAuthenticatorKey } from "../support/webauthn-authenticator";
 
 let app: Awaited<ReturnType<typeof startFoundation>>;
@@ -888,26 +901,42 @@ test("TOTP confirmation, six-digit verification and recovery codes survive concu
   const passwordOnly = hostSession(sessions[verified.findIndex((result) => !result.ok)]!);
   await expect(operationsOverview(passwordOnly)).rejects.toMatchObject({ code: "operator_mfa" });
   await expect(operationsOverview(assured)).resolves.toBeDefined();
-  await expect(setAccountStatus(assured, { email: customer.email, status: "suspended" })).resolves.toBeUndefined();
+  await expect(setAccountStatus(assured, { email: customer.email, status: "suspended" }))
+    .rejects.toMatchObject({ code: "operator_mfa", factor: "webauthn", reason: "recent" });
+  expect((await operatorApi(assured, { operation: "begin-registration" })).status).toBe(400);
+  expect((await operatorApi(assured, { operation: "totp-begin" })).status).toBe(400);
+  expect((await operatorApi(assured, { operation: "totp-regenerate" })).status).toBe(400);
+  expect((await operatorApi(assured, { operation: "totp-revoke" })).status).toBe(400);
+
+  const enabled = process.env.GHUMIOO_LOCAL_OPERATOR_TOTP;
+  const keyring = process.env.OPERATOR_TOTP_KEYS;
+  try {
+    vi.stubEnv("GHUMIOO_LOCAL_OPERATOR_TOTP", "false");
+    await expect(operationsOverview(assured)).rejects.toMatchObject({ code: "operator_mfa" });
+    expect((await operatorApi(assured, attempt)).status).toBe(403);
+    vi.stubEnv("GHUMIOO_LOCAL_OPERATOR_TOTP", enabled);
+    vi.stubEnv("OPERATOR_TOTP_KEYS", "invalid");
+    await expect(operationsOverview(assured)).rejects.toMatchObject({ code: "operator_mfa" });
+    expect((await operatorApi(assured, attempt)).status).toBe(403);
+  } finally {
+    vi.stubEnv("GHUMIOO_LOCAL_OPERATOR_TOTP", enabled);
+    vi.stubEnv("OPERATOR_TOTP_KEYS", keyring);
+  }
 
   const firstRecovery = { operation: "totp-recover", code: enrolled.recoveryCodes[0] };
   const recoverySessions = [passwordOnly, hostSession(third)];
   const recovered = await Promise.all(recoverySessions.map((session) => operatorApi(session, firstRecovery)));
   expect(recovered.map((result) => result.status).sort()).toEqual([200, 400]);
   const recoveredSession = recoverySessions[recovered.findIndex((result) => result.ok)]!;
-  await expect(operationsOverview(recoveredSession)).resolves.toBeDefined();
+  expect(await readOperatorSecurity(recoveredSession)).toMatchObject({ verified: false, factor: "recovery" });
+  await expect(operationsOverview(recoveredSession)).rejects.toMatchObject({ code: "operator_mfa" });
   await expect(setAccountStatus(recoveredSession, { email: customer.email, status: "active" })).rejects.toMatchObject({ reason: "recent" });
   for (const operation of ["totp-begin", "totp-regenerate", "totp-revoke", "begin-registration"]) {
     expect((await operatorApi(recoveredSession, { operation })).status).toBe(400);
   }
-  const regenerated = await operatorApi(assured, { operation: "totp-regenerate" });
-  expect(regenerated.status).toBe(200);
-  await expect(operationsOverview(recoveredSession)).rejects.toMatchObject({ code: "operator_mfa" });
-  expect((await operatorApi(passwordOnly, { operation: "totp-recover", code: enrolled.recoveryCodes[1] })).status).toBe(400);
-  expect((await operatorApi(assured, { operation: "totp-revoke" })).status).toBe(400);
   const events = await app.admin.query("SELECT action, metadata FROM audit_event WHERE actor_id = $1 AND action LIKE 'operator.totp%'", [operator.id]);
   expect(events.rows.map(({ action }) => action).sort()).toEqual([
-    "operator.totp_enrolled", "operator.totp_recovery_regenerated", "operator.totp_recovery_used", "operator.totp_verified",
+    "operator.totp_enrolled", "operator.totp_recovery_used", "operator.totp_verified",
   ]);
   expect(events.rows.every(({ metadata }) => Object.keys(metadata).length === 0)).toBe(true);
 
@@ -927,6 +956,13 @@ test("TOTP confirmation, six-digit verification and recovery codes survive concu
   const counts = await app.admin.query(`SELECT count(*)::int AS count FROM operator_totp_recovery r JOIN operator_totp_credential c
     ON c.id = r.credential_id WHERE c.user_id = $1`, [operator.id]);
   expect(counts.rows[0]?.count).toBe(0);
+
+  const passkeyCode = runOperatorCli(["recover", operator.email, `--confirm-recover=${operator.email}`]);
+  const ownerAuthorized = (await app.signIn(operator.email, app.newIp())).session;
+  const passkey = await enrollAuthenticator(ownerAuthorized, { code: passkeyCode });
+  await authenticateSession(ownerAuthorized, passkey);
+  await expect(setAccountStatus(hostSession(ownerAuthorized), { email: customer.email, status: "suspended" })).resolves.toBeUndefined();
+  await expect(setAccountStatus(hostSession(ownerAuthorized), { email: customer.email, status: "active" })).resolves.toBeUndefined();
 });
 
 test("WebAuthn can add and revoke TOTP with recent passkey assurance and prior credentials stay in history", async () => {
@@ -936,11 +972,20 @@ test("WebAuthn can add and revoke TOTP with recent passkey assurance and prior c
   await authenticateSession(operator.session, key);
   const setup = await beginTotp(operator.session);
   const now = Math.floor(Date.now() / 30_000);
-  expect((await operatorApi(operator.session, { operation: "totp-confirm", enrollmentId: setup.enrollmentId,
-    code: fixtureTotpCode(setup.setupKey, now - 1) })).status).toBe(200);
+  const enrolled = await operatorApi(operator.session, { operation: "totp-confirm", enrollmentId: setup.enrollmentId,
+    code: fixtureTotpCode(setup.setupKey, now - 1) });
+  expect(enrolled.status).toBe(200);
+  const { recoveryCodes } = await enrolled.json() as { recoveryCodes: string[] };
   await expect(operationsOverview(hostSession(operator.session))).rejects.toMatchObject({ code: "operator_mfa" });
   expect((await operatorApi(operator.session, { operation: "totp-verify", code: fixtureTotpCode(setup.setupKey, now) })).status).toBe(200);
   const otherSession = (await app.signIn(operator.email, app.newIp())).session;
+  expect((await operatorApi(otherSession, { operation: "totp-recover", code: recoveryCodes[0] })).status).toBe(200);
+  expect((await operatorApi(operator.session, { operation: "totp-begin" })).status).toBe(400);
+  expect((await operatorApi(operator.session, { operation: "totp-regenerate" })).status).toBe(400);
+  await authenticateSession(operator.session, key);
+  expect((await operatorApi(operator.session, { operation: "totp-regenerate" })).status).toBe(200);
+  expect((await readOperatorSecurity(hostSession(otherSession))).factor).toBeNull();
+  expect((await operatorApi(otherSession, { operation: "totp-recover", code: recoveryCodes[1] })).status).toBe(400);
   const replacement = await beginTotp(operator.session);
   expect((await operatorApi(operator.session, { operation: "totp-confirm", enrollmentId: replacement.enrollmentId,
     code: fixtureTotpCode(replacement.setupKey, now) })).status).toBe(200);
@@ -953,3 +998,247 @@ test("WebAuthn can add and revoke TOTP with recent passkey assurance and prior c
   const { rows } = await app.admin.query("SELECT revoked_at IS NOT NULL AS revoked FROM operator_totp_credential WHERE user_id = $1", [operator.id]);
   expect(rows).toEqual([{ revoked: true }, { revoked: true }]);
 });
+
+async function dualFactorSessions() {
+  const operator = await provisionGrantedOperator();
+  const key = await enrollAuthenticator(operator.session, { code: runOperatorCli(["enroll", operator.email]) });
+  await authenticateSession(operator.session, key);
+  const setup = await beginTotp(operator.session);
+  const step = Math.floor(Date.now() / 30_000);
+  const confirmation = await operatorApi(operator.session, { operation: "totp-confirm",
+    enrollmentId: setup.enrollmentId, code: fixtureTotpCode(setup.setupKey, step - 1) });
+  expect(confirmation.status).toBe(200);
+  const { recoveryCodes } = await confirmation.json() as { recoveryCodes: string[] };
+  const [appSession, recoverySession] = await Promise.all([
+    app.signIn(operator.email, app.newIp()), app.signIn(operator.email, app.newIp()),
+  ]);
+  expect((await operatorApi(appSession.session, { operation: "totp-verify", code: fixtureTotpCode(setup.setupKey) })).status).toBe(200);
+  expect((await operatorApi(recoverySession.session, { operation: "totp-recover", code: recoveryCodes[0] })).status).toBe(200);
+  await authenticateSession(operator.session, key);
+  return { operator, key, webauthn: hostSession(operator.session), totp: hostSession(appSession.session), recovery: hostSession(recoverySession.session) };
+}
+
+test("supplier voice authorizes the exact proof with recent WebAuthn and leaves denied attempts untouched", async () => {
+  const { operator, key, webauthn, totp, recovery } = await dualFactorSessions();
+  const [applicant, other] = await Promise.all([
+    app.provision(undefined, undefined, {}, { verifyPhone: false }),
+    app.provision(undefined, undefined, {}, { verifyPhone: false }),
+  ]);
+  const [application, otherApplication, selfApplication] = await Promise.all([
+    createApplication(applicant.session), createApplication(other.session), createApplication(webauthn),
+  ]);
+  const nomination = "GHUMIOO_SUPPLIER_VOICE_PILOT_APPLICATION_ID";
+  const previous = process.env[nomination];
+  vi.stubEnv(nomination, application);
+  try {
+    await expect(requestSupplierVoiceCode(other.session, application)).rejects.toMatchObject({ code: "missing" });
+    const code = await requestSupplierVoiceCode(applicant.session, application);
+    const call = await readSupplierVoiceCall(webauthn);
+    expect(call).toMatchObject({ state: "pending", phone: applicant.phone });
+    if (call?.state !== "pending") throw new Error("Expected pending fixture voice proof.");
+    const proof = { challenge: call.id, code, called: "on" };
+    const auditCount = () => app.admin.query(
+      "SELECT action FROM audit_event WHERE resource_id = $1 ORDER BY id", [call.id],
+    ).then(result => result.rows);
+    const originalAudit = await auditCount();
+
+    for (const session of [totp, recovery, hostSession((await app.signIn(operator.email, app.newIp())).session)]) {
+      await expect(readSupplierVoiceCall(session)).rejects.toMatchObject({ code: "operator_mfa", factor: "webauthn" });
+      await expect(confirmSupplierVoiceCall(session, proof)).rejects.toMatchObject({ code: "operator_mfa", factor: "webauthn" });
+    }
+    await app.admin.query(`UPDATE operator_assurance SET verified_at = now() - interval '6 minutes', expires_at = now() + interval '23 minutes'
+      WHERE user_id = $1 AND credential_id IS NOT NULL`, [operator.id]);
+    await expect(confirmSupplierVoiceCall(webauthn, proof)).rejects.toMatchObject({ code: "operator_mfa", reason: "recent" });
+    await authenticateSession(webauthn, key);
+
+    const applicantId = await userIdFor(applicant.email);
+    const otherId = await userIdFor(other.email);
+    const organization = await approveFixtureSupplier(app.admin, otherId, "Voice conflict fixture", [
+      { category: "transport", destinations: ["pokhara"] },
+    ]);
+    await app.admin.query("INSERT INTO organization_membership (organization_id, user_id, role) VALUES ($1, $2, 'member')",
+      [organization, operator.id]);
+    await expect(readSupplierVoiceCall(webauthn)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(confirmSupplierVoiceCall(webauthn, proof)).rejects.toMatchObject({ code: "forbidden" });
+    await app.admin.query("DELETE FROM organization_membership WHERE organization_id = $1 AND user_id = $2", [organization, operator.id]);
+
+    for (const wrongNomination of [otherApplication, selfApplication]) {
+      vi.stubEnv(nomination, wrongNomination);
+      expect(await readSupplierVoiceCall(webauthn)).toBeNull();
+      await expect(confirmSupplierVoiceCall(webauthn, proof)).rejects.toMatchObject({ code: "missing" });
+    }
+    vi.stubEnv(nomination, application);
+    await expect(confirmSupplierVoiceCall(webauthn, { ...proof, challenge: randomUUID() })).rejects.toMatchObject({ code: "missing" });
+    expect((await app.admin.query(`SELECT c.status, c.attempts, p.phone_verified_at AS verified
+      FROM phone_verification_challenge c JOIN user_contact p USING (user_id) WHERE c.id = $1 AND p.user_id = $2`,
+    [call.id, applicantId])).rows).toEqual([{ status: "active", attempts: 0, verified: null }]);
+    expect(await auditCount()).toEqual(originalAudit);
+    await expect(confirmSupplierVoiceCall(webauthn, proof)).resolves.toBeNull();
+    expect(await readSupplierVoiceCall(webauthn)).toEqual({ state: "verified" });
+  } finally {
+    vi.stubEnv(nomination, previous);
+  }
+}, 45_000);
+
+test("listing summaries allow TOTP while exact revisions and decisions require WebAuthn", async () => {
+  const { operator, webauthn, totp, recovery } = await dualFactorSessions();
+  const [owner, outsider] = await Promise.all([app.provision(), app.provision()]);
+  const organization = await approveFixtureSupplier(app.admin, await fixtureUserId(app.admin, owner.email), "Listing factor fixture", [
+    { category: "tours-experiences", destinations: ["pokhara"] },
+  ]);
+  const listing = randomUUID();
+  const photo = "/images/supplier-tours/operator-factor-fixture.webp";
+  const enabled = process.env.GHUMIOO_SUPPLIER_TOURS_ENABLED;
+  vi.stubEnv("GHUMIOO_SUPPLIER_TOURS_ENABLED", "true");
+  await mkdir("public/images/supplier-tours", { recursive: true });
+  await copyFile("src/data/fixtures/listings/bhaktapur-pottery.webp", `public${photo}`);
+  try {
+    const draft = {
+      title: "Synthetic factor policy tour", description: "A synthetic walk through the listing review workflow.",
+      destination: "pokhara", priceNpr: "1500", dates: [new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10)],
+      photos: [{ src: photo, alt: "Synthetic fixture photo" }], durationMinutes: "120", maxGuests: "5", activity: "scenic",
+      meetingPoint: "Public trail entrance", itinerary: "Guided fixture walk", inclusions: "Local guide", exclusions: "Meals",
+    };
+    const otherOrg = await approveFixtureSupplier(app.admin, await userIdFor(outsider.email), "Separate listing tenant", [
+      { category: "tours-experiences", destinations: ["pokhara"] },
+    ]);
+    await saveSupplierListingDraft(owner.session, organization, listing, 0, "tours-experiences", draft);
+    await expect(submitSupplierListing(outsider.session, organization, listing, 1)).rejects.toMatchObject({ code: "missing" });
+    await expect(submitSupplierListing(outsider.session, otherOrg, listing, 1)).rejects.toMatchObject({ code: "conflict" });
+    await submitSupplierListing(owner.session, organization, listing, 1);
+    const path = supplierCatalogueIdentity("tours-experiences", listing, draft.title);
+    await app.restart();
+    const visible = async () => (await fetch(app.baseURL + `/listings/${path.id}/${path.slug}`)).status;
+    const reviewPath = "/operations/foundation/tour-listings";
+    const requestReview = (session: Headers, path: string) =>
+      fetch(app.baseURL + path, { headers: session, redirect: "manual" });
+    const queue = await requestReview(totp, reviewPath);
+    expect(queue.status).toBe(200);
+    const queueHtml = await queue.text();
+    expect(queueHtml).toContain(draft.title);
+    expect(queueHtml).not.toContain(draft.itinerary);
+    const detailPath = `${reviewPath}?listing=${listing}`;
+    const blocked = await requestReview(totp, detailPath);
+    expect(blocked.status).toBe(307);
+    expect(new URL(blocked.headers.get("location")!, app.baseURL).searchParams.get("next")).toBe(detailPath);
+    expect(await (await requestReview(webauthn, detailPath)).text()).toContain(draft.itinerary);
+    const summary = await readListingReviewQueue(totp, undefined, "tours-experiences");
+    expect(summary.selected).toBeUndefined();
+    expect(summary.rows.find(row => row.id === listing)).toEqual({
+      id: listing, title: draft.title, supplier: "Listing factor fixture", category: "tours-experiences", eligible: true, state: "submitted",
+    });
+    await expect(readListingReviewQueue(totp, listing, undefined)).rejects.toMatchObject({ code: "operator_mfa", factor: "webauthn" });
+    await expect(readListingReviewQueue(recovery, undefined, undefined)).rejects.toMatchObject({ code: "operator_mfa" });
+    await expect(readListingReviewQueue(webauthn, randomUUID(), undefined)).rejects.toMatchObject({ code: "missing" });
+    expect((await readListingReviewQueue(webauthn, listing, undefined)).selected).toMatchObject({ version: 1, content: { itinerary: draft.itinerary } });
+    for (const session of [totp, recovery]) {
+      for (const decision of ["published", "returned", "withdrawn"]) {
+        await expect(reviewSupplierListing(session, listing, 1, decision, "Needs corrected details"))
+          .rejects.toMatchObject({ code: "operator_mfa", factor: "webauthn", reason: "recent" });
+      }
+    }
+    await expect(reviewSupplierListing(hostSession(owner.session), listing, 1, "published", "")).rejects.toMatchObject({ code: "forbidden" });
+    await expect(reviewSupplierListing(webauthn, randomUUID(), 1, "published", "")).rejects.toMatchObject({ code: "missing" });
+    await expect(reviewSupplierListing(webauthn, listing, 2, "published", "")).rejects.toMatchObject({ code: "conflict" });
+    await app.admin.query("INSERT INTO organization_membership (organization_id, user_id, role, status) VALUES ($1, $2, 'member', 'revoked')",
+      [organization, operator.id]);
+    expect((await readListingReviewQueue(totp, undefined, undefined)).rows.some(row => row.id === listing)).toBe(false);
+    await expect(reviewSupplierListing(webauthn, listing, 1, "published", "")).rejects.toMatchObject({ code: "forbidden" });
+    await app.admin.query("DELETE FROM organization_membership WHERE organization_id = $1 AND user_id = $2", [organization, operator.id]);
+    expect((await app.admin.query("SELECT state, feedback FROM supplier_tour_revision WHERE listing_id = $1", [listing])).rows)
+      .toEqual([{ state: "submitted", feedback: "" }]);
+    expect((await app.admin.query("SELECT action FROM audit_event WHERE resource_id = $1 ORDER BY id", [listing])).rows.map(row => row.action))
+      .toEqual(["supplier_listing.draft_created", "supplier_listing.submitted"]);
+
+    await reviewSupplierListing(webauthn, listing, 1, "returned", "Needs corrected details");
+    await saveSupplierListingDraft(owner.session, organization, listing, 1, "tours-experiences", { ...draft, itinerary: "Updated guided walk" });
+    await submitSupplierListing(owner.session, organization, listing, 2);
+    await reviewSupplierListing(webauthn, listing, 2, "published", "");
+    expect(await visible()).toBe(200);
+    await reviewSupplierListing(webauthn, listing, 2, "withdrawn", "");
+    expect(await visible()).toBe(404);
+  } finally {
+    vi.stubEnv("GHUMIOO_SUPPLIER_TOURS_ENABLED", enabled);
+    await rm(`public${photo}`, { force: true });
+  }
+}, 60_000);
+
+test("sensitive services and secure-mode commercial oversight reject app and recovery assurance", async () => {
+  const { operator, key, webauthn, totp, recovery } = await dualFactorSessions();
+  const applicant = await app.provision();
+  const application = await createApplication(applicant.session);
+  await saveApplication(applicant.session, application, 1, validSupplierApplication());
+  await changeApplicantApplication(applicant.session, application, "submit", 2);
+  const organization = await approveFixtureSupplier(app.admin, await userIdFor(applicant.email), "Eligibility factor fixture", [
+    { category: "transport", destinations: ["pokhara"] },
+  ], { eligible: false });
+  const flags = {
+    GHUMIOO_SUPPLIER_DOCUMENT_FIXTURES: "true", GHUMIOO_WEBSITE_CONTENT_BUILD_ENABLED: "true",
+    GHUMIOO_WEBSITE_CONTENT_FIXTURES: "true", GHUMIOO_NOTIFICATION_WORKER_LOCAL_SIMULATION: "true",
+    GHUMIOO_NOTIFICATION_PROVIDER: "simulated", GHUMIOO_GEO_FIXTURES: "automatic",
+    GHUMIOO_AUTO_QUOTATION_FIXTURES: "true", GHUMIOO_CHECKOUT_FIXTURES: "true",
+  };
+  const previous = Object.fromEntries(Object.keys(flags).map(flag => [flag, process.env[flag]]));
+  for (const [flag, value] of Object.entries(flags)) vi.stubEnv(flag, value);
+  try {
+    const reviewQueue = await listReviewApplications(totp, { search: "", status: "submitted", offset: 0 });
+    expect(reviewQueue.rows.find(row => row.id === application)).toEqual({
+      id: application, status: "submitted", updatedAt: expect.any(Date), businessName: expect.any(String),
+    });
+    await expect(listReviewApplications(recovery, { search: "", status: "", offset: 0 }))
+      .rejects.toMatchObject({ code: "operator_mfa" });
+
+    const id = randomUUID();
+    const deniedActions: Record<string, (session: Headers) => Promise<unknown>> = {
+      "supplier application details": session => readReviewApplication(session, application),
+      "supplier review start": session => reviewApplication(session, application, { action: "begin_review", version: 3, feedback: "" }),
+      "supplier corrections": session => reviewApplication(session, application, { action: "request_corrections", version: 4, feedback: "Check fixture details." }),
+      "supplier approval": session => reviewApplication(session, application, { action: "approve", version: 4, feedback: "Approved fixture." }),
+      "supplier rejection": session => reviewApplication(session, application, { action: "reject", version: 4, feedback: "Rejected fixture." }),
+      "supplier eligibility": session => reviewSupplier(session, organization, { verification: "verified", eligibility: "eligible" }),
+      "supplier document manifests": session => readSupplierDocuments(session, application, true),
+      "supplier document download": session => openSupplierDocument(session, application, id),
+      "supplier document decisions": session => reviewSupplierDocument(session, application, id, { decision: "approved" }),
+      "editorial drafts": session => saveEditorialDraft(session, "home", 0, homeDefaults),
+      "editorial publication": session => releaseEditorialRevision(session, "home", { action: "published", expected: 1, version: 1 }),
+      "editorial restoration": session => releaseEditorialRevision(session, "home", { action: "restored", expected: 2, version: 1 }),
+      "notification inspection": session => readOperatorNotificationDashboard(session),
+      "notification job detail": session => readOperatorNotificationJobDetail(session, id),
+      "notification resolution": session => resolveAmbiguousNotification(session, { jobId: id, decision: "mark_failed_terminal", note: "Synthetic notification job" }),
+      "opportunity issuance": session => createOpportunityGrant(session, { requestId: id, organizationId: organization, revision: 1, category: "transport" }),
+      "opportunity revocation": session => revokeOpportunityGrant(session, id, id),
+      "quotation oversight": session => readQuotationOversight(session, {}),
+      "quotation decisions": session => changeQuotationOversight(session, { id, version: 1, sequence: 0, action: "hold", reason: null }),
+      "payment-order oversight": session => readCheckoutOversight(session),
+    };
+    for (const session of [totp, recovery]) {
+      for (const [label, execute] of Object.entries(deniedActions)) {
+        await expect(execute(session), label).rejects.toMatchObject({ code: "operator_mfa", factor: "webauthn" });
+      }
+    }
+    await reviewApplication(webauthn, application, { action: "begin_review", version: 3, feedback: "" });
+    await expect(readSupplierDocuments(webauthn, application, true)).resolves.toBeDefined();
+    await reviewSupplier(webauthn, organization, { verification: "verified", eligibility: "eligible" });
+    await app.admin.query(`INSERT INTO notification_operator (user_id, auth_generation, can_inspect, can_resolve_ambiguous)
+      SELECT id, decision_auth_generation, true, false FROM "user" WHERE id = $1`, [operator.id]);
+    await expect(readOperatorNotificationDashboard(webauthn)).resolves.toMatchObject({ capabilities: { canInspect: true } });
+    await expect(readQuotationOversight(webauthn, {})).rejects.toMatchObject({ code: "missing" });
+
+    const enabled = process.env.GHUMIOO_LOCAL_OPERATOR_TOTP;
+    const keyring = process.env.OPERATOR_TOTP_KEYS;
+    try {
+      vi.stubEnv("GHUMIOO_LOCAL_OPERATOR_TOTP", "false");
+      await authenticateSession(webauthn, key);
+      await expect(readReviewApplication(webauthn, application)).resolves.toBeDefined();
+      vi.stubEnv("GHUMIOO_LOCAL_OPERATOR_TOTP", enabled);
+      vi.stubEnv("OPERATOR_TOTP_KEYS", "invalid");
+      await authenticateSession(webauthn, key);
+      await expect(readReviewApplication(webauthn, application)).resolves.toBeDefined();
+    } finally {
+      vi.stubEnv("GHUMIOO_LOCAL_OPERATOR_TOTP", enabled);
+      vi.stubEnv("OPERATOR_TOTP_KEYS", keyring);
+    }
+  } finally {
+    for (const [flag, value] of Object.entries(previous)) vi.stubEnv(flag, value);
+  }
+}, 55_000);

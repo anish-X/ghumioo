@@ -210,7 +210,7 @@ export function operatorServerErrorMessage(code: string | undefined, context: "e
         ? "No active authenticator is enrolled for this account yet."
         : "Enrollment is unavailable. Check that your one-time bootstrap code is current and unused.";
     case "RECENT_VERIFICATION_REQUIRED":
-      return "Verify your authenticator again (within 5 minutes) before making this change.";
+      return "Verify with your passkey or security key again (within five minutes) before making this change.";
     case "CHALLENGE_UNAVAILABLE":
       return "This verification challenge expired or was already used. Start a new attempt.";
     case "VERIFICATION_FAILED":

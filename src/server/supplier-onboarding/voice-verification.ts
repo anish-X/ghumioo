@@ -100,7 +100,7 @@ export function readSupplierVoiceCall(headers: Headers) {
   return withActor(headers, async (client, actor) => {
     const applicationId = supplierVoicePilotApplication();
     if (!applicationId) throw unavailable();
-    await requirePlatformAccess(client, actor, { assurance: "recent" });
+    await requirePlatformAccess(client, actor, { assurance: "recent", factor: "webauthn" });
     await requireUnconflictedOperator(client, actor);
     const applicant = await pilotApplicant(client, applicationId);
     if (!applicant || applicant.id === actor.id) return null;
@@ -120,7 +120,7 @@ export function confirmSupplierVoiceCall(headers: Headers, input: unknown) {
   return withActor(headers, async (client, actor) => {
     const applicationId = supplierVoicePilotApplication();
     if (!applicationId) throw unavailable();
-    await requirePlatformAccess(client, actor, { assurance: "recent" });
+    await requirePlatformAccess(client, actor, { assurance: "recent", factor: "webauthn" });
     await requireUnconflictedOperator(client, actor);
     const proof = proofInput.safeParse(input);
     if (!proof.success) throw new FoundationError("invalid", "Confirm the outbound call and enter the eight-digit code.");
