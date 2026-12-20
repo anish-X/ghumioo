@@ -1,6 +1,6 @@
+import { enrollOperatorApp } from "../support/operator-totp-browser";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type CDPSession, type Page } from "@playwright/test";
-import { execFileSync } from "node:child_process";
+import { expect, test, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
@@ -43,7 +43,7 @@ test.beforeAll(async () => {
   await mkdir(evidence, { recursive: true });
   app = await startFoundation(3129, true, false, false, false, false, {
     hostname: "localhost",
-    platformFixtures: false,
+    platformFixtures: false, operatorTotp: true,
   });
   const places = parseGeonamesNepalText(sampleGeonames);
   const boundaries = parseOknpDistrictGeoJson(sampleBoundaries);
@@ -109,40 +109,6 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => app?.close());
 
-function issueBootstrapCode(email: string) {
-  const migrationUrl = process.env.TEST_MIGRATION_DATABASE_URL;
-  if (!migrationUrl) throw new Error("TEST_MIGRATION_DATABASE_URL is required.");
-  const stdout = execFileSync(
-    process.execPath,
-    [resolve("scripts/operator-security.mjs"), "--test", "enroll", email],
-    {
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        NODE_ENV: "test",
-        VERCEL: undefined,
-        GHUMIOO_LOCAL_DEMO: "false",
-        MIGRATION_DATABASE_URL: migrationUrl,
-      },
-    },
-  );
-  return stdout.trim().split(/\r?\n/).at(-1)!.trim();
-}
-
-async function addVirtualAuthenticator(cdp: CDPSession) {
-  await cdp.send("WebAuthn.enable");
-  await cdp.send("WebAuthn.addVirtualAuthenticator", {
-    options: {
-      protocol: "ctap2",
-      transport: "internal",
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-    },
-  });
-}
-
 async function checkAccessibilityAndOverflow(page: Page, screenshotName?: string) {
   await expect(page).toHaveTitle(/\S/);
   await page.evaluate(() => document.fonts.ready);
@@ -171,7 +137,7 @@ async function logIn(page: Page, email: string) {
   await page.waitForURL(/\/account|\/supplier|\/operations/);
 }
 
-test("supplier submits operating branch and WebAuthn-verified operator approves it across desktop and mobile", async ({
+test("supplier submits operating branch and TOTP-verified operator approves it across desktop and mobile", async ({
   browser,
 }) => {
   test.setTimeout(90_000);
@@ -219,20 +185,15 @@ test("supplier submits operating branch and WebAuthn-verified operator approves 
   await checkAccessibilityAndOverflow(supplierPage, "02-supplier-locations-mobile");
   await supplierContext.close();
 
-  // 2. Operator context: enroll genuine WebAuthn authenticator, verify reference locality, and approve branch.
+  // 2. Operator context: enroll genuine TOTP authenticator, verify reference locality, and approve branch.
   const operatorContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const operatorPage = await operatorContext.newPage();
   await operatorPage.setExtraHTTPHeaders(app.headersFor(app.newIp()));
-  const cdp = await operatorContext.newCDPSession(operatorPage);
-  await addVirtualAuthenticator(cdp);
 
-  const bootstrapCode = issueBootstrapCode(operator.email);
   await logIn(operatorPage, operator.email);
   await operatorPage.goto(`${app.baseURL}/account/security?operator=1&next=%2Foperations%2Ffoundation%2Fgeographic-matching`);
-  await operatorPage.getByLabel("One-time enrollment code").fill(bootstrapCode);
-  await operatorPage.getByRole("button", { name: "Register first authenticator" }).click();
-  await expect(operatorPage.getByRole("main").getByRole("status").filter({ hasText: "Authenticator enrolled." })).toBeVisible({ timeout: 15_000 });
-  await operatorPage.getByRole("button", { name: "Verify authenticator", exact: true }).click();
+  const authenticator = await enrollOperatorApp(operatorPage, operator.email);
+  await authenticator.verify();
   await operatorPage.waitForURL(/\/operations\/foundation\/geographic-matching/, { timeout: 15_000 });
   await expect(operatorPage.getByRole("heading", { name: "Geographic location verification" })).toBeVisible();
   await expect(operatorPage.getByText("Pokhara Mobility Pvt Ltd — Lakeside Transport Hub")).toBeVisible();

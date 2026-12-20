@@ -1,3 +1,5 @@
+import { readdir } from "node:fs/promises";
+import { seedOperatorTotpAssurance } from "../support/operator-totp-fixture";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { runner } from "node-pg-migrate";
@@ -94,33 +96,6 @@ function mut(actor: Actor) {
   headers.set("Origin", app.baseURL);
   headers.set("Host", new URL(app.baseURL).host);
   return headers;
-}
-
-async function grantWebAuthnAssurance(userId: string, verifiedSecondsAgo = 10) {
-  const { rows: [session] } = await app.admin.query<{ id: string }>(
-    `SELECT id FROM "session" WHERE "userId" = $1 ORDER BY "createdAt" DESC LIMIT 1`,
-    [userId],
-  );
-  const { rows: [grant] } = await app.admin.query<{ grant_id: string; gen: number }>(
-    `SELECT p.grant_id, u.decision_auth_generation AS gen
-       FROM platform_administrator p JOIN "user" u ON u.id = p.user_id
-      WHERE p.user_id = $1`,
-    [userId],
-  );
-  const { rows: [cred] } = await app.admin.query<{ id: string }>(
-    `INSERT INTO operator_credential (credential_id, user_id, grant_id, public_key, signature_counter, device_type, backed_up)
-     VALUES ($1, $2, $3, $4, 1, 'singleDevice', false)
-     ON CONFLICT (credential_id) DO UPDATE SET signature_counter = operator_credential.signature_counter + 1
-     RETURNING id`,
-    [`notif-mgmt-cred-${userId}-${randomUUID().slice(0, 8)}`, userId, grant!.grant_id, Buffer.from("test-key")],
-  );
-  await app.admin.query(`DELETE FROM operator_assurance WHERE session_id = $1`, [session!.id]);
-  await app.admin.query(
-    `INSERT INTO operator_assurance (session_id, user_id, grant_id, auth_generation, credential_id, verified_at, expires_at)
-     SELECT $1, $2, $3, $4, $5, v, v + interval '25 minutes'
-       FROM (SELECT clock_timestamp() - make_interval(secs => $6) AS v) t`,
-    [session!.id, userId, grant!.grant_id, grant!.gen, cred!.id, verifiedSecondsAgo],
-  );
 }
 
 async function upsertRealWorldPlace(input: {
@@ -302,7 +277,7 @@ async function readSimulatedOtp(challengeId: string): Promise<string> {
 beforeAll(async () => {
   app = await startFoundation(3209, true, true, false, true, true, {
     hostname: "localhost",
-    platformFixtures: false,
+    platformFixtures: false, operatorTotp: true,
   });
   policyDay = await nextNotificationDay(app.admin);
   for (const [key, value] of Object.entries(app.env)) {
@@ -339,7 +314,7 @@ beforeAll(async () => {
 
   for (const op of [operatorFull, operatorInspectOnly, operatorPlainAdmin]) {
     await app.admin.query(`INSERT INTO platform_administrator (user_id) VALUES ($1)`, [op.id]);
-    await grantWebAuthnAssurance(op.id, 10);
+    await seedOperatorTotpAssurance(app, op.id, 10);
   }
   await app.admin.query(
     `INSERT INTO notification_operator (user_id, auth_generation, can_inspect, can_resolve_ambiguous)
@@ -902,7 +877,7 @@ describe("Phase 6.3B.3B.1B Supplier Notification Management", () => {
     }
   });
 
-  test("5. Operator capability separation, privacy-safe dashboard, WebAuthn assurance, COI denial, ambiguous SMS safety, and fencing guard", async () => {
+  test("5. Operator capability separation, privacy-safe dashboard, TOTP assurance, COI denial, ambiguous SMS safety, and fencing guard", async () => {
     const customer = await identity("Op Sec Customer", { verifiedPhone: nextPhone() });
     const owner = await identity("Op Sec Owner", { verifiedPhone: nextPhone() });
     const orgId = await approveFixtureSupplier(app.admin, owner.id, "Op Sec Hotel", [
@@ -974,19 +949,19 @@ describe("Phase 6.3B.3B.1B Supplier Notification Management", () => {
         }),
       ).rejects.toMatchObject({ code: "forbidden" });
 
-      // 3) Full operator with stale (>5m) WebAuthn assurance is DENIED (`operator_mfa`).
-      await grantWebAuthnAssurance(operatorFull.id, 360);
+      // 3) Full operator with stale (>5m) TOTP assurance is DENIED (`operator_mfa`).
+      await seedOperatorTotpAssurance(app, operatorFull.id, 360);
       await expect(
         resolveAmbiguousNotification(mut(operatorFull), {
           jobId: smsJob.id,
           decision: "mark_failed_terminal",
-          note: "Stale WebAuthn should fail closed",
+          note: "Stale TOTP should fail closed",
           expectedFencingToken: smsJob.fencingToken,
         }),
       ).rejects.toMatchObject({ code: "operator_mfa", reason: "recent" });
 
-      // Refresh recent WebAuthn (<5m)
-      await grantWebAuthnAssurance(operatorFull.id, 10);
+      // Refresh recent TOTP (<5m)
+      await seedOperatorTotpAssurance(app, operatorFull.id, 10);
 
       // 4) Prohibited ambiguous SMS resend is DENIED (409 conflict) AND DB trigger rejects re-queue (23514).
       await expect(
@@ -1029,7 +1004,7 @@ describe("Phase 6.3B.3B.1B Supplier Notification Management", () => {
         [orgId, operatorFull.id],
       );
 
-      // 7) Authorized abandonment with recent WebAuthn & exact fencing token SUCCEEDS and records immutable audit!
+      // 7) Authorized abandonment with recent TOTP & exact fencing token SUCCEEDS and records immutable audit!
       const resolved = await resolveAmbiguousNotification(mut(operatorFull), {
         jobId: smsJob.id,
         decision: "mark_failed_terminal",
@@ -1381,11 +1356,9 @@ describe("Phase 6.3B.3B.1B Supplier Notification Management", () => {
       await migrate();
       expect((await history()).rows).toEqual(retained);
       const ledger = await upgPool.query<{ name: string }>("SELECT name FROM ghumioo_migrations ORDER BY id");
-      expect(ledger.rows.slice(31).map(({ name }) => name)).toEqual([
-        "032_notification_closeout_hardening", "033_mandatory_contact_verification",
-        "034_supplier_notification_management", "035_local_otp_dispatch", "036_sparrow_mock_otp",
-        "037_hosted_otp_contract",
-      ]);
+      const sourceLedger = (await readdir("db/migrations"))
+        .filter(name => name.endsWith(".sql")).sort().map(name => name.slice(0, -4));
+      expect(ledger.rows.map(({ name }) => name)).toEqual(sourceLedger);
       expect((await upgPool.query(`SELECT "emailVerified" FROM "user" WHERE id='legacy32'`)).rows)
         .toEqual([{ emailVerified: true }]);
       expect((await upgPool.query("SELECT DISTINCT delivery_mode FROM supplier_notification_job")).rows)

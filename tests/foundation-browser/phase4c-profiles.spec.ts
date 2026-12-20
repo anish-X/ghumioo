@@ -79,7 +79,7 @@ test("the customer edits personal details and sees only their own verification s
     await page.getByRole("region", { name: "Sign-in and security" }).getByRole("link", { name: "Account security" }).tap();
     await expect(page).toHaveURL(app.baseURL + "/account/security");
     await expect(page.getByRole("link", { name: "Reset your password" })).toHaveAttribute("href", "/forgot-password?next=%2Faccount%2Fsecurity");
-    await expect(page.getByRole("heading", { name: "Platform operator authentication" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Administrator authenticator app" })).toHaveCount(0);
     const unownedProfile = await browserSession(browser, app, other);
     try {
       const visitor = await unownedProfile.newPage();
@@ -208,8 +208,8 @@ test("organization roles, the agency entry and a live package stay within their 
   }
 });
 
-test("operator identity and passkey requirements appear only for the operator", async ({ browser }, testInfo) => {
-  const app = await startFoundation(3260, true, false, false, false, false, { hostname: "localhost", platformFixtures: false });
+test("operator identity and authenticator requirements appear only for the operator", async ({ browser }, testInfo) => {
+  const app = await startFoundation(3260, true, false, false, false, false, { hostname: "localhost", platformFixtures: false, operatorTotp: true });
   const contexts: BrowserContext[] = [];
   try {
     const [operator, customer] = await Promise.all([app.provision(undefined, "साझा समीक्षा सञ्चालन समूह"), app.provision()]);
@@ -223,14 +223,14 @@ test("operator identity and passkey requirements appear only for the operator", 
     await expect(page).toHaveURL(/\/account\/security\?operator=1/);
     await expect(page.getByText("Platform operator account")).toBeVisible();
     await expect(page.getByText("Verified sign-in email", { exact: true })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Platform operator authentication" })).toBeVisible();
-    await expect(page.getByRole("textbox", { name: "One-time enrollment code" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Administrator authenticator app" })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Authenticator-app enrollment code" })).toBeVisible();
     await capture(page, testInfo, "operator-security", operator.email);
 
     const visitor = await unrelated.newPage();
     await visitor.goto(app.baseURL + "/account/security?operator=1");
     await expect(visitor.getByText("Platform operator account")).toHaveCount(0);
-    await expect(visitor.getByRole("heading", { name: "Platform operator authentication" })).toHaveCount(0);
+    await expect(visitor.getByRole("heading", { name: "Administrator authenticator app" })).toHaveCount(0);
     expect((await visitor.request.get(app.baseURL + "/operations/foundation")).status()).toBe(404);
   } finally {
     await Promise.all(contexts.map(context => context.close()));

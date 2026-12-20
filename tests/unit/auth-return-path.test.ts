@@ -35,7 +35,7 @@ test("removes unexpected and ambiguous quotation parameters", () => {
   expect(safeReturnPath(`${packagePath}?view=review&next=//example.test`)).toBe(packagePath);
 });
 
-test("preserves a validated listing selection when passkey verification returns to the review page", () => {
+test("preserves a validated listing selection when authenticator verification returns to the review page", () => {
   const review = "/operations/foundation/tour-listings";
   const next = `${review}?view=history&category=tours-experiences&listing=${id}`;
   expect(safeReturnPath(next + "&next=//other.example")).toBe(next);
@@ -44,6 +44,4 @@ test("preserves a validated listing selection when passkey verification returns 
   const restricted = new URL(operatorSecurityLink(next, "recent"), "https://example.test");
   expect(restricted.searchParams.get("next")).toBe(next);
   expect(restricted.searchParams.has("factor")).toBe(false);
-  const summary = new URL(operatorSecurityLink(review, "required", "webauthn-or-totp"), "https://example.test");
-  expect(summary.searchParams.get("factor")).toBe("either");
 });

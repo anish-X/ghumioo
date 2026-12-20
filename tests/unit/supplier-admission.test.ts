@@ -26,7 +26,8 @@ beforeEach(() => {
     BETTER_AUTH_SECRET: "a".repeat(64),
     AUTH_MAIL_KEY: "b".repeat(64),
     AUTH_FROM_EMAIL: "accounts@notify.ghumioo.com",
-    GHUMIOO_HOSTED_OPERATOR_WEBAUTHN: "true",
+    GHUMIOO_HOSTED_OPERATOR_TOTP: "true",
+    OPERATOR_TOTP_KEYS: "bc".repeat(32),
     [policy]: undefined,
     [pilot]: undefined,
     [submission]: "true",
@@ -55,7 +56,7 @@ test("requires the exact nomination, enabled submission and real hosted operator
   expect(supplierSubmissionEnabled()).toBe(false);
   vi.stubEnv(submission, "false");
   expect(supplierSubmissionEnabled(nominated)).toBe(false);
-  configure({ [submission]: "true", GHUMIOO_HOSTED_OPERATOR_WEBAUTHN: "false" });
+  configure({ [submission]: "true", GHUMIOO_HOSTED_OPERATOR_TOTP: "false" });
   expect(supplierSubmissionEnabled(nominated)).toBe(false);
 });
 
@@ -72,6 +73,7 @@ test("general intake requires its own explicit mode and an enabled switch", () =
 test("preserves isolated loopback intake and rejects the local fallback against a remote database", () => {
   configure({
     NODE_ENV: "development", VERCEL: undefined, VERCEL_TARGET_ENV: undefined,
+    GHUMIOO_LOCAL_OPERATOR_TOTP: "true",
     GHUMIOO_PRODUCTION_DATABASE_HOST: undefined,
     DATABASE_URL: "postgresql://ghumioo_app:placeholder@127.0.0.1:55432/ghumioo_dev",
     BETTER_AUTH_URL: "http://localhost:3000",

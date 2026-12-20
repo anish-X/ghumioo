@@ -4,8 +4,7 @@ import { Client } from "pg";
 const loopbackHosts = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const scope = process.argv[2];
 const command = process.argv[3];
-const totp = command === "enroll-totp" || command === "recover-totp";
-const operation = totp ? command.replace("-totp", "") : command;
+const operation = command === "enroll-totp" ? "enroll" : command === "recover-totp" ? "recover" : null;
 const email = process.argv[4]?.trim().toLowerCase();
 const confirmFlag = process.argv[5];
 const hosted = scope === "--production";
@@ -17,7 +16,7 @@ if (process.env.NODE_ENV === "production" || process.env.VERCEL === "1" || proce
 if ((!hosted && scope !== "--local" && scope !== "--test") || (operation !== "enroll" && operation !== "recover") ||
     !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
   throw new Error(
-    "Usage: node scripts/operator-security.mjs <--local|--test|--production> <enroll|recover|enroll-totp|recover-totp> <operator-email> [confirmation]",
+    "Usage: node scripts/operator-security.mjs <--local|--test|--production> <enroll-totp|recover-totp> <operator-email> [confirmation]",
   );
 }
 
@@ -68,7 +67,7 @@ if (scope === "--local") {
 const expectedDatabase = target.pathname.slice(1);
 const expectedUser = decodeURIComponent(target.username);
 const enrollmentCode = randomBytes(32).toString("base64url");
-const secretDigest = createHash("sha256").update(totp ? "ghumioo/operator-totp-enrollment/v1:" : "").update(enrollmentCode).digest();
+const secretDigest = createHash("sha256").update("ghumioo/operator-totp-enrollment/v1:").update(enrollmentCode).digest();
 
 const client = new Client({ connectionString });
 await client.connect();
@@ -112,24 +111,19 @@ try {
     throw new Error("Account does not hold a platform administrator grant. Provision authority separately first.");
   }
 
-  const { rows: activeCredentials } = await client.query(
-    `SELECT id FROM public.operator_credential WHERE user_id = $1 AND grant_id = $2 AND revoked_at IS NULL FOR UPDATE`,
-    [user.id, grant.id],
-  );
-
   const { rows: [schema] } = await client.query(
     "SELECT to_regclass('public.operator_totp_credential') IS NOT NULL AS totp",
   );
-  if (totp && !schema.totp) throw new Error("TOTP maintenance requires the administrator TOTP migration.");
+  if (!schema.totp) throw new Error("TOTP maintenance requires migration 043.");
 
   if (operation === "enroll") {
-    const activeTotp = schema.totp && (await client.query(
+    const activeTotp = (await client.query(
       "SELECT 1 FROM public.operator_totp_credential WHERE user_id = $1 AND grant_id = $2 AND revoked_at IS NULL FOR UPDATE",
       [user.id, grant.id],
     )).rowCount;
-    if (activeCredentials.length || activeTotp) {
+    if (activeTotp) {
       throw new Error(
-        "Operator already has active authenticators. Verify an existing factor to add one, or run deliberate offline recovery.",
+        "Operator already has an authenticator app. Verify it to replace it or use audited offline recovery.",
       );
     }
   }
@@ -141,15 +135,13 @@ try {
       `UPDATE public.operator_credential SET revoked_at = clock_timestamp() WHERE user_id = $1 AND revoked_at IS NULL`,
       [user.id],
     )).rowCount ?? 0;
-    if (schema.totp) {
-      revokedCredentials += (await client.query(
-        `UPDATE public.operator_totp_credential SET revoked_at = clock_timestamp() WHERE user_id = $1 AND revoked_at IS NULL`,
-        [user.id],
-      )).rowCount ?? 0;
-      await client.query(`DELETE FROM public.operator_totp_recovery r USING public.operator_totp_credential c
-        WHERE r.credential_id = c.id AND c.user_id = $1`, [user.id]);
-      await client.query("DELETE FROM public.operator_totp_pending WHERE user_id = $1", [user.id]);
-    }
+    revokedCredentials += (await client.query(
+      `UPDATE public.operator_totp_credential SET revoked_at = clock_timestamp() WHERE user_id = $1 AND revoked_at IS NULL`,
+      [user.id],
+    )).rowCount ?? 0;
+    await client.query(`DELETE FROM public.operator_totp_recovery r USING public.operator_totp_credential c
+      WHERE r.credential_id = c.id AND c.user_id = $1`, [user.id]);
+    await client.query("DELETE FROM public.operator_totp_pending WHERE user_id = $1", [user.id]);
     await client.query(`DELETE FROM public.operator_assurance WHERE user_id = $1`, [user.id]);
     await client.query(`DELETE FROM public.operator_ceremony WHERE user_id = $1`, [user.id]);
     await client.query(`DELETE FROM public.operator_enrollment_authorization WHERE user_id = $1`, [user.id]);
@@ -168,12 +160,11 @@ try {
   await client.query("DELETE FROM public.operator_ceremony WHERE user_id = $1", [user.id]);
   await client.query("DELETE FROM public.operator_enrollment_authorization WHERE user_id = $1", [user.id]);
   const { rows: [authorization] } = await client.query(
-    `INSERT INTO public.operator_enrollment_authorization (user_id, grant_id, auth_generation, secret_digest, created_at, expires_at
-       ${schema.totp ? ", factor" : ""})
-     SELECT $1, $2, $3, $4, issued_at, issued_at + interval '15 minutes'${schema.totp ? ", $5" : ""}
+    `INSERT INTO public.operator_enrollment_authorization (user_id, grant_id, auth_generation, secret_digest, created_at, expires_at, factor)
+     SELECT $1, $2, $3, $4, issued_at, issued_at + interval '15 minutes', 'totp'
        FROM (SELECT clock_timestamp() AS issued_at) t
      RETURNING id, expires_at AS "expiresAt"`,
-    [user.id, grant.id, user.generation, secretDigest, ...(schema.totp ? [totp ? "totp" : "webauthn"] : [])],
+    [user.id, grant.id, user.generation, secretDigest],
   );
   await client.query(
     `INSERT INTO public.audit_event (actor_id, action, resource_type, resource_id, metadata)
@@ -181,7 +172,7 @@ try {
     [user.id, operation === "recover" ? "operator.offline_recovery_reset" : "operator.enrollment_authorized", {
       authorizationId: authorization.id,
       grantId: grant.id,
-      factor: totp ? "totp" : "webauthn",
+      factor: "totp",
       ...(operation === "recover" && { revokedCredentials, revokedSessions }),
     }],
   );

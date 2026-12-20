@@ -4,7 +4,6 @@ import { charterQuotationHref, readCharterQuotation } from "@/features/catalogue
 import { charterPlaces, charterServices } from "@/server/listings/charters";
 import { editablePage, websiteContentPath } from "@/features/editorial/contract";
 import { supplierCategoryId } from "@/features/listings/supplier-listing";
-import type { OperatorFactorRequirement } from "./authorization";
 
 import { matchingPath } from "@/features/opportunities/contract";
 import { maxQuotationVersions } from "@/features/quotations/contract";
@@ -101,12 +100,9 @@ export function safeOperatorReturnPath(value: unknown) {
   return destination;
 }
 
-export function operatorSecurityLink(
-  next: unknown, reason: "required" | "recent" = "required", factor: OperatorFactorRequirement = "webauthn",
-) {
+export function operatorSecurityLink(next: unknown, reason: "required" | "recent" = "required") {
   const params = new URLSearchParams({ operator: reason === "recent" ? "recent" : "1" });
   const destination = safeOperatorReturnPath(next);
   if (destination) params.set("next", destination);
-  if (factor === "webauthn-or-totp") params.set("factor", "either");
   return `/account/security?${params}`;
 }

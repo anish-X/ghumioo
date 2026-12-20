@@ -1,5 +1,6 @@
+import { enrollOperatorApp } from "../support/operator-totp-browser";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type CDPSession, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
@@ -33,7 +34,7 @@ test.beforeAll(async () => {
 
   app = await startFoundation(3131, true, true, true, true, false, {
     hostname: "localhost",
-    platformFixtures: false,
+    platformFixtures: false, operatorTotp: true,
   });
 
   // Ensure verified real-world places for Kathmandu and Pokhara exist for Journey 4 & 7.
@@ -121,42 +122,6 @@ async function loginThroughUi(page: Page, email: string, path = "/login") {
   await page.getByLabel("Email address").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(fixturePassword);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-}
-
-function issueBootstrapCode(email: string) {
-  const migrationUrl = process.env.TEST_MIGRATION_DATABASE_URL;
-  if (!migrationUrl) throw new Error("TEST_MIGRATION_DATABASE_URL is required.");
-  const stdout = execFileSync(
-    process.execPath,
-    [resolve("scripts/operator-security.mjs"), "--test", "enroll", email],
-    {
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        NODE_ENV: "test",
-        VERCEL: undefined,
-        GHUMIOO_LOCAL_DEMO: "false",
-        MIGRATION_DATABASE_URL: migrationUrl,
-      },
-    },
-  );
-  const lines = stdout.trim().split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-  return lines.at(-1) ?? "";
-}
-
-async function addVirtualAuthenticator(cdp: CDPSession) {
-  await cdp.send("WebAuthn.enable");
-  const result = await cdp.send("WebAuthn.addVirtualAuthenticator", {
-    options: {
-      protocol: "ctap2",
-      transport: "internal",
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-    },
-  });
-  return result.authenticatorId;
 }
 
 test("Journeys 1, 2, 3, 5: Supplier primary SMS recipient setup, team replacement, eligibility failures, and revocation across desktop, tablet, and phone viewports", async ({
@@ -262,7 +227,7 @@ test("Journeys 1, 2, 3, 5: Supplier primary SMS recipient setup, team replacemen
   expect(consoleErrors).toEqual([]);
 });
 
-test("Journeys 4, 6, 7: Complete notification workflow, quiet-hour visibility, operator WebAuthn inspection & audited abandonment, and all 14 catalogue routes", async ({
+test("Journeys 4, 6, 7: Complete notification workflow, quiet-hour visibility, operator TOTP inspection & audited abandonment, and all 14 catalogue routes", async ({
   browser,
 }) => {
   const owner = await app.provision(undefined, "Workflow Supplier Owner");
@@ -450,7 +415,7 @@ test("Journeys 4, 6, 7: Complete notification workflow, quiet-hour visibility, o
   expect(oppJobRows.find((r) => r.channel === "sms")?.state).toBe("RETRY_SCHEDULED");
   expect(oppJobRows.find((r) => r.channel === "email")?.state).toBe("PROVIDER_ACCEPTED");
 
-  // Seed a quarantined AMBIGUOUS SMS job for Journey 6 operator WebAuthn inspection & abandonment.
+  // Seed a quarantined AMBIGUOUS SMS job for Journey 6 operator TOTP inspection & abandonment.
   const oppAmbig = randomUUID();
   const seedClient = await app.admin.connect();
   let ambigJobId: string;
@@ -556,20 +521,15 @@ test("Journeys 4, 6, 7: Complete notification workflow, quiet-hour visibility, o
   await supPage.waitForURL(`**/supplier/${orgId}/requests/customer/${oppAccepted}`);
   await supCtx.close();
 
-  // Journey 6: Operator WebAuthn enrollment + verification -> inspect /operations/foundation/notifications -> abandon AMBIGUOUS SMS!
+  // Journey 6: Operator TOTP enrollment + verification -> inspect /operations/foundation/notifications -> abandon AMBIGUOUS SMS!
   const opCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const opPage = await opCtx.newPage();
   await opPage.setExtraHTTPHeaders(app.headersFor(app.newIp()));
-  const cdp = await opCtx.newCDPSession(opPage);
-  await addVirtualAuthenticator(cdp);
 
   await loginThroughUi(opPage, operator.email, "/login?next=%2Foperations%2Ffoundation%2Fnotifications");
   await expect(opPage).toHaveURL(/\/account\/security\?operator=1/);
-  const bootstrapCode = issueBootstrapCode(operator.email);
-  await opPage.getByLabel("One-time enrollment code").fill(bootstrapCode);
-  await opPage.getByRole("button", { name: "Register first authenticator" }).click();
-  await expect(opPage.getByRole("button", { name: "Verify authenticator" })).toBeVisible();
-  await opPage.getByRole("button", { name: "Verify authenticator" }).click();
+  const authenticator = await enrollOperatorApp(opPage, operator.email);
+  await authenticator.verify();
   await expect(opPage).toHaveURL(`${app.baseURL}/operations/foundation/notifications`);
   await expect(opPage.getByRole("heading", { name: "Notification operations" })).toBeVisible();
   await expect(opPage.getByText("Stage 1 Local Simulation — Live Provider Delivery Disabled")).toBeVisible();
@@ -592,7 +552,7 @@ test("Journeys 4, 6, 7: Complete notification workflow, quiet-hour visibility, o
   await expect(opPage.getByText("Attempt #1 · AMBIGUOUS · simulated-sparrow-sms (simulated)")).toBeVisible();
   await checkAccessibilityAndLayout(opPage, "09-desktop-1440-operator-ambiguous-sms-detail");
 
-  // Perform audited abandonment with recent WebAuthn
+  // Perform audited abandonment with recent TOTP
   await opPage.getByLabel(/Operational audit note/i).fill("Verified simulated timeout; permanently abandoning ambiguous SMS.");
   await opPage.getByRole("button", { name: "Permanently abandon job (audited)" }).click();
   await expect(opPage.getByText("Attempt #1 · OPERATOR_RESOLVED · operator (simulated)")).toBeVisible();

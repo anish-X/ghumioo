@@ -1,3 +1,4 @@
+import { seedOperatorTotpAssurance } from "../support/operator-totp-fixture";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { geodesicMetres } from "@/features/geographic-matching/geodesic";
@@ -86,7 +87,7 @@ const sampleBoundariesGeoJson = JSON.stringify({
 beforeAll(async () => {
   app = await startFoundation(3198, true, true, false, true, true, {
     hostname: "localhost",
-    platformFixtures: false,
+    platformFixtures: false, operatorTotp: true,
   });
   for (const [key, value] of Object.entries(app.env)) if (value) vi.stubEnv(key, value);
   vi.stubEnv("GHUMIOO_TEST_PLATFORM_FIXTURES", "false");
@@ -144,33 +145,6 @@ afterAll(async () => {
     vi.unstubAllEnvs();
   }
 });
-
-async function grantWebAuthnAssurance(userId: string, verifiedSecondsAgo: number) {
-  const { rows: [session] } = await app.admin.query<{ id: string }>(
-    `SELECT id FROM "session" WHERE "userId" = $1 ORDER BY "createdAt" DESC LIMIT 1`,
-    [userId],
-  );
-  const { rows: [grant] } = await app.admin.query<{ grant_id: string; gen: number }>(
-    `SELECT p.grant_id, u.decision_auth_generation AS gen
-       FROM platform_administrator p JOIN "user" u ON u.id = p.user_id
-      WHERE p.user_id = $1`,
-    [userId],
-  );
-  const { rows: [cred] } = await app.admin.query<{ id: string }>(
-    `INSERT INTO operator_credential (credential_id, user_id, grant_id, public_key, signature_counter, device_type, backed_up)
-     VALUES ($1, $2, $3, $4, 1, 'singleDevice', false)
-     ON CONFLICT (credential_id) DO UPDATE SET signature_counter = operator_credential.signature_counter + 1
-     RETURNING id`,
-    [`test-cred-${userId}-${randomUUID().slice(0, 8)}`, userId, grant!.grant_id, Buffer.from("synthetic-key")],
-  );
-  await app.admin.query(`DELETE FROM operator_assurance WHERE session_id = $1`, [session!.id]);
-  await app.admin.query(
-    `INSERT INTO operator_assurance (session_id, user_id, grant_id, auth_generation, credential_id, verified_at, expires_at)
-     SELECT $1, $2, $3, $4, $5, v, v + interval '25 minutes'
-       FROM (SELECT clock_timestamp() - make_interval(secs => $6) AS v) t`,
-    [session!.id, userId, grant!.grant_id, grant!.gen, cred!.id, verifiedSecondsAgo],
-  );
-}
 
 function pointNorthOf(origin: { latitude: number; longitude: number }, targetMetres: number) {
   let lo = origin.latitude;
@@ -358,7 +332,7 @@ test("Phase 6.3B.2A end-to-end: quarantine, idempotent repeat import, accuracy b
   await expect(readSupplierLocationsWorkspace(mut(otherSupplierOwner), supplierOrgId)).rejects.toThrow();
 
   // 2. Operator security & accuracy basis checks.
-  await grantWebAuthnAssurance(operator.id, 600);
+  await seedOperatorTotpAssurance(app, operator.id, 600);
   await expect(
     reviewReferencePlace(mut(operator), {
       placeKey: pokharaKey,
@@ -370,7 +344,7 @@ test("Phase 6.3B.2A end-to-end: quarantine, idempotent repeat import, accuracy b
     }),
   ).rejects.toThrow(/Verify your authenticator again/i);
 
-  await grantWebAuthnAssurance(operator.id, 10);
+  await seedOperatorTotpAssurance(app, operator.id, 10);
 
   // Missing accuracyBasis is rejected (decimal precision alone cannot certify a reference location!).
   await expect(
@@ -452,7 +426,7 @@ test("Phase 6.3B.2A end-to-end: quarantine, idempotent repeat import, accuracy b
   await submitSupplierBranch(mut(supplierOwner), supplierOrgId, branchInsideCentroidOutside.locationId);
 
   // Conflicted operator and self-approving supplier are rejected.
-  await grantWebAuthnAssurance(conflictedOperator.id, 10);
+  await seedOperatorTotpAssurance(app, conflictedOperator.id, 10);
   await expect(
     reviewSupplierBranch(mut(conflictedOperator), { locationId: branchInsideCentroidOutside.locationId, decision: "approve", notes: "No" }),
   ).rejects.toThrow(/affiliation/i);

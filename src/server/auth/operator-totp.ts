@@ -5,7 +5,7 @@ import qrcode from "qrcode-generator";
 import { z } from "zod";
 import { audit } from "@/server/database/audit";
 import { queueMail } from "@/server/email/outbox";
-import { currentOperator, operatorAssurance, withActor, type OperatorIdentity } from "./authorization";
+import { currentOperator, operatorAssurance, readOperatorAssurance, withActor, type OperatorIdentity } from "./authorization";
 import { allowAuthAttempt } from "./limiter";
 import {
   generateRecoveryCodes, matchingTotpStep, openTotpSecret, recoveryDigest, sealTotpSecret, totpSetupKey, totpUri,
@@ -20,7 +20,6 @@ export const operatorTotpCommandInput = z.discriminatedUnion("operation", [
   z.object({ operation: z.literal("totp-verify"), code: digits }),
   z.object({ operation: z.literal("totp-recover"), code: z.string().regex(/^[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{8}){3}$/) }),
   z.object({ operation: z.literal("totp-regenerate") }),
-  z.object({ operation: z.literal("totp-revoke") }),
 ]);
 
 type Command = z.infer<typeof operatorTotpCommandInput>;
@@ -64,6 +63,26 @@ async function storeAssurance(
   );
 }
 
+export function readOperatorTotpSecurity(headers: Headers) {
+  return withActor(headers, async (client, actor) => {
+    const operator = await currentOperator(client, actor);
+    if (operator?.mode !== "totp") return null;
+    if (!operator.totp) return { available: false } as const;
+    const assurance = await readOperatorAssurance(client, operator);
+    const { rowCount } = await client.query(
+      "SELECT 1 FROM operator_totp_credential WHERE user_id = $1 AND grant_id = $2 AND revoked_at IS NULL",
+      [actor.id, operator.grantId],
+    );
+    return {
+      available: true,
+      enrolled: Boolean(rowCount),
+      verified: Boolean(assurance && !assurance.recovery),
+      recent: Boolean(assurance?.recent),
+      recoveryVerified: Boolean(assurance?.recovery),
+    } as const;
+  });
+}
+
 export function executeOperatorTotpCommand(headers: Headers, command: Command, source: string) {
   return withActor(headers, async (client, actor, assertSessionCurrent) => {
     const operator = await currentOperator(client, actor);
@@ -85,10 +104,6 @@ export function executeOperatorTotpCommand(headers: Headers, command: Command, s
          FROM operator_totp_credential WHERE user_id = $1 AND grant_id = $2 AND revoked_at IS NULL`,
       [actor.id, grantId],
     );
-    const hasWebAuthn = async () => Boolean((await client.query(
-      "SELECT 1 FROM operator_credential WHERE user_id = $1 AND grant_id = $2 AND revoked_at IS NULL LIMIT 1",
-      [actor.id, grantId],
-    )).rowCount);
     const notify = async () => {
       const notification = randomUUID();
       await queueMail(client, "operator_authenticator_activity", {
@@ -100,8 +115,8 @@ export function executeOperatorTotpCommand(headers: Headers, command: Command, s
     switch (command.operation) {
       case "totp-begin": {
         let authorizationId: string | undefined;
-        if (active || await hasWebAuthn()) {
-          if (!await operatorAssurance(client, operator, "recent", "webauthn")) return recent;
+        if (active) {
+          if (!await operatorAssurance(client, operator, "recent")) return recent;
         } else {
           if (!command.code) return denied;
           const digest = createHash("sha256").update("ghumioo/operator-totp-enrollment/v1:").update(command.code).digest();
@@ -152,8 +167,8 @@ export function executeOperatorTotpCommand(headers: Headers, command: Command, s
         );
         if (!pending) return { code: "CHALLENGE_UNAVAILABLE" } as const;
         if (pending.authorizationId) {
-          if (active || await hasWebAuthn()) return denied;
-        } else if (!await operatorAssurance(client, operator, "recent", "webauthn")) {
+          if (active) return denied;
+        } else if (!await operatorAssurance(client, operator, "recent")) {
           return recent;
         }
         const secret = openTotpSecret(pending.sealed, keys.get(pending.keyId), { ...context, id: pending.id });
@@ -213,21 +228,13 @@ export function executeOperatorTotpCommand(headers: Headers, command: Command, s
       }
       case "totp-regenerate": {
         if (!active || active.origin !== origin) return denied;
-        if (!await operatorAssurance(client, operator, "recent", "webauthn")) return recent;
+        if (!await operatorAssurance(client, operator, "recent")) return recent;
         await assertSessionCurrent();
         await client.query("DELETE FROM operator_totp_recovery WHERE credential_id = $1", [active.id]);
         await client.query("DELETE FROM operator_assurance WHERE totp_credential_id = $1 AND recovery", [active.id]);
         const recoveryCodes = await storeRecoveryCodes(client, active.id);
         await audit(client, actor, { type: "operator", action: "totp_recovery_regenerated", id: active.id });
         return { recoveryCodes, notification: await notify() };
-      }
-      case "totp-revoke": {
-        if (!active) return denied;
-        if (!await operatorAssurance(client, operator, "recent", "webauthn")) return recent;
-        await assertSessionCurrent();
-        await revokeTotp(client, actor.id, active.id);
-        await audit(client, actor, { type: "operator", action: "totp_revoked", id: active.id });
-        return { ...success, notification: await notify() };
       }
     }
   }, { lockIdentity: true });

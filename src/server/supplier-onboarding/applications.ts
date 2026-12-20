@@ -176,7 +176,7 @@ export function saveApplication(headers: Headers, id: string, version: unknown, 
 
 export function listReviewApplications(headers: Headers, input: unknown) {
   return withActor(headers, async (client, actor) => {
-    await requirePlatformAccess(client, actor, { factor: "webauthn-or-totp" });
+    await requirePlatformAccess(client, actor);
     await requireUnconflictedOperator(client, actor);
     const { search, status, offset } = parse(emailSafeQueuePage, input);
     const { rows } = await client.query<Pick<ApplicationRecord, "id" | "status" | "updatedAt"> & { businessName: string }>(

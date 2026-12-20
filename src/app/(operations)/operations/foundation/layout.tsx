@@ -10,7 +10,7 @@ import { activeMatchingRuntime, geographicVerificationEnabled } from "@/server/g
 import { hasLocationVerificationOperator } from "@/server/geographic-matching/locations";
 import { hasGeographicOperator } from "@/server/geographic-matching/workspaces";
 import { hasNotificationOperator } from "@/server/notifications/diagnostics";
-import { FoundationError, operatorMfaEnabled, hasPlatformAccess, withActor } from "@/server/auth/authorization";
+import { FoundationError, operatorMfaRequired, hasPlatformAccess, withActor } from "@/server/auth/authorization";
 import { quotationStaff } from "@/server/quotations/oversight";
 import { automaticQuotationPublicationEnabled } from "@/server/quotations/publication-policy";
 import { checkoutStaff } from "@/server/checkout/orders";
@@ -22,8 +22,8 @@ export const metadata: Metadata = { title: "Platform operations · Ghumioo", rob
 const base = "/operations/foundation";
 export default async function OperationsLayout({ children }: { children: ReactNode }) {
   const operator = await withActor(await headers(), async (client, actor) => {
-    const platform = await hasPlatformAccess(client, actor, "webauthn-or-totp");
-    if (operatorMfaEnabled() && !platform) return null;
+    const platform = await hasPlatformAccess(client, actor);
+    if (operatorMfaRequired() && !platform) return null;
     const quotations = Boolean(await quotationStaff(client, actor.id));
     const checkout = await checkoutStaff(client, actor.id);
     if (!platform && !quotations && !checkout) return null;

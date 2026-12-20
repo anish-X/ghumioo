@@ -4,17 +4,16 @@ import { readOperatorTotpKeys } from "./operator-totp-keys";
 
 function secureEnvironment(origin: URL, enableTotp: boolean, env: NodeJS.ProcessEnv) {
   return {
-    mode: "webauthn",
+    mode: "totp",
     origin,
-    rpId: origin.hostname,
-    ...(enableTotp && readOperatorTotpKeys(env.OPERATOR_TOTP_KEYS) && { totp: true }),
+    totp: enableTotp && Boolean(readOperatorTotpKeys(env.OPERATOR_TOTP_KEYS)),
   } as const;
 }
 
 export function operatorEnvironment(settings?: ReturnType<typeof readFoundationConfig>, env = process.env) {
   const resolved = settings === undefined ? readFoundationConfig(env) : settings;
   if (resolved?.vercel && !resolved.staging && env.NODE_ENV === "production" &&
-      env.VERCEL_TARGET_ENV === "production" && env.GHUMIOO_HOSTED_OPERATOR_WEBAUTHN === "true" &&
+      env.VERCEL_TARGET_ENV === "production" &&
       resolved.origin.origin === "https://ghumioo.com") {
     return secureEnvironment(resolved.origin, env.GHUMIOO_HOSTED_OPERATOR_TOTP === "true", env);
   }

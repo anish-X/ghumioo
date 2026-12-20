@@ -147,7 +147,7 @@ export function OperatorLocationReview({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-card-title font-title">Supplier operating locations</h2>
           <p className="text-xs text-muted-foreground">
-            Approval, correction requests, rejections, and revocations require recent 5-minute WebAuthn assurance and unconflicted operator authority.
+            Approval, correction requests, rejections, and revocations require recent 5-minute authenticator-app assurance and unconflicted operator authority.
           </p>
         </div>
 

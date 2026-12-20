@@ -25,9 +25,10 @@ async function signIn(page: Page, email: string) {
   await expect(page).toHaveURL(`${app.baseURL}/account`);
 }
 
-test("an administrator enrolls an app, opens routine summaries and gets a passkey requirement for customer administration", async ({ page }, info) => {
+test("an administrator enrolls an app and uses fresh TOTP to suspend and reinstate a customer", async ({ page }, info) => {
   test.setTimeout(90_000);
   const operator = await app.provision(undefined, "Authenticator App Operator", {}, { verifyPhone: false });
+  const customer = await app.provision();
   await app.admin.query('INSERT INTO platform_administrator (user_id) SELECT id FROM "user" WHERE email = $1', [operator.email]);
   const output = execFileSync(process.execPath, ["scripts/operator-security.mjs", "--test", "enroll-totp", operator.email], {
     env: { ...process.env, NODE_ENV: "test", MIGRATION_DATABASE_URL: process.env.TEST_MIGRATION_DATABASE_URL },
@@ -41,7 +42,7 @@ test("an administrator enrolls an app, opens routine summaries and gets a passke
 
   await signIn(page, operator.email);
   await page.getByRole("link", { name: "Platform operations" }).click();
-  await expect(page).toHaveURL(`${app.baseURL}/account/security?operator=1&next=%2Foperations%2Ffoundation&factor=either`);
+  await expect(page).toHaveURL(`${app.baseURL}/account/security?operator=1&next=%2Foperations%2Ffoundation`);
   await expect(page.getByRole("heading", { name: "Administrator authenticator app" })).toBeVisible();
   const enrollment = page.getByLabel("Authenticator-app enrollment code");
   await enrollment.fill(bootstrap);
@@ -72,31 +73,46 @@ test("an administrator enrolls an app, opens routine summaries and gets a passke
   await page.reload();
   await expect(page.getByText("Manual setup key")).toHaveCount(0);
   await page.goto(`${app.baseURL}/operations/foundation`);
-  await expect(page).toHaveURL(`${app.baseURL}/account/security?operator=1&next=%2Foperations%2Ffoundation&factor=either`);
+  await expect(page).toHaveURL(`${app.baseURL}/account/security?operator=1&next=%2Foperations%2Ffoundation`);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByLabel("Six-digit authenticator code")).toHaveAttribute("inputmode", "numeric");
   await panel.screenshot({ path: info.outputPath("totp-verify-390.png") });
-  await page.getByLabel("Six-digit authenticator code").fill(fixtureTotpCode(seed));
+  const verifiedStep = Math.floor(Date.now() / 30_000);
+  await page.getByLabel("Six-digit authenticator code").fill(fixtureTotpCode(seed, verifiedStep));
   await page.getByRole("button", { name: "Verify authenticator app", exact: true }).tap();
   await expect(page).toHaveURL(`${app.baseURL}/operations/foundation`);
   await page.goto(`${app.baseURL}/operations/foundation/supplier-applications`);
   await expect(page.getByRole("heading", { name: "Supplier review queue" })).toBeVisible();
 
-  await page.goto(`${app.baseURL}/operations/foundation/users`);
-  await expect(page).toHaveURL(`${app.baseURL}/account/security?operator=1&next=%2Foperations%2Ffoundation%2Fusers`);
-  await expect(page.getByRole("status").filter({ hasText: "A passkey or security key is required" })).toBeVisible();
-  await expect(page.getByText("Contact the platform owner for audited recovery and a one-time passkey enrollment code.", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Add passkey", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Continue to platform operations" })).toHaveCount(0);
+  const users = `${app.baseURL}/operations/foundation/users`;
+  await page.goto(users);
+  async function setStatus(status: "active" | "suspended") {
+    await page.getByLabel("Customer email").fill(customer.email);
+    await page.getByLabel("Account status").selectOption(status);
+    await page.getByRole("button", { name: "Save account status" }).click();
+  }
+  await setStatus("suspended");
+  await expect(page.getByRole("status").filter({ hasText: "Account status updated" })).toBeVisible();
+  await app.admin.query(`UPDATE operator_assurance a SET verified_at = now() - interval '6 minutes',
+    expires_at = now() + interval '23 minutes' FROM "user" u WHERE u.id = a.user_id AND u.email = $1`, [operator.email]);
+  await setStatus("active");
+  await expect(page.getByRole("alert").filter({ hasText: "Verify your authenticator app again" })).toBeVisible();
+  await page.getByRole("link", { name: /Verify/ }).filter({ hasText: /authenticator/i }).click();
+  await expect(page).toHaveURL(/\/account\/security\?operator=recent/);
+  await expect(page.getByRole("status").filter({ hasText: "Verify your authenticator app again" })).toBeVisible();
   for (const [width, height] of [[390, 844], [768, 1024], [1440, 900]] as const) {
     await page.setViewportSize({ width, height });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    const violations = await new AxeBuilder({ page }).include('[aria-labelledby="security-operator"]')
+    const violations = await new AxeBuilder({ page }).include('[aria-labelledby="totp-heading"]')
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
     expect(violations.violations.map(({ id }) => id)).toEqual([]);
-    await page.getByRole("region", { name: "Platform operator authentication" })
-      .screenshot({ path: info.outputPath(`passkey-required-${width}.png`) });
+    await panel.screenshot({ path: info.outputPath(`totp-step-up-${width}.png`) });
   }
+  await page.getByLabel("Six-digit authenticator code").fill(fixtureTotpCode(seed, Math.max(verifiedStep + 1, Math.floor(Date.now() / 30_000))));
+  await page.getByRole("button", { name: "Verify authenticator app", exact: true }).tap();
+  await expect(page).toHaveURL(users);
+  await setStatus("active");
+  await expect(page.getByRole("status").filter({ hasText: "Account status updated" })).toBeVisible();
 
   await app.admin.query(`UPDATE operator_totp_credential c SET revoked_at = clock_timestamp()
     FROM "user" u WHERE u.id = c.user_id AND u.email = $1`, [operator.email]);

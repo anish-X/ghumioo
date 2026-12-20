@@ -7,7 +7,7 @@ import { availabilityDecisions, confirmationDateIssue, type ChosenOffer, type Ch
 import { offerSchema, maxQuotationVersions } from "@/features/quotations/contract";
 import { serviceDate } from "@/features/travel-requests/service-schedule";
 import { limitAccountOperation } from "@/server/accounts/operation-limit";
-import { FoundationError, operatorMfaEnabled, hasPlatformAccess, requireOperatorOversightAccess, withActor } from "@/server/auth/authorization";
+import { FoundationError, operatorMfaRequired, hasPlatformAccess, requireOperatorOversightAccess, withActor } from "@/server/auth/authorization";
 import { requireVerifiedContacts } from "@/server/auth/contact-authorization";
 import { foundationConfig } from "@/server/database/environment";
 import { lockGrantedLocations } from "@/server/geographic-matching/geography";
@@ -316,7 +316,7 @@ export function respondToAvailability(headers: Headers, input: unknown) {
 export async function hasAcceptanceOversight(headers: Headers) {
   if (!fixtureAcceptanceEnabled()) return false;
   return withActor(headers,async (client,actor) => {
-    if (operatorMfaEnabled() && !await hasPlatformAccess(client, actor)) return false;
+    if (operatorMfaRequired() && !await hasPlatformAccess(client, actor)) return false;
     const result = await client.query(`SELECT 1 FROM consumer_acceptance_staff s JOIN "user" u ON u.id=s.user_id
       WHERE s.user_id=$1 AND s.revoked_at IS NULL AND s.auth_generation=u.decision_auth_generation`,[actor.id]);
     return Boolean(result.rowCount);

@@ -118,7 +118,7 @@ export default async function AccountPage() {
             <h2 id="profile-security" className="flex items-center gap-2 text-card-title font-title">
               <ShieldCheck aria-hidden className="size-5 shrink-0 text-link" /> Sign-in and security
             </h2>
-            <p className="text-label text-muted-foreground">{profile.operatorWebAuthn
+            <p className="text-label text-muted-foreground">{profile.operatorTotp
               ? "Manage account recovery and verify an authenticator for platform operations."
               : "Manage your sign-in details, password recovery and signed-in devices."}</p>
             <PrivateLink href="/account/security" className="focus-ring inline-flex min-h-touch items-center gap-2 rounded-md text-label font-semibold text-link">

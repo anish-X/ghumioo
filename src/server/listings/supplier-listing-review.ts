@@ -82,9 +82,7 @@ type ReviewRow = {
 export function readListingReviewQueue(headers: Headers, selection: unknown, requestedCategory: unknown, historical = false) {
   return withActor(headers, async (client, actor) => {
     const enabled = requirePublication();
-    await requirePlatformAccess(client, actor, {
-      factor: selection === undefined ? "webauthn-or-totp" : "webauthn",
-    });
+    await requirePlatformAccess(client, actor);
     await requireUnconflictedOperator(client, actor);
     const listing = selection === undefined ? null : parse(z.uuid(), selection);
     const category = requestedCategory === undefined ? null : parse(supplierCategoryId, requestedCategory);
@@ -118,7 +116,7 @@ export function readListingReviewQueue(headers: Headers, selection: unknown, req
 export function reviewSupplierListing(headers: Headers, listing: unknown, expected: unknown, decision: unknown, input: unknown) {
   return withActor(headers, async (client, actor) => {
     const enabled = requirePublication();
-    await requirePlatformAccess(client, actor, { assurance: "recent", factor: "webauthn" });
+    await requirePlatformAccess(client, actor, { assurance: "recent" });
     const listingId = parse(z.uuid(), listing);
     const reviewVersion = parse(version, expected);
     const action = parse(reviewAction, decision);

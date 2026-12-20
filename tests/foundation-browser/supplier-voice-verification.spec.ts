@@ -1,14 +1,13 @@
+import { enrollOperatorApp } from "../support/operator-totp-browser";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { execFileSync } from "node:child_process";
 import { fixtureAddress, fixturePassword, startFoundation } from "../support/foundation";
-import { fixtureTotpCode } from "../support/operator-totp";
 
 const operatorRoute = "/operations/foundation/supplier-phone";
 const pilotVariable = "GHUMIOO_SUPPLIER_VOICE_PILOT_APPLICATION_ID";
 const viewports = [[1440, 900], [768, 1024], [390, 844]] as const;
 
-test("a recent passkey operator verifies only the nominated supplier's current call proof", async ({ browser }, testInfo) => {
+test("a recent TOTP operator verifies only the nominated supplier's current call proof", async ({ browser }, testInfo) => {
   test.setTimeout(115_000);
   const previousPilot = process.env[pilotVariable];
   delete process.env[pilotVariable];
@@ -64,46 +63,17 @@ test("a recent passkey operator verifies only the nominated supplier's current c
     await signIn(review, operator);
     await review.goto(app.baseURL + operatorRoute);
     await expect(review).toHaveURL(/\/account\/security\?operator=recent/);
-    const cdp = await operatorContext.newCDPSession(review);
-    await cdp.send("WebAuthn.enable");
-    await cdp.send("WebAuthn.addVirtualAuthenticator", {
-      options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
-    });
-    const bootstrapCode = execFileSync(process.execPath, ["scripts/operator-security.mjs", "--test", "enroll", operator.email], {
-      encoding: "utf8", env: { ...process.env, NODE_ENV: "test", GHUMIOO_LOCAL_DEMO: "false", MIGRATION_DATABASE_URL: process.env.TEST_MIGRATION_DATABASE_URL },
-    }).trim().split("\n").at(-1)!;
-    await review.getByLabel("One-time enrollment code").fill(bootstrapCode);
-    await review.getByRole("button", { name: "Register first authenticator" }).click();
-    await expect(review.getByText("Authenticator enrolled.")).toBeVisible();
-    await review.getByRole("button", { name: "Verify authenticator", exact: true }).click();
+    const authenticator = await enrollOperatorApp(review, operator.email);
+    await review.getByRole("button", { name: "Use a recovery code" }).click();
+    await review.getByLabel("Recovery code", { exact: true }).fill(authenticator.recoveryCodes[0]!);
+    await review.getByRole("button", { name: "Use recovery code", exact: true }).click();
+    await expect(review.getByRole("status").filter({ hasText: "Recovery code accepted" })).toBeVisible();
+    await review.goto(app.baseURL + operatorRoute);
+    await expect(review).toHaveURL(/\/account\/security\?operator=recent/);
+    await expect(review.getByLabel("Code received during the call")).toHaveCount(0);
+    await authenticator.verify();
     await expect(review).toHaveURL(app.baseURL + operatorRoute);
     await expect(review.getByText(/No active call code/)).toBeVisible();
-
-    async function operatorCommand(data: Record<string, unknown>) {
-      return review.request.post(app.baseURL + "/api/auth/operator", {
-        headers: { origin: app.baseURL, ...app.headersFor(app.newIp()) }, data,
-      });
-    }
-    const setupStart = await operatorCommand({ operation: "totp-begin" });
-    expect(setupStart.status()).toBe(200);
-    const setup = await setupStart.json() as { enrollmentId: string; setupKey: string };
-    const step = Math.floor(Date.now() / 30_000);
-    const setupFinish = await operatorCommand({ operation: "totp-confirm", enrollmentId: setup.enrollmentId,
-      code: fixtureTotpCode(setup.setupKey, step - 1) });
-    expect(setupFinish.status()).toBe(200);
-    const { recoveryCodes } = await setupFinish.json() as { recoveryCodes: string[] };
-    for (const [operation, code] of [
-      ["totp-verify", fixtureTotpCode(setup.setupKey, step)],
-      ["totp-recover", recoveryCodes[0]],
-    ]) {
-      expect((await operatorCommand({ operation, code })).status()).toBe(200);
-      await review.goto(app.baseURL + operatorRoute);
-      await expect(review).toHaveURL(/\/account\/security\?operator=recent/);
-      await expect(review.getByRole("status").filter({ hasText: "Verify with your passkey or security key again." })).toBeVisible();
-      await expect(review.getByLabel("Code received during the call")).toHaveCount(0);
-    }
-    await review.getByRole("button", { name: "Verify authenticator", exact: true }).click();
-    await expect(review).toHaveURL(app.baseURL + operatorRoute);
 
     const generate = applicant.getByRole("button", { name: "Generate call code" });
     const mobilePanel = applicant.getByRole("region", { name: "Mobile verification" });

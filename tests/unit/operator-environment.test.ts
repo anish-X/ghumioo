@@ -20,16 +20,16 @@ function configFor(overrides: Record<string, string | undefined>) {
 }
 
 describe("operatorEnvironment isolation boundaries", () => {
-  test("selects genuine webauthn mode for local development on localhost", () => {
+  test("selects TOTP operator mode for local development on localhost", () => {
     const { env, settings } = configFor({});
     expect(operatorEnvironment(settings, env)).toEqual({
-      mode: "webauthn",
+      mode: "totp",
       origin: new URL("http://localhost:3000"),
-      rpId: "localhost",
+      totp: false,
     });
   });
 
-  test("selects genuine webauthn mode for isolated _test databases on localhost when fixture bypass is disabled", () => {
+  test("selects TOTP operator mode for isolated _test databases on localhost when fixture bypass is disabled", () => {
     const { env, settings } = configFor({
       NODE_ENV: "production",
       AUTH_LOCAL_TEST_MODE: "true",
@@ -38,9 +38,9 @@ describe("operatorEnvironment isolation boundaries", () => {
       BETTER_AUTH_URL: "http://localhost:3127",
     });
     expect(operatorEnvironment(settings, env)).toEqual({
-      mode: "webauthn",
+      mode: "totp",
       origin: new URL("http://localhost:3127"),
-      rpId: "localhost",
+      totp: false,
     });
   });
 
@@ -103,7 +103,7 @@ describe("operatorEnvironment isolation boundaries", () => {
     expect(operatorEnvironment(mixed.settings, mixed.env)).toBeUndefined();
   });
 
-  test("denies operator access on 127.0.0.1 without explicit isolated fixture mode, and denies all hosted or Vercel configurations", () => {
+  test("denies operator access on 127.0.0.1 without explicit isolated fixture mode, and denies unsupported hosted configurations", () => {
     const ipWithoutFixture = configFor({
       NODE_ENV: "production",
       AUTH_LOCAL_TEST_MODE: "true",
@@ -152,7 +152,7 @@ describe("operatorEnvironment isolation boundaries", () => {
     expect(operatorEnvironment(nonVercelHosted.settings, nonVercelHosted.env)).toBeUndefined();
   });
 
-  test("permits opt-in WebAuthn only on the canonical production Vercel origin", () => {
+  test("permits opt-in TOTP only on the canonical production Vercel origin", () => {
     const production = {
       NODE_ENV: "production",
       VERCEL: "1",
@@ -168,13 +168,13 @@ describe("operatorEnvironment isolation boundaries", () => {
     };
     const { env, settings } = configFor(production);
     expect(operatorEnvironment(settings, env)).toEqual({
-      mode: "webauthn", origin: new URL(production.BETTER_AUTH_URL), rpId: "ghumioo.com",
+      mode: "totp", origin: new URL(production.BETTER_AUTH_URL), totp: false,
     });
     const totp = { GHUMIOO_HOSTED_OPERATOR_TOTP: "true", OPERATOR_TOTP_KEYS: "d".repeat(64) };
     expect(operatorEnvironment(settings, { ...env, ...totp })).toMatchObject({ totp: true });
-    expect(operatorEnvironment(settings, { ...env, ...totp, OPERATOR_TOTP_KEYS: "invalid" })).not.toHaveProperty("totp");
+    expect(operatorEnvironment(settings, { ...env, ...totp, OPERATOR_TOTP_KEYS: "invalid" })).toMatchObject({ totp: false });
     expect(operatorEnvironment(settings, { ...env, ...totp, VERCEL_TARGET_ENV: "preview" })).toBeUndefined();
-    expect(operatorEnvironment(settings, { ...env, ...totp, GHUMIOO_HOSTED_OPERATOR_WEBAUTHN: undefined })).toBeUndefined();
+    expect(operatorEnvironment(settings, { ...env, ...totp, GHUMIOO_HOSTED_OPERATOR_WEBAUTHN: undefined })).toMatchObject({ totp: true });
     for (const overrides of [
       { VERCEL_TARGET_ENV: "preview" },
       { BETTER_AUTH_URL: "https://ghumioo.vercel.app" },
