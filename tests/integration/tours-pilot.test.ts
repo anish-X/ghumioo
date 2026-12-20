@@ -15,7 +15,10 @@ import { reviewReferencePlace, reviewSupplierBranch, saveSupplierBranchDraft, su
 import { runGeographicMatch } from "@/server/geographic-matching/matcher";
 import { readPackageOpportunity } from "@/server/opportunities/packages";
 import { readPackageComparison, readPackageQuotation, writePackageQuotation } from "@/server/quotations/package-quotations";
+import { writeCustomerPackageDecision } from "@/server/quotations/package-acceptance";
 import { changeReplacementDraft, createTravelRequest, readReplacementDraft, readTravelRequest, saveTravelRequest, transitionTravelRequest } from "@/server/travel-requests/requests";
+import { replacementEnabled } from "@/server/travel-requests/submission";
+import { localDemo } from "@/server/database/environment-config";
 import { startFoundation } from "../support/foundation";
 import { seedOperatorTotpAssurance } from "../support/operator-totp-fixture";
 import { fixtureUserId } from "../support/opportunities";
@@ -149,6 +152,14 @@ test("a reviewed Tours supplier publishes a listing and a catalogue handoff rece
     dateMode: "exact" as const, departure: date, departureTime: "08:00", returnDate: date, adults: 2, children: 0,
     notes: "Synthetic private itinerary notes", budgetMinor: 300_000, services: [{ ...blankService("tours-experiences"), quantity: 2,
       matchingLocation: { known: "pokhara", custom: "" }, schedule: { dates: { mode: "exact" as const, start: date, end: "", time: "09:00" }, party: { adults: 2, children: 0 } } }], step: 4 };
+  const unverified = await app.provision(undefined, "Synthetic traveller without verified mobile", {}, { verifyPhone: false });
+  const noMobile = headersFor({ ...unverified, id: await fixtureUserId(app.admin, unverified.email) });
+  const privateDraft = await createTravelRequest(noMobile, randomUUID(), handoff);
+  const savedPrivateDraft = await saveTravelRequest(noMobile, privateDraft, draft, 1);
+  await expect(transitionTravelRequest(noMobile, privateDraft, "submit", savedPrivateDraft.revision))
+    .rejects.toMatchObject({ code: "contact_verification_required" });
+  expect((await readTravelRequest(noMobile, privateDraft)).status).toBe("draft");
+  expect((await app.admin.query("SELECT 1 FROM travel_opportunity_consent WHERE request_id=$1", [privateDraft])).rowCount).toBe(0);
   async function submitRequest() {
     const id = await createTravelRequest(customer, randomUUID(), handoff);
     const seeded = await readTravelRequest(customer, id);
@@ -219,7 +230,17 @@ test("a reviewed Tours supplier publishes a listing and a catalogue handoff rece
 
   const base = comparison.revision;
   await expect(changeReplacementDraft(other, request, { intent: "start", base })).rejects.toMatchObject({ code: "missing" });
+  for (const mode of [undefined, "shadow", "unsupported"]) {
+    vi.stubEnv("GHUMIOO_REAL_WORLD_MATCHING_TEST", mode);
+    try {
+      await expect(changeReplacementDraft(customer, request, { intent: "start", base })).rejects.toMatchObject({ code: "missing" });
+      await expect(readReplacementDraft(customer, request)).rejects.toMatchObject({ code: "missing" });
+    } finally {
+      vi.stubEnv("GHUMIOO_REAL_WORLD_MATCHING_TEST", "automatic");
+    }
+  }
   await changeReplacementDraft(customer, request, { intent: "start", base });
+  await expect(readReplacementDraft(other, request)).rejects.toMatchObject({ code: "missing" });
   const replacement = await readReplacementDraft(customer, request);
   const updated = await saveTravelRequest(customer, request, { ...draft, notes: "Revised private itinerary notes" }, replacement.revision, base);
   expect((await readPackageComparison(customer, request)).current).toEqual(comparison.current);
@@ -228,6 +249,12 @@ test("a reviewed Tours supplier publishes a listing and a catalogue handoff rece
   expect(replaced.revision).toBe(updated.revision);
   expect(replaced.current).toEqual([]);
   await expect(readPackageOpportunity(owner, organization, opportunity)).rejects.toMatchObject({ code: "missing" });
+  await expect(readPackageQuotation(owner, organization, opportunity)).rejects.toMatchObject({ code: "missing" });
+  await expect(writeCustomerPackageDecision(customer, {
+    intent: "select", requestId: request, revision: base, version: 1, reference: comparison.current[0]!.reference,
+  })).rejects.toMatchObject({ code: "conflict" });
+  expect((await app.admin.query("SELECT version FROM consumer_package_quotation_version WHERE opportunity_id=$1", [opportunity])).rows)
+    .toEqual([{ version: 1 }]);
   await drain(request);
   const { rows: replacementGrants } = await app.admin.query<{ id: string }>(
     "SELECT id FROM supplier_opportunity WHERE request_id=$1 AND revision=$2 AND organization_id=$3", [request, updated.revision, organization]);
@@ -242,3 +269,23 @@ test("a reviewed Tours supplier publishes a listing and a catalogue handoff rece
   const { rows: audits } = await app.admin.query("SELECT action FROM audit_event WHERE resource_type='consumer_package_provider' AND resource_id=$1 ORDER BY id", [application]);
   expect(audits.map(row => row.action)).toEqual(["consumer_package_provider.approved", "consumer_package_provider.revoked"]);
 }, 120_000);
+
+test("replacement access preserves the persistent demo gate without opening hosted profiles", () => {
+  const original = process.env;
+  const credentials = { BETTER_AUTH_SECRET: "a".repeat(40), AUTH_MAIL_KEY: "b".repeat(64) };
+  try {
+    // Evaluate configuration only. These synthetic URLs are never used for connections.
+    process.env = { ...credentials, NODE_ENV: "development", GHUMIOO_LOCAL_DEMO: "true",
+      DATABASE_URL: `postgresql://${localDemo.runtimeRole}:fixture@${localDemo.databaseHost}${localDemo.databasePath}`,
+      BETTER_AUTH_URL: localDemo.origin, SMTP_URL: localDemo.smtp, AUTH_FROM_EMAIL: "accounts@example.test" };
+    expect(replacementEnabled()).toBe(true);
+    process.env = { ...credentials, NODE_ENV: "production", VERCEL: "1", VERCEL_TARGET_ENV: "preview",
+      DATABASE_URL: "postgresql://fixture@database.example.invalid/fixture_test?sslmode=verify-full",
+      BETTER_AUTH_URL: "https://app.example.invalid", SMTP_URL: "smtps://fixture:fixture@mail.example.invalid",
+      AUTH_FROM_EMAIL: "accounts@example.com", CRON_SECRET: "c".repeat(40),
+      AUTH_LOCAL_TEST_MODE: "true", OPPORTUNITY_ISOLATED_TEST_ENABLED: "true", GHUMIOO_REAL_WORLD_MATCHING_TEST: "automatic" };
+    expect(replacementEnabled()).toBe(false);
+  } finally {
+    process.env = original;
+  }
+});
