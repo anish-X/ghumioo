@@ -7,6 +7,7 @@ import { MutationForm } from "@/components/accounts/mutation-form";
 import { useWizardFocus, WizardActions, WizardProgress, type WizardFeedback } from "@/components/authenticated/wizard";
 import { CategoryPicker } from "@/components/authenticated/service-fields";
 import { consumerQuotationCategories, supportsConsumerQuotation } from "@/config/category-capabilities";
+import { packageConsentNotice, serviceConsentNotice } from "@/features/opportunities/contract";
 import { Button } from "@/components/ui/button";
 import type { CategoryId } from "@/config/categories";
 import { blankService, budgetIssue, draftSchema, essentialsIssue, itineraryIssue, placeValue, type RequestDraft, type ServiceDraft } from "@/features/travel-requests/draft";
@@ -28,8 +29,9 @@ const descriptions = [
 ];
 const reviewStep = steps.length - 1;
 
-export function RequestEditor({ id, initial, version, today, canSubmit, replacementBase, serviceMatching = false }: {
+export function RequestEditor({ id, initial, version, today, canSubmit, replacementBase, serviceMatching = false, sharesOnSubmit = false }: {
   id: string; initial: RequestDraft; version: number; today: string; canSubmit: boolean; replacementBase?: number; serviceMatching?: boolean;
+  sharesOnSubmit?: boolean;
 }) {
   const [draft, setDraft] = useState(() => ({ ...initial, services: initial.services.filter(line => supportsConsumerQuotation(line.category)) }));
   const [revision, setRevision] = useState(version);
@@ -104,6 +106,7 @@ export function RequestEditor({ id, initial, version, today, canSubmit, replacem
   }
 
   const review = step === reviewStep;
+  const consentNotice = draft.services.some(line => line.category === "tours-experiences") ? packageConsentNotice : serviceConsentNotice;
   const incomplete = issues.flatMap((issue, index) => issue ? [{ issue, index }] : []);
   const ready = review && canSubmit && !incomplete.length && !dirty && !busy;
   return (
@@ -137,7 +140,7 @@ export function RequestEditor({ id, initial, version, today, canSubmit, replacem
             </section>}
             <section aria-labelledby="request-privacy" className="space-y-2 rounded-xl bg-muted p-4">
               <h3 id="request-privacy" className="flex items-center gap-2 text-card-title font-title"><LockKeyhole aria-hidden className="size-4" /> Privacy and submission</h3>
-              <p className="text-label">After submitting, you can consent to share the requested service, general location, dates, applicable pickup or meeting time, service party size and quantity with eligible travel providers. For hotels and tours, a service-specific adult and child count can be shared.</p>
+              <p className="text-label">{sharesOnSubmit ? `By submitting and sharing this request, you agree to the following. ${consentNotice}` : "After submitting, you can consent to share the requested service, general location, dates, applicable pickup or meeting time, service party size and quantity with eligible travel providers. For hotels and tours, a service-specific adult and child count can be shared."}</p>
               <p className="text-label">Contacts, exact addresses, private notes and budgets stay private. Compare anonymous offers and shortlist any you like. Shortlisting carries no booking commitment.</p>
               {!canSubmit && <p className="text-label font-semibold">Request submission is currently closed. You can save this plan for later.</p>}
               {canSubmit && dirty && <p className="text-label">Save your latest changes before submitting.</p>}
@@ -149,9 +152,9 @@ export function RequestEditor({ id, initial, version, today, canSubmit, replacem
           secondary={<Link className="focus-ring inline-flex min-h-11 items-center text-label font-semibold text-link" href={`${requestsPath}/${id}`}>View saved request</Link>} />
       </form>
       {ready && (replacementBase === undefined
-        ? <MutationForm action={changeRequestStatus.bind(null, id, revision, "submit")} label="Submit quote request" variant="default" />
-        : <ConfirmRequestChange label="Submit replacement" confirm="Replace submitted request"
-            description="Submitting closes the previous revision’s supplier sharing, offers and selections. You can give fresh sharing consent from the new request."
+        ? <MutationForm action={changeRequestStatus.bind(null, id, revision, "submit")} label={sharesOnSubmit ? "Submit and share quote request" : "Submit quote request"} variant="default" />
+        : <ConfirmRequestChange label={sharesOnSubmit ? "Submit and share replacement" : "Submit replacement"} confirm={sharesOnSubmit ? "Replace and share request" : "Replace submitted request"}
+            description={sharesOnSubmit ? "Submitting closes the previous revision’s supplier sharing, offers and selections, and gives fresh sharing consent for the new request." : "Submitting closes the previous revision’s supplier sharing, offers and selections. You can give fresh sharing consent from the new request."}
             action={updateReplacement.bind(null, id, { intent: "submit", base: replacementBase, draft: revision })} />)}
       {replacementBase !== undefined && <ConfirmRequestChange label="Discard replacement draft" confirm="Discard draft" destructive
         description="This closes your replacement draft and keeps the submitted request, its sharing and any current selections."

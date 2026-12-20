@@ -39,3 +39,16 @@ export async function postAuthentication(
   }
   return { ok: response.ok, status: response.status, ...body };
 }
+
+export async function postOperatorCommand(payload: Record<string, unknown>) {
+  const response = await fetch("/api/auth/operator", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const body = response.headers.get("content-type")?.includes("application/json")
+    ? (await response.json()) as Record<string, unknown>
+    : undefined;
+  return { ok: response.ok, status: response.status, body };
+}

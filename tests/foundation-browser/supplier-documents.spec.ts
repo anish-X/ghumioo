@@ -1,6 +1,6 @@
+import { enrollOperatorApp } from "../support/operator-totp-browser";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
-import { execFileSync } from "node:child_process";
 import { fixturePassword, startFoundation } from "../support/foundation";
 
 async function capture(page: Page, testInfo: TestInfo, name: string) {
@@ -17,13 +17,13 @@ async function capture(page: Page, testInfo: TestInfo, name: string) {
   await page.setViewportSize({ width: 390, height: 844 });
 }
 
-test("applicant and passkey reviewer verify the exact synthetic document revision", async ({ browser }, testInfo) => {
+test("applicant and TOTP reviewer verify the exact synthetic document revision", async ({ browser }, testInfo) => {
   test.setTimeout(135_000);
   const flag = "GHUMIOO_SUPPLIER_DOCUMENT_FIXTURES";
   const previous = process.env[flag];
   process.env[flag] = "true";
   const app = await startFoundation(3266, true, false, true, false, false, {
-    hostname: "localhost", platformFixtures: false,
+    hostname: "localhost", platformFixtures: false, operatorTotp: true,
   }).finally(() => {
     if (previous === undefined) delete process.env[flag];
     else process.env[flag] = previous;
@@ -91,19 +91,8 @@ test("applicant and passkey reviewer verify the exact synthetic document revisio
     await review.goto(app.baseURL + reviewPath);
     await expect(review).toHaveURL(/\/account\/security\?operator=1/);
     expect((await review.request.get(firstUrl)).status()).toBe(404);
-    const cdp = await review.context().newCDPSession(review);
-    await cdp.send("WebAuthn.enable");
-    await cdp.send("WebAuthn.addVirtualAuthenticator", { options: {
-      protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true,
-      isUserVerified: true, automaticPresenceSimulation: true,
-    } });
-    const code = execFileSync(process.execPath, ["scripts/operator-security.mjs", "--test", "enroll", operator.email], {
-      encoding: "utf8", env: { ...process.env, NODE_ENV: "test", MIGRATION_DATABASE_URL: process.env.TEST_MIGRATION_DATABASE_URL },
-    }).trim().split("\n").at(-1)!;
-    await review.getByLabel("One-time enrollment code").fill(code);
-    await review.getByRole("button", { name: "Register first authenticator" }).tap();
-    await expect(review.getByText("Authenticator enrolled.")).toBeVisible();
-    await review.getByRole("button", { name: "Verify authenticator", exact: true }).tap();
+    const authenticator = await enrollOperatorApp(review, operator.email);
+    await authenticator.verify();
     await expect(review).toHaveURL(app.baseURL + reviewPath);
     await review.getByRole("button", { name: "Begin review" }).tap();
     const panel = review.getByRole("region", { name: "Verification documents" });
@@ -142,7 +131,7 @@ test("applicant and passkey reviewer verify the exact synthetic document revisio
       expires_at=now()+interval '20 minutes' WHERE user_id=(SELECT id FROM "user" WHERE email=$1)`, [operator.email]);
     expect((await review.request.get(app.baseURL + path)).status()).toBe(404);
     await review.reload();
-    await expect(panel.getByRole("link", { name: "Verify passkey to review documents" })).toBeVisible();
+    await expect(panel.getByRole("link", { name: "Verify authenticator app to review documents" })).toBeVisible();
     await expect(panel.getByText("Document approved", { exact: true })).toHaveCount(0);
     for (const page of [applicant, review, outsider]) await page.context().close();
   } finally {

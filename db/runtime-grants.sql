@@ -10,6 +10,12 @@ GRANT SELECT, INSERT ON operator_credential TO :"runtime_role";
 GRANT UPDATE (signature_counter, backed_up, revoked_at) ON operator_credential TO :"runtime_role";
 GRANT SELECT, DELETE ON operator_enrollment_authorization TO :"runtime_role";
 GRANT SELECT, INSERT, DELETE ON operator_ceremony, operator_assurance TO :"runtime_role";
+SELECT to_regclass('public.operator_totp_credential') IS NOT NULL AS has_operator_totp \gset
+\if :has_operator_totp
+GRANT SELECT, INSERT ON operator_totp_credential TO :"runtime_role";
+GRANT UPDATE (last_step, revoked_at) ON operator_totp_credential TO :"runtime_role";
+GRANT SELECT, INSERT, DELETE ON operator_totp_pending, operator_totp_recovery TO :"runtime_role";
+\endif
 GRANT SELECT, INSERT, UPDATE ON customer_profile, organization, organization_membership, supplier_profile,
   organization_invitation, account_operation_limit TO :"runtime_role";
 GRANT INSERT ON audit_event TO :"runtime_role";

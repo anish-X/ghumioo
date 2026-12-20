@@ -29,7 +29,7 @@ export function OperatorAmbiguousResolver({
       <div className="rounded-lg border bg-muted/50 p-3.5 text-sm text-muted-foreground">
         Your operator account has inspection capability only. Resolving quarantined{" "}
         <code className="font-mono text-xs">AMBIGUOUS</code> jobs requires explicit ambiguous-resolution capability
-        and recent 5-minute WebAuthn assurance.
+        and recent 5-minute authenticator-app assurance.
       </div>
     );
   }
@@ -63,7 +63,7 @@ export function OperatorAmbiguousResolver({
         <ShieldAlert aria-hidden className="mt-0.5 size-5 shrink-0 text-amber-800" />
         <div className="space-y-1 text-sm">
           <p className="font-semibold text-amber-950">
-            Quarantined AMBIGUOUS job — recent 5-minute WebAuthn assurance required
+            Quarantined AMBIGUOUS job — recent 5-minute authenticator-app assurance required
           </p>
           {channel === "sms" ? (
             <p className="text-xs leading-relaxed text-amber-900">

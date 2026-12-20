@@ -1,3 +1,4 @@
+import { seedOperatorTotpAssurance } from "../support/operator-totp-fixture";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import type { ConsumerQuotationCategory } from "@/config/category-capabilities";
@@ -79,33 +80,6 @@ function mut(actor: Actor) {
   headers.set("Origin", app.baseURL);
   headers.set("Host", new URL(app.baseURL).host);
   return headers;
-}
-
-async function grantWebAuthnAssurance(userId: string, verifiedSecondsAgo: number) {
-  const { rows: [session] } = await app.admin.query<{ id: string }>(
-    `SELECT id FROM "session" WHERE "userId" = $1 ORDER BY "createdAt" DESC LIMIT 1`,
-    [userId],
-  );
-  const { rows: [grant] } = await app.admin.query<{ grant_id: string; gen: number }>(
-    `SELECT p.grant_id, u.decision_auth_generation AS gen
-       FROM platform_administrator p JOIN "user" u ON u.id = p.user_id
-      WHERE p.user_id = $1`,
-    [userId],
-  );
-  const { rows: [cred] } = await app.admin.query<{ id: string }>(
-    `INSERT INTO operator_credential (credential_id, user_id, grant_id, public_key, signature_counter, device_type, backed_up)
-     VALUES ($1, $2, $3, $4, 1, 'singleDevice', false)
-     ON CONFLICT (credential_id) DO UPDATE SET signature_counter = operator_credential.signature_counter + 1
-     RETURNING id`,
-    [`real-match-cred-${userId}-${randomUUID().slice(0, 8)}`, userId, grant!.grant_id, Buffer.from("test-key")],
-  );
-  await app.admin.query(`DELETE FROM operator_assurance WHERE session_id = $1`, [session!.id]);
-  await app.admin.query(
-    `INSERT INTO operator_assurance (session_id, user_id, grant_id, auth_generation, credential_id, verified_at, expires_at)
-     SELECT $1, $2, $3, $4, $5, v, v + interval '25 minutes'
-       FROM (SELECT clock_timestamp() - make_interval(secs => $6) AS v) t`,
-    [session!.id, userId, grant!.grant_id, grant!.gen, cred!.id, verifiedSecondsAgo],
-  );
 }
 
 async function upsertRealWorldPlace(input: {
@@ -359,7 +333,7 @@ const temporarilyRetiredPlaces: Array<{ key: string; revision: number }> = [];
 beforeAll(async () => {
   app = await startFoundation(3219, true, true, false, true, true, {
     hostname: "localhost",
-    platformFixtures: false,
+    platformFixtures: false, operatorTotp: true,
   });
   for (const [key, value] of Object.entries(app.env)) if (value) vi.stubEnv(key, value);
   vi.stubEnv("GHUMIOO_TEST_PLATFORM_FIXTURES", "false");
@@ -1182,7 +1156,7 @@ test("expired lease recovery, UnknownCommitOutcomeError compatibility, and idemp
 });
 
 test("genuine overlapping PostgreSQL concurrency races prevent issuance under branch revocation, material relocation, supersession, suspension, and consent withdrawal", async () => {
-  await grantWebAuthnAssurance(operator.id, 10);
+  await seedOperatorTotpAssurance(app, operator.id, 10);
 
   // Provision 1 supplier owner + 2 customers (up to 8 submits/min across 2 customers) to avoid registration rate limits.
   const [raceSupplierActor, raceCustomerA, raceCustomerB] = await Promise.all([
@@ -1428,7 +1402,7 @@ test("genuine overlapping PostgreSQL concurrency races prevent issuance under br
   }
 }, 45_000);
 
-test("hardened retryGeographicMatch enforces recent 5-min WebAuthn, operator locking, conflict checks, safe state guards, and concurrent retry serialization", async () => {
+test("hardened retryGeographicMatch enforces recent 5-min TOTP, operator locking, conflict checks, safe state guards, and concurrent retry serialization", async () => {
   const customer = await identity("Retry Security Customer");
   const { id: reqId } = await createAndSubmitRequest(customer, buildDraft(["transport"]));
   const { rows: [job] } = await app.admin.query<{ id: string }>(
@@ -1444,19 +1418,19 @@ test("hardened retryGeographicMatch enforces recent 5-min WebAuthn, operator loc
     [jobId],
   );
 
-  // 1. Missing WebAuthn assurance -> rejected with operator_mfa
+  // 1. Missing TOTP assurance -> rejected with operator_mfa
   await app.admin.query(`DELETE FROM operator_assurance WHERE user_id = $1`, [operator.id]);
   await expect(retryGeographicMatch(mut(operator), jobId)).rejects.toMatchObject({ code: "operator_mfa" });
 
-  // 2. Stale WebAuthn assurance (6 minutes old > 5-min limit) -> rejected with operator_mfa (reason: recent)
-  await grantWebAuthnAssurance(operator.id, 360);
+  // 2. Stale TOTP assurance (6 minutes old > 5-min limit) -> rejected with operator_mfa (reason: recent)
+  await seedOperatorTotpAssurance(app, operator.id, 360);
   await expect(retryGeographicMatch(mut(operator), jobId)).rejects.toMatchObject({
     code: "operator_mfa",
     reason: "recent",
   });
 
   // 3. Fixture-only operator (not geographic_location_operator) cannot retry real-world job
-  await grantWebAuthnAssurance(fixtureOnlyOperator.id, 10);
+  await seedOperatorTotpAssurance(app, fixtureOnlyOperator.id, 10);
   await expect(retryGeographicMatch(mut(fixtureOnlyOperator), jobId)).rejects.toMatchObject({ code: "forbidden" });
 
   // 4. Non-operator outsider rejected
@@ -1470,11 +1444,11 @@ test("hardened retryGeographicMatch enforces recent 5-min WebAuthn, operator loc
     `INSERT INTO organization_membership (organization_id, user_id, role, status) VALUES ($1, $2, 'admin', 'active')`,
     [conflictSupplier.organizationId, conflictedOperator.id],
   );
-  await grantWebAuthnAssurance(conflictedOperator.id, 10);
+  await seedOperatorTotpAssurance(app, conflictedOperator.id, 10);
   await expect(retryGeographicMatch(mut(conflictedOperator), jobId)).rejects.toMatchObject({ code: "forbidden" });
 
   // 6. Revoked operator authority (stale auth_generation) rejected
-  await grantWebAuthnAssurance(operator.id, 10);
+  await seedOperatorTotpAssurance(app, operator.id, 10);
   await app.admin.query(
     `UPDATE geographic_location_operator SET auth_generation = auth_generation + 99 WHERE user_id = $1`,
     [operator.id],

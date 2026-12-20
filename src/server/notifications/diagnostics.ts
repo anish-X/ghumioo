@@ -523,7 +523,7 @@ const allSanitizedReasons: readonly string[] = [
 
 /**
  * Authorized, privacy-safe platform operator dashboard for supplier notification operations.
- * Requires active platform admin, WebAuthn assurance, unconflicted operator check, and
+ * Requires active platform admin, authenticator-app assurance, unconflicted operator check, and
  * least-privilege `notification_operator.can_inspect = true`.
  * Deliberately exposes ZERO raw destinations, OTPs, message bodies, or customer PII.
  */

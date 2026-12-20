@@ -7,6 +7,7 @@ import { authentication } from "./provider";
 import { foundationConfig } from "@/server/database/environment";
 import { localDemo, localDemoPreview } from "@/server/database/environment-config";
 import { operatorEnvironment } from "./operator-environment";
+import { readOperatorTotpKeys } from "./operator-totp-keys";
 
 export class FoundationError extends Error {
   constructor(
@@ -124,24 +125,38 @@ export async function currentOperator(client: PoolClient, actor: Actor) {
 
 export type OperatorIdentity = NonNullable<Awaited<ReturnType<typeof currentOperator>>>;
 
+export async function readOperatorAssurance(
+  client: PoolClient,
+  operator: OperatorIdentity,
+) {
+  if (operator.mode !== "totp" || !operator.totp) return;
+  const keys = readOperatorTotpKeys(process.env.OPERATOR_TOTP_KEYS);
+  if (!keys) return;
+  const { rows: [assurance] } = await client.query<{ expiresAt: Date; recent: boolean; recovery: boolean }>(
+    `SELECT a.expires_at AS "expiresAt", a.recovery,
+            NOT a.recovery AND a.verified_at > clock_timestamp() - interval '5 minutes' AS recent
+       FROM operator_assurance a JOIN operator_totp_credential t
+         ON (t.id, t.user_id, t.grant_id) = (a.totp_credential_id, a.user_id, a.grant_id)
+      WHERE a.session_id = $1 AND a.grant_id = $2 AND a.auth_generation = $3
+        AND a.expires_at > clock_timestamp() AND a.verification_origin = $4
+        AND t.revoked_at IS NULL AND t.origin = $4 AND t.key_id = ANY($5::text[])`,
+    [operator.sessionId, operator.grantId, operator.generation, operator.origin.origin, [...keys.keys()]],
+  );
+  return assurance;
+}
+
 export async function operatorAssurance(
   client: PoolClient,
   operator: OperatorIdentity,
   level: OperatorAssuranceLevel = "current",
 ) {
-  const { rowCount } = await client.query(
-    `SELECT 1 FROM operator_assurance a JOIN operator_credential c ON c.id = a.credential_id
-     WHERE a.session_id = $1 AND a.grant_id = $2 AND a.auth_generation = $3
-       AND c.revoked_at IS NULL AND a.expires_at > clock_timestamp()
-       AND (NOT $4::boolean OR a.verified_at > clock_timestamp() - interval '5 minutes')`,
-    [operator.sessionId, operator.grantId, operator.generation, level === "recent"],
-  );
-  return rowCount === 1;
+  const assurance = await readOperatorAssurance(client, operator);
+  return Boolean(assurance && !assurance.recovery && (level === "current" || assurance.recent));
 }
 
 export async function hasPlatformAccess(client: PoolClient, actor: Actor) {
   const operator = await currentOperator(client, actor);
-  return Boolean(operator && (operator.mode === "fixture" || await operatorAssurance(client, operator, "current")));
+  return Boolean(operator && (operator.mode === "fixture" || await operatorAssurance(client, operator)));
 }
 
 export async function requirePlatformAccess(
@@ -155,23 +170,25 @@ export async function requirePlatformAccess(
   const assurance = options?.assurance ?? "current";
   const operator = await currentOperator(client, actor);
   if (!operator) throw new FoundationError("forbidden", "This operation requires platform administrator access.");
-  if (operator.mode === "webauthn" && !await operatorAssurance(client, operator, assurance)) {
+  if (operator.mode === "totp" && !await operatorAssurance(client, operator, assurance)) {
     throw new FoundationError(
       "operator_mfa",
-      assurance === "recent"
-        ? "Verify your authenticator again to make this change."
-        : "Verify your authenticator to open platform operations.",
+      assurance === "recent" ? "Verify your authenticator app again to continue." : "Verify your authenticator app to continue.",
       assurance === "recent" ? "recent" : "required",
     );
   }
 }
 
-export async function requireWebAuthnOversightAccess(
+export function operatorMfaRequired() {
+  return operatorEnvironment()?.mode !== "fixture";
+}
+
+export async function requireOperatorOversightAccess(
   client: PoolClient,
   actor: Actor,
   options?: PlatformAccessOptions,
 ) {
-  if (operatorEnvironment()?.mode === "webauthn") {
+  if (operatorMfaRequired()) {
     await requirePlatformAccess(client, actor, options);
   }
 }

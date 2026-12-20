@@ -5,7 +5,7 @@ import { packageOpportunityPolicy } from "@/features/opportunities/contract";
 import { maxQuotationVersions, quotationRevisionStatus } from "@/features/quotations/contract";
 import { coversPackage, packageAvailability, packageDraft, packageDraftSchema, packageTermsSchema, reviewPackage, type PackageDraft, type PackageTerms } from "@/features/quotations/package";
 import { limitAccountOperation } from "@/server/accounts/operation-limit";
-import { FoundationError, requireWebAuthnOversightAccess, withActor } from "@/server/auth/authorization";
+import { FoundationError, requireOperatorOversightAccess, withActor } from "@/server/auth/authorization";
 import { requireVerifiedContacts } from "@/server/auth/contact-authorization";
 import { audit } from "@/server/database/audit";
 import { lockLivePackage, packageScope, packageSupplier, projectPackage } from "@/server/opportunities/packages";
@@ -360,7 +360,7 @@ export function hasAcceptedPackage(headers: Headers, requestId: string) {
 export function readPackageQuotationOversight(headers: Headers, requestedPage?: unknown) {
   return withActor(headers, async (client, actor, assertSessionCurrent) => {
     if (!packageQuotationEnabled()) throw unavailable();
-    await requireWebAuthnOversightAccess(client, actor);
+    await requireOperatorOversightAccess(client, actor);
     if (!await quotationStaff(client,actor.id)) throw unavailable();
     const page = typeof requestedPage === "string" && /^[1-9]\d{0,4}$/.test(requestedPage) ? Number(requestedPage) : 1;
     const pageSize = 20;

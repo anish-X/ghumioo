@@ -3,7 +3,8 @@ import { Client } from "pg";
 
 const loopbackHosts = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const scope = process.argv[2];
-const operation = process.argv[3];
+const command = process.argv[3];
+const operation = command === "enroll-totp" ? "enroll" : command === "recover-totp" ? "recover" : null;
 const email = process.argv[4]?.trim().toLowerCase();
 const confirmFlag = process.argv[5];
 const hosted = scope === "--production";
@@ -15,7 +16,7 @@ if (process.env.NODE_ENV === "production" || process.env.VERCEL === "1" || proce
 if ((!hosted && scope !== "--local" && scope !== "--test") || (operation !== "enroll" && operation !== "recover") ||
     !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
   throw new Error(
-    "Usage: node scripts/operator-security.mjs <--local|--test|--production> <enroll|recover> <operator-email> [confirmation]",
+    "Usage: node scripts/operator-security.mjs <--local|--test|--production> <enroll-totp|recover-totp> <operator-email> [confirmation]",
   );
 }
 
@@ -66,7 +67,7 @@ if (scope === "--local") {
 const expectedDatabase = target.pathname.slice(1);
 const expectedUser = decodeURIComponent(target.username);
 const enrollmentCode = randomBytes(32).toString("base64url");
-const secretDigest = createHash("sha256").update(enrollmentCode).digest();
+const secretDigest = createHash("sha256").update("ghumioo/operator-totp-enrollment/v1:").update(enrollmentCode).digest();
 
 const client = new Client({ connectionString });
 await client.connect();
@@ -110,44 +111,41 @@ try {
     throw new Error("Account does not hold a platform administrator grant. Provision authority separately first.");
   }
 
-  const { rows: activeCredentials } = await client.query(
-    `SELECT id FROM public.operator_credential WHERE user_id = $1 AND grant_id = $2 AND revoked_at IS NULL FOR UPDATE`,
-    [user.id, grant.id],
+  const { rows: [schema] } = await client.query(
+    "SELECT to_regclass('public.operator_totp_credential') IS NOT NULL AS totp",
   );
+  if (!schema.totp) throw new Error("TOTP maintenance requires migration 043.");
 
   if (operation === "enroll") {
-    if (activeCredentials.length > 0) {
+    const activeTotp = (await client.query(
+      "SELECT 1 FROM public.operator_totp_credential WHERE user_id = $1 AND grant_id = $2 AND revoked_at IS NULL FOR UPDATE",
+      [user.id, grant.id],
+    )).rowCount;
+    if (activeTotp) {
       throw new Error(
-        "Operator already has active authenticators. Enroll additional authenticators after WebAuthn verification or run deliberate offline recovery.",
+        "Operator already has an authenticator app. Verify it to replace it or use audited offline recovery.",
       );
     }
-    await client.query(`DELETE FROM public.operator_ceremony WHERE user_id = $1`, [user.id]);
-    await client.query(`DELETE FROM public.operator_enrollment_authorization WHERE user_id = $1`, [user.id]);
-    const { rows: [authorization] } = await client.query(
-      `INSERT INTO public.operator_enrollment_authorization (user_id, grant_id, auth_generation, secret_digest, created_at, expires_at)
-       SELECT $1, $2, $3, $4, issued_at, issued_at + interval '15 minutes'
-         FROM (SELECT clock_timestamp() AS issued_at) t
-       RETURNING id, expires_at AS "expiresAt"`,
-      [user.id, grant.id, user.generation, secretDigest],
-    );
-    await client.query(
-      `INSERT INTO public.audit_event (actor_id, action, resource_type, resource_id, metadata)
-       VALUES (NULL, 'operator.enrollment_authorized', 'user', $1, $2)`,
-      [user.id, { authorizationId: authorization.id, grantId: grant.id }],
-    );
-    await client.query("COMMIT");
-    console.log(`One-time operator enrollment authorization (expires ${authorization.expiresAt.toISOString()}):`);
-    console.log(enrollmentCode);
-  } else {
+  }
+  let revokedCredentials = 0;
+  let revokedSessions = 0;
+  if (operation === "recover") {
     await client.query(`SELECT id FROM public.operator_credential WHERE user_id = $1 FOR UPDATE`, [user.id]);
-    const revokedCredentials = await client.query(
+    revokedCredentials = (await client.query(
       `UPDATE public.operator_credential SET revoked_at = clock_timestamp() WHERE user_id = $1 AND revoked_at IS NULL`,
       [user.id],
-    );
+    )).rowCount ?? 0;
+    revokedCredentials += (await client.query(
+      `UPDATE public.operator_totp_credential SET revoked_at = clock_timestamp() WHERE user_id = $1 AND revoked_at IS NULL`,
+      [user.id],
+    )).rowCount ?? 0;
+    await client.query(`DELETE FROM public.operator_totp_recovery r USING public.operator_totp_credential c
+      WHERE r.credential_id = c.id AND c.user_id = $1`, [user.id]);
+    await client.query("DELETE FROM public.operator_totp_pending WHERE user_id = $1", [user.id]);
     await client.query(`DELETE FROM public.operator_assurance WHERE user_id = $1`, [user.id]);
     await client.query(`DELETE FROM public.operator_ceremony WHERE user_id = $1`, [user.id]);
     await client.query(`DELETE FROM public.operator_enrollment_authorization WHERE user_id = $1`, [user.id]);
-    const revokedSessions = await client.query(`DELETE FROM public."session" WHERE "userId" = $1`, [user.id]);
+    revokedSessions = (await client.query(`DELETE FROM public."session" WHERE "userId" = $1`, [user.id])).rowCount ?? 0;
     const { rows: removedChallenges } = await client.query(
       `DELETE FROM public.auth_challenge WHERE purpose IN ('reset', 'change_email') AND subject = $1 RETURNING id`,
       [user.id],
@@ -158,27 +156,30 @@ try {
         [removedChallenges.map(({ id }) => id)],
       );
     }
-    const { rows: [authorization] } = await client.query(
-      `INSERT INTO public.operator_enrollment_authorization (user_id, grant_id, auth_generation, secret_digest, created_at, expires_at)
-       SELECT $1, $2, $3, $4, issued_at, issued_at + interval '15 minutes'
-         FROM (SELECT clock_timestamp() AS issued_at) t
-       RETURNING id, expires_at AS "expiresAt"`,
-      [user.id, grant.id, user.generation, secretDigest],
-    );
-    await client.query(
-      `INSERT INTO public.audit_event (actor_id, action, resource_type, resource_id, metadata)
-       VALUES (NULL, 'operator.offline_recovery_reset', 'user', $1, $2)`,
-      [user.id, {
-        authorizationId: authorization.id,
-        grantId: grant.id,
-        revokedCredentials: revokedCredentials.rowCount ?? 0,
-        revokedSessions: revokedSessions.rowCount ?? 0,
-      }],
-    );
-    await client.query("COMMIT");
-    console.log(`Offline operator recovery completed. One-time enrollment authorization (expires ${authorization.expiresAt.toISOString()}):`);
-    console.log(enrollmentCode);
   }
+  await client.query("DELETE FROM public.operator_ceremony WHERE user_id = $1", [user.id]);
+  await client.query("DELETE FROM public.operator_enrollment_authorization WHERE user_id = $1", [user.id]);
+  const { rows: [authorization] } = await client.query(
+    `INSERT INTO public.operator_enrollment_authorization (user_id, grant_id, auth_generation, secret_digest, created_at, expires_at, factor)
+     SELECT $1, $2, $3, $4, issued_at, issued_at + interval '15 minutes', 'totp'
+       FROM (SELECT clock_timestamp() AS issued_at) t
+     RETURNING id, expires_at AS "expiresAt"`,
+    [user.id, grant.id, user.generation, secretDigest],
+  );
+  await client.query(
+    `INSERT INTO public.audit_event (actor_id, action, resource_type, resource_id, metadata)
+     VALUES (NULL, $2, 'user', $1, $3)`,
+    [user.id, operation === "recover" ? "operator.offline_recovery_reset" : "operator.enrollment_authorized", {
+      authorizationId: authorization.id,
+      grantId: grant.id,
+      factor: "totp",
+      ...(operation === "recover" && { revokedCredentials, revokedSessions }),
+    }],
+  );
+  await client.query("COMMIT");
+  const prefix = operation === "recover" ? "Offline operator recovery completed. " : "";
+  console.log(`${prefix}One-time operator enrollment authorization (expires ${authorization.expiresAt.toISOString()}):`);
+  console.log(enrollmentCode);
 } catch (error) {
   await client.query("ROLLBACK").catch(() => {});
   throw error;

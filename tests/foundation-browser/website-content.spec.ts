@@ -1,6 +1,6 @@
+import { enrollOperatorApp } from "../support/operator-totp-browser";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
-import { execFileSync } from "node:child_process";
 import { categories } from "../../src/config/categories";
 import { fixturePassword, startFoundation } from "../support/foundation";
 
@@ -20,10 +20,10 @@ async function captureEditor(page: Page, testInfo: TestInfo) {
   }
 }
 
-test("passkey operator edits, previews, publishes and restores synthetic website content", async ({ browser }, testInfo) => {
+test("TOTP operator edits, previews, publishes and restores synthetic website content", async ({ browser }, testInfo) => {
   test.setTimeout(180_000);
   const app = await startFoundation(3269, true, false, false, false, false, {
-    hostname: "localhost", platformFixtures: false,
+    hostname: "localhost", platformFixtures: false, operatorTotp: true,
   });
   try {
     const [operator, customer] = await Promise.all([app.provision(undefined, "Synthetic editor"), app.provision()]);
@@ -48,19 +48,8 @@ test("passkey operator edits, previews, publishes and restores synthetic website
     const editor = await signIn(operator.email);
     await editor.goto(app.baseURL + workspace);
     await expect(editor).toHaveURL(/\/account\/security\?operator=1/);
-    const cdp = await editor.context().newCDPSession(editor);
-    await cdp.send("WebAuthn.enable");
-    await cdp.send("WebAuthn.addVirtualAuthenticator", { options: {
-      protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true,
-      isUserVerified: true, automaticPresenceSimulation: true,
-    } });
-    const code = execFileSync(process.execPath, ["scripts/operator-security.mjs", "--test", "enroll", operator.email], {
-      encoding: "utf8", env: { ...process.env, NODE_ENV: "test", MIGRATION_DATABASE_URL: process.env.TEST_MIGRATION_DATABASE_URL },
-    }).trim().split("\n").at(-1)!;
-    await editor.getByLabel("One-time enrollment code").fill(code);
-    await editor.getByRole("button", { name: "Register first authenticator" }).tap();
-    await expect(editor.getByText("Authenticator enrolled.")).toBeVisible();
-    await editor.getByRole("button", { name: "Verify authenticator", exact: true }).tap();
+    const authenticator = await enrollOperatorApp(editor, operator.email);
+    await authenticator.verify();
     await expect(editor).toHaveURL(app.baseURL + workspace);
     const entry = editor.getByRole("main");
     for (const category of categories) {
@@ -142,7 +131,7 @@ test("passkey operator edits, previews, publishes and restores synthetic website
     await expect(editor).toHaveURL(/\/account\/security\?operator=recent/);
     await viewer.reload();
     await expect(viewer.getByRole("heading", { name: heading })).toBeVisible();
-    await editor.getByRole("button", { name: "Verify authenticator again" }).tap();
+    await authenticator.verify();
     await expect(editor).toHaveURL(app.baseURL + workspace + "/home");
     await confirm("Publish revision", "Confirm publication");
     await expect(editor.getByText("Published revision 4", { exact: true }).first()).toBeVisible();

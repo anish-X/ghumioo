@@ -15,7 +15,7 @@ function voicePilotApplication(settings: ReturnType<typeof foundationConfig>) {
   const operator = operatorEnvironment(settings);
   const local = localAdmission(settings);
   if (!local && process.env.GHUMIOO_SUPPLIER_ADMISSION_POLICY !== "nominated-pilot") return null;
-  if (operator?.mode === "webauthn" || (local && settings.isolatedTest && operator?.mode === "fixture")) return id.data.toLowerCase();
+  if ((operator?.mode === "totp" && operator.totp) || (local && settings.isolatedTest && operator?.mode === "fixture")) return id.data.toLowerCase();
   return null;
 }
 

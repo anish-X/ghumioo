@@ -39,7 +39,7 @@ import { authLink, safeReturnPath, verificationCallback } from "@/server/auth/re
 import { database } from "@/server/database/connection";
 import { foundationConfig } from "@/server/database/environment";
 import { operatorEnvironment } from "@/server/auth/operator-environment";
-import { executeOperatorCommand, operatorCommandInput } from "@/server/auth/operator-commands";
+import { executeOperatorTotpCommand, operatorTotpCommandInput } from "@/server/auth/operator-totp";
 import { emailCanaryEnabled } from "@/server/email/staging-canary";
 import { drainMail } from "@/server/email/outbox";
 
@@ -193,8 +193,12 @@ export async function POST(request: Request, { params }: RouteContext<"/api/auth
     if (request.headers.get("origin") !== settings.origin.origin) return json(403, "ORIGIN");
     if ((!settings.local || settings.demo) && request.headers.get("host") !== settings.origin.host) return json(403, "ORIGIN");
     if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") ?? "")) return json(415, "CONTENT_TYPE");
-    if (path === "operator" && (operatorEnvironment(settings)?.mode !== "webauthn" ||
-      request.headers.get("host") !== settings.origin.host)) return json(404, "NOT_FOUND");
+    if (path === "operator") {
+      const operator = operatorEnvironment(settings);
+      if (operator?.mode !== "totp" || !operator.totp || request.headers.get("host") !== settings.origin.host) {
+        return json(404, "NOT_FOUND");
+      }
+    }
     if (registrationPaths.has(path) && (!settings.registrationEnabled || (settings.emailCanaryRequired &&
       (!settings.emailCanary || !settings.emailCanary.policy.allowVerify || !await emailCanaryEnabled(settings.emailCanary.policy))))) {
       return json(403, "REGISTRATION_CLOSED");
@@ -207,12 +211,17 @@ export async function POST(request: Request, { params }: RouteContext<"/api/auth
     if (path === "sign-out" || path === "revoke-other-sessions") return await providerRequest(path, headers);
 
     if (path === "operator") {
-      const command = operatorCommandInput.parse(await readInput(request, 32_768));
-      const result = await executeOperatorCommand(headers, command);
+      const input = operatorTotpCommandInput.parse(await readInput(request));
+      const result = await executeOperatorTotpCommand(headers, input, address);
       if ("code" in result) {
         const status = result.code === "RATE_LIMITED" ? 429 : result.code === "FORBIDDEN" ? 403
           : result.code === "CHALLENGE_UNAVAILABLE" ? 409 : 400;
         return json(status, result.code);
+      }
+      if ("notification" in result && result.notification) {
+        const { notification, ...body } = result;
+        if (settings.productionMail) dispatchAfterResponse(notification);
+        return Response.json(body, { headers: privateHeaders });
       }
       return Response.json(result, { headers: privateHeaders });
     }

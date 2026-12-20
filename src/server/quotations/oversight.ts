@@ -7,7 +7,7 @@ import { tourBillingUnits } from "@/features/quotations/tour";
 import { supportsConsumerQuotation } from "@/config/category-capabilities";
 import { maxQuotationVersions, offerSchema, quotationPrice } from "@/features/quotations/contract";
 import { limitAccountOperation } from "@/server/accounts/operation-limit";
-import { FoundationError, requireWebAuthnOversightAccess, withActor, type Actor, type PlatformAccessOptions } from "@/server/auth/authorization";
+import { FoundationError, requireOperatorOversightAccess, withActor, type Actor, type PlatformAccessOptions } from "@/server/auth/authorization";
 import { audit } from "@/server/database/audit";
 import { requireOpportunityOrigin } from "@/server/opportunities/policy";
 import { requestScope } from "@/server/opportunities/requests";
@@ -52,7 +52,7 @@ export async function quotationStaff(client: PoolClient, id: string) {
 }
 
 async function requireQuotationStaff(client: PoolClient, actor: Actor, options?: PlatformAccessOptions) {
-  await requireWebAuthnOversightAccess(client, actor, options);
+  await requireOperatorOversightAccess(client, actor, options);
   const staff = await quotationStaff(client, actor.id);
   if (!staff) throw unavailable();
   return staff;

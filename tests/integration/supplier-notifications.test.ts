@@ -1,3 +1,4 @@
+import { seedOperatorTotpAssurance } from "../support/operator-totp-fixture";
 import { nextNotificationDay } from "../support/notification-clock";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -81,33 +82,6 @@ function mut(actor: Actor) {
   headers.set("Origin", app.baseURL);
   headers.set("Host", new URL(app.baseURL).host);
   return headers;
-}
-
-async function grantWebAuthnAssurance(userId: string, verifiedSecondsAgo = 10) {
-  const { rows: [session] } = await app.admin.query<{ id: string }>(
-    `SELECT id FROM "session" WHERE "userId" = $1 ORDER BY "createdAt" DESC LIMIT 1`,
-    [userId],
-  );
-  const { rows: [grant] } = await app.admin.query<{ grant_id: string; gen: number }>(
-    `SELECT p.grant_id, u.decision_auth_generation AS gen
-       FROM platform_administrator p JOIN "user" u ON u.id = p.user_id
-      WHERE p.user_id = $1`,
-    [userId],
-  );
-  const { rows: [cred] } = await app.admin.query<{ id: string }>(
-    `INSERT INTO operator_credential (credential_id, user_id, grant_id, public_key, signature_counter, device_type, backed_up)
-     VALUES ($1, $2, $3, $4, 1, 'singleDevice', false)
-     ON CONFLICT (credential_id) DO UPDATE SET signature_counter = operator_credential.signature_counter + 1
-     RETURNING id`,
-    [`notif-cred-${userId}-${randomUUID().slice(0, 8)}`, userId, grant!.grant_id, Buffer.from("test-key")],
-  );
-  await app.admin.query(`DELETE FROM operator_assurance WHERE session_id = $1`, [session!.id]);
-  await app.admin.query(
-    `INSERT INTO operator_assurance (session_id, user_id, grant_id, auth_generation, credential_id, verified_at, expires_at)
-     SELECT $1, $2, $3, $4, $5, v, v + interval '25 minutes'
-       FROM (SELECT clock_timestamp() - make_interval(secs => $6) AS v) t`,
-    [session!.id, userId, grant!.grant_id, grant!.gen, cred!.id, verifiedSecondsAgo],
-  );
 }
 
 async function upsertRealWorldPlace(input: {
@@ -385,7 +359,7 @@ async function drainMatching() {
 beforeAll(async () => {
   app = await startFoundation(3205, true, true, false, true, true, {
     hostname: "localhost",
-    platformFixtures: false,
+    platformFixtures: false, operatorTotp: true,
   });
   for (const [key, value] of Object.entries(app.env)) {
     if (value) vi.stubEnv(key, value);
@@ -429,7 +403,7 @@ beforeAll(async () => {
      SELECT id, decision_auth_generation, true, true FROM "user" WHERE id = $1`,
     [operator.id],
   );
-  await grantWebAuthnAssurance(operator.id, 10);
+  await seedOperatorTotpAssurance(app, operator.id, 10);
 
   const nextRev = async (key: string) => {
     const { rows: prevActive } = await app.admin.query<{ place_key: string; revision: number }>(
@@ -696,7 +670,7 @@ describe("Phase 6.3B.3A durable asynchronous supplier notifications", () => {
     });
   });
 
-  test("3. Retry/backoff, throttling, permanent rejection, max-attempts exhaustion, ambiguous quarantine, safe reconciliation, and operator WebAuthn resolution", async () => {
+  test("3. Retry/backoff, throttling, permanent rejection, max-attempts exhaustion, ambiguous quarantine, safe reconciliation, and operator TOTP resolution", async () => {
     const customer = await identity("Fault Customer");
     const supplier = await createRealSupplier("Fault Hotel", [{ category: "hotels-stays", destinations: ["pokhara"] }]);
     await createApprovedBranch({
@@ -791,7 +765,7 @@ describe("Phase 6.3B.3A durable asynchronous supplier notifications", () => {
       app.admin.query(`UPDATE supplier_notification_job SET state = 'PENDING' WHERE id = $1`, [jobs2[0]!.id]),
     ).rejects.toMatchObject({ code: "23514" });
 
-    // C) Ambiguous outcome quarantine -> zero automatic resend -> safe reconciliation for Resend vs WebAuthn operator resolution for Sparrow SMS.
+    // C) Ambiguous outcome quarantine -> zero automatic resend -> safe reconciliation for Resend vs TOTP operator resolution for Sparrow SMS.
     const req3 = await submitRealRequest(customer, ["hotels-stays"]);
     await drainMatching();
     const { rows: [opp3] } = await app.admin.query<{ id: string }>(
@@ -829,7 +803,7 @@ describe("Phase 6.3B.3A durable asynchronous supplier notifications", () => {
     const recSms = await reconcileAmbiguousNotification(smsAmbig.id, { email: ambigEmail, sms: ambigSms });
     expect(recSms).toEqual({ outcome: "still_ambiguous", jobId: smsAmbig.id, reason: "provider_unsupported" });
 
-    // Unprivileged outsider cannot resolve ambiguous SMS job; authorized WebAuthn operator can!
+    // Unprivileged outsider cannot resolve ambiguous SMS job; authorized TOTP operator can!
     await expect(
       resolveAmbiguousNotification(mut(outsider), {
         jobId: smsAmbig.id,
@@ -838,7 +812,7 @@ describe("Phase 6.3B.3A durable asynchronous supplier notifications", () => {
       }),
     ).rejects.toMatchObject({ code: "forbidden" });
 
-    await grantWebAuthnAssurance(operator.id, 10);
+    await seedOperatorTotpAssurance(app, operator.id, 10);
     await resolveAmbiguousNotification(mut(operator), {
       jobId: smsAmbig.id,
       decision: "mark_failed_terminal",
@@ -1616,7 +1590,7 @@ describe("Phase 6.3B.3A durable asynchronous supplier notifications", () => {
         sms: new SimulatedSparrowSmsAdapter(),
       });
 
-      await grantWebAuthnAssurance(operator.id, 10);
+      await seedOperatorTotpAssurance(app, operator.id, 10);
       const staleSmsAdapter = new SimulatedSparrowSmsAdapter();
       const resA3 = await processClaimedNotificationJob(
         smsJob3,

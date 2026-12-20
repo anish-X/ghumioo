@@ -6,7 +6,7 @@ import { projectionSchema } from "@/features/opportunities/contract";
 import type { ChosenOffer } from "@/features/quotations/acceptance";
 import { offerSchema } from "@/features/quotations/contract";
 import { categories } from "@/config/categories";
-import { FoundationError, requireWebAuthnOversightAccess, withActor } from "@/server/auth/authorization";
+import { FoundationError, requireOperatorOversightAccess, withActor } from "@/server/auth/authorization";
 import { requireVerifiedContacts } from "@/server/auth/contact-authorization";
 import { audit } from "@/server/database/audit";
 import { foundationConfig } from "@/server/database/environment";
@@ -191,7 +191,7 @@ export async function checkoutStaff(client: PoolClient, id: string) {
 export async function readCheckoutOversight(headers: Headers) {
   if (!checkoutEnabled()) throw missing();
   return withActor(headers, async (client,actor,assertCurrent) => {
-    await requireWebAuthnOversightAccess(client, actor);
+    await requireOperatorOversightAccess(client, actor);
     if (!await checkoutStaff(client,actor.id)) throw missing();
     const {rows} = await client.query<OrderHeader & { customer:string; items:(CheckoutAmounts & {
       category:ChosenOffer["category"]; version:number; policyVersion:number; mode:CheckoutOption["mode"];

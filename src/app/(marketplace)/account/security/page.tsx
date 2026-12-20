@@ -5,13 +5,12 @@ import { KeyRound, Monitor, ShieldCheck } from "lucide-react";
 import { AccountPanel, accountRobots } from "@/components/accounts/account-layout";
 import { AuthForm } from "@/components/accounts/auth-form";
 import { IncompleteContactBanner } from "@/components/accounts/incomplete-contact-banner";
-import { OperatorSecurityControls } from "@/components/accounts/operator-security-controls";
+import { OperatorTotpControls } from "@/components/accounts/operator-totp-controls";
 import { PhoneSecurityControls } from "@/components/accounts/phone-security-controls";
 import { RevokeOtherSessions, SignOutButton } from "@/components/accounts/session-controls";
 import { PrivateLink } from "@/components/authenticated/private-link";
 import { readProfile } from "@/server/accounts/profile";
-import { FoundationError } from "@/server/auth/authorization";
-import { readOperatorSecurity } from "@/server/auth/operator-commands";
+import { readOperatorTotpSecurity } from "@/server/auth/operator-totp";
 import { readPhoneVerificationPageState } from "@/server/auth/phone-verification";
 import { protectedPage } from "@/server/auth/protected-page";
 import { safeOperatorReturnPath } from "@/server/auth/return-path";
@@ -29,12 +28,7 @@ export default async function AccountSecurityPage({
     protectedPage(readPhoneVerificationPageState(requestHeaders), "/account/security"),
     searchParams,
   ]);
-  const operatorSecurity = profile.operatorWebAuthn
-    ? await readOperatorSecurity(requestHeaders).catch((error: unknown) => {
-      if (error instanceof FoundationError && error.code === "missing") return null;
-      throw error;
-    })
-    : null;
+  const operatorSecurity = profile.operatorTotp ? await readOperatorTotpSecurity(requestHeaders) : null;
   const prompt = params.operator === "recent" ? "recent" : params.operator === "1" ? "required" : undefined;
   const next = safeOperatorReturnPath(params.next);
 
@@ -62,25 +56,17 @@ export default async function AccountSecurityPage({
         </dl>
         {operatorSecurity && (
           <p className="border-t pt-3 text-label text-muted-foreground">
-            {operatorSecurity.verified ? "Platform operations are available for this session." : "Verify a passkey to open platform operations."}
-            {" "}Sensitive decisions such as supplier approval require recent verification.
+            {!operatorSecurity.available ? "Administrator authenticator verification is unavailable. Contact the platform owner."
+              : operatorSecurity.verified ? "Authenticator app verification is active for this session."
+                : operatorSecurity.recoveryVerified ? "Recovery code accepted for account security."
+                  : "Verify your authenticator app to open platform operations."}
           </p>
         )}
       </section>
       <IncompleteContactBanner contact={profile.contact} nextPath="/account/security" />
-      {operatorSecurity && (
-        <OperatorSecurityControls
-          security={{
-            ...operatorSecurity,
-            assuranceExpiresAt: operatorSecurity.assuranceExpiresAt?.toISOString() ?? null,
-            credentials: operatorSecurity.credentials.map((item) => ({
-              ...item,
-              createdAt: item.createdAt.toISOString(),
-            })),
-          }}
-          prompt={prompt}
-          next={next}
-        />
+      {operatorSecurity?.available && (
+        <OperatorTotpControls enrolled={operatorSecurity.enrolled} recent={operatorSecurity.recent}
+          verified={operatorSecurity.verified} prompt={prompt} next={next} />
       )}
       <PhoneSecurityControls
         initial={{

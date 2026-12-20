@@ -55,7 +55,7 @@ export async function SupplierDocumentPanel({ request, applicationId, revision, 
         : "Local test using generated samples. Save your application details before adding evidence to the revision."}</p>
     </header>
     {!result ? <Button asChild variant="outline" className="min-h-touch">
-      <Link href={operatorSecurityLink(path, "recent")}>Verify passkey to review documents</Link>
+      <Link href={operatorSecurityLink(path, "recent")}>Verify authenticator app to review documents</Link>
     </Button> : result.revision !== revision ? <p role="status" className="text-label">The application revision changed. Reload to see its documents.</p> : <>
       {current.length ? <ul className="divide-y border-y">
         {current.map(document => {

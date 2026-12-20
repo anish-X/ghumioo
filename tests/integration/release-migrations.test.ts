@@ -30,6 +30,11 @@ async function checkRuntime(runtime: Pool) {
     "UPDATE phone_verification_challenge SET otp_digest = otp_digest WHERE false",
     "INSERT INTO platform_administrator (user_id) SELECT NULL WHERE false",
     "CREATE TABLE release_privilege_probe (id int)",
+    "INSERT INTO operator_enrollment_authorization (user_id) SELECT NULL WHERE false",
+    "UPDATE operator_totp_credential SET sealed_secret = sealed_secret WHERE false",
+    "UPDATE operator_totp_credential SET grant_id = grant_id WHERE false",
+    "DELETE FROM operator_totp_credential WHERE false",
+    "UPDATE operator_totp_recovery SET digest = digest WHERE false",
   ]) await expect(runtime.query(sql)).rejects.toMatchObject({ code: "42501" });
 }
 
@@ -37,7 +42,7 @@ test("fresh schema has the exact ordered migration ledger and restricted runtime
   const owner = new Pool({ connectionString: isolatedTestDatabase(process.env.TEST_MIGRATION_DATABASE_URL).href });
   const runtime = new Pool({ connectionString: isolatedTestDatabase(process.env.TEST_DATABASE_URL).href });
   try {
-    expect(migrationNames.map(name => name.slice(0, 3))).toEqual(Array.from({ length: 42 }, (_, index) =>
+    expect(migrationNames.map(name => name.slice(0, 3))).toEqual(Array.from({ length: 43 }, (_, index) =>
       String(index + 1).padStart(3, "0")));
     expect(await ledger(owner)).toEqual(migrationNames);
     await checkRuntime(runtime);
@@ -46,7 +51,7 @@ test("fresh schema has the exact ordered migration ledger and restricted runtime
   }
 });
 
-test("039 upgrades through 042 once, preserving a historical account and its phone challenge", async () => {
+test("039 upgrades through 043 once, preserving a historical account and its phone challenge", async () => {
   await withUpgradeDatabase(async (owner, runtime, url, runtimeRole) => {
     const migrate = (count?: number) => runner({
       databaseUrl: url.href, dir: "db/migrations", migrationsTable: "ghumioo_migrations", direction: "up",
@@ -83,5 +88,35 @@ test("039 upgrades through 042 once, preserving a historical account and its pho
       { purpose: "verify_account_phone", status: "active" },
       { purpose: "verify_supplier_voice", status: "invalidated" },
     ]);
+  });
+});
+
+test("the production-shaped ledger upgrades 040 to 043 without installing either fixture migration", async () => {
+  await withUpgradeDatabase(async (owner, runtime, url, runtimeRole) => {
+    const options = {
+      databaseUrl: url.href, dir: "db/migrations", migrationsTable: "ghumioo_migrations", direction: "up" as const,
+      checkOrder: true, singleTransaction: true, log: () => {},
+    };
+    await runner({ ...options, count: 40 });
+    await owner.query(`INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+      VALUES ('historical-operator', 'Historical operator', 'historical@example.test', true, now(), now())`);
+    await owner.query("INSERT INTO platform_administrator (user_id) VALUES ('historical-operator')");
+    await owner.query(`INSERT INTO operator_credential (credential_id, user_id, grant_id, public_key, signature_counter, device_type, backed_up)
+      SELECT 'migration-fixture', user_id, grant_id, decode('aa','hex'), 1, 'singleDevice', false FROM platform_administrator`);
+    const migrateProduction = () => execFileSync(process.execPath, ["scripts/migrate.mjs", "--operator-totp-release"],
+      { env: { ...process.env, MIGRATION_DATABASE_URL: url.href }, stdio: "pipe" });
+    migrateProduction();
+    migrateProduction();
+    expect(await ledger(owner)).toEqual([...migrationNames.slice(0, 40), "043_operator_totp"]);
+    execFileSync("psql", ["-Xq", "-v", "ON_ERROR_STOP=1", "-h", url.hostname, "-p", url.port,
+      "-U", decodeURIComponent(url.username), "-d", url.pathname.slice(1), "-v", `runtime_role=${runtimeRole}`,
+      "-f", "db/runtime-grants.sql"],
+    { env: { ...process.env, PGPASSWORD: decodeURIComponent(url.password) }, stdio: "pipe" });
+    await checkRuntime(runtime);
+    expect((await runtime.query("SELECT credential_id, signature_counter FROM operator_credential")).rows)
+      .toEqual([{ credential_id: "migration-fixture", signature_counter: "1" }]);
+    expect((await runtime.query(`SELECT to_regclass('public.supplier_application_document') AS documents,
+      to_regclass('public.website_content_revision') AS editorial,
+      to_regclass('public.operator_totp_credential') IS NOT NULL AS totp`)).rows).toEqual([{ documents: null, editorial: null, totp: true }]);
   });
 });

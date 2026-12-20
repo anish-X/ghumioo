@@ -90,14 +90,14 @@ SQL
   test_env=("${clean_env[@]}" "PATH=$pg_bin:$PATH" "TEST_DATABASE_URL=$runtime_url"
     "TEST_MIGRATION_DATABASE_URL=$migration_url" "TEST_PROVISION_DATABASE_URL=$provision_url"
     "TEST_APP_PORT_OFFSET=${PHASE4B_APP_PORT_OFFSET:-0}" "GHUMIOO_WEBSITE_CONTENT_FIXTURES=$editorial_fixture"
-    "GHUMIOO_WEBSITE_CONTENT_BUILD_ENABLED=$editorial_fixture")
+    "GHUMIOO_WEBSITE_CONTENT_BUILD_ENABLED=$editorial_fixture" "GHUMIOO_QA_EVIDENCE=$evidence")
 }
 
 result=0
 if [[ "$mode" == integration || "$mode" == all ]]; then
   integration_specs=(tests/integration/release-migrations.test.ts tests/integration/marketplace-foundation.test.ts
     tests/integration/supplier-onboarding.test.ts tests/integration/customer-comparison.test.ts
-    tests/integration/supplier-documents.test.ts)
+    tests/integration/supplier-documents.test.ts tests/integration/operator-security.test.ts)
   if [[ "$mode" == integration ]] && (( $# )); then integration_specs=("$@"); fi
   prepare_database phase4b_integration_test
   "${test_env[@]}" node node_modules/vitest/vitest.mjs run --config vitest.integration.config.mts \

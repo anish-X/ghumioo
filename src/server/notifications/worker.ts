@@ -1109,7 +1109,7 @@ const resolutionSchema = z.strictObject({
  * Explicitly authorized platform-operator resolution for quarantined `AMBIGUOUS`
  * notifications that cannot be automatically reconciled.
  * Requires origin check, platform admin, least-privilege `notification_operator.can_resolve_ambiguous`,
- * recent 5-minute WebAuthn assurance, unconflicted operator check, optional fencing-token
+ * recent 5-minute authenticator-app assurance, unconflicted operator check, optional fencing-token
  * concurrency guard, and immutable audit event persistence.
  */
 export function resolveAmbiguousNotification(headers: Headers, rawCommand: unknown) {

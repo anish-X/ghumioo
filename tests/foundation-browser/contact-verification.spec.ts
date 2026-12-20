@@ -1,6 +1,6 @@
+import { enrollOperatorApp } from "../support/operator-totp-browser";
 import AxeBuilder from "@axe-core/playwright";
-import { devices, expect, test, type CDPSession, type Page } from "@playwright/test";
-import { execFileSync } from "node:child_process";
+import { devices, expect, test, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fixtureAddress, fixturePassword, startFoundation } from "../support/foundation";
@@ -12,10 +12,10 @@ const evidence = resolve(
 
 test.beforeAll(async () => {
   await mkdir(evidence, { recursive: true });
-  // Run on localhost with submission, supplier submission, and WebAuthn operator mode enabled!
+  // Run on localhost with submission, supplier submission, and TOTP operator mode enabled!
   app = await startFoundation(3129, true, true, true, true, false, {
     hostname: "localhost",
-    platformFixtures: false,
+    platformFixtures: false, operatorTotp: true,
   });
 });
 
@@ -63,42 +63,6 @@ async function loginThroughUi(page: Page, email: string, path = "/login") {
   await page.getByLabel("Email address").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(fixturePassword);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-}
-
-function issueBootstrapCode(email: string) {
-  const migrationUrl = process.env.TEST_MIGRATION_DATABASE_URL;
-  if (!migrationUrl) throw new Error("TEST_MIGRATION_DATABASE_URL is required.");
-  const stdout = execFileSync(
-    process.execPath,
-    [resolve("scripts/operator-security.mjs"), "--test", "enroll", email],
-    {
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        NODE_ENV: "test",
-        VERCEL: undefined,
-        GHUMIOO_LOCAL_DEMO: "false",
-        MIGRATION_DATABASE_URL: migrationUrl,
-      },
-    },
-  );
-  const lines = stdout.trim().split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-  return lines.at(-1) ?? "";
-}
-
-async function addVirtualAuthenticator(cdp: CDPSession) {
-  await cdp.send("WebAuthn.enable");
-  const result = await cdp.send("WebAuthn.addVirtualAuthenticator", {
-    options: {
-      protocol: "ctap2",
-      transport: "internal",
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-    },
-  });
-  return result.authenticatorId;
 }
 
 test("registers the same country options before and after hydration on desktop and touch", async ({ browser }) => {
@@ -354,8 +318,8 @@ test("Journey 5: Authenticated verified mobile replacement in Account Security",
   await checkAccessibilityAndLayout(page, "10-desktop-1440-phone-replaced", [user.email]);
 });
 
-test("Journey 7: WebAuthn operator security remains intact and cannot be bypassed by SMS verification", async ({ browser }) => {
-  const operator = await app.provision(fixtureAddress(), "WebAuthn Operator");
+test("Journey 7: TOTP operator security remains intact and cannot be bypassed by SMS verification", async ({ browser }) => {
+  const operator = await app.provision(fixtureAddress(), "TOTP Operator");
   await app.admin.query('INSERT INTO platform_administrator (user_id) SELECT id FROM "user" WHERE email = $1', [operator.email]);
 
   const context = await browser.newContext({
@@ -365,25 +329,20 @@ test("Journey 7: WebAuthn operator security remains intact and cannot be bypasse
     extraHTTPHeaders: app.headersFor(app.newIp()),
   });
   const page = await context.newPage();
-  const cdp = await context.newCDPSession(page);
-  await addVirtualAuthenticator(cdp);
 
   try {
     await loginThroughUi(page, operator.email, "/login?next=%2Foperations%2Ffoundation");
-    // Even though operator has verified email AND verified mobile, /operations/foundation MUST still require WebAuthn!
+    // Even though operator has verified email AND verified mobile, /operations/foundation MUST still require TOTP!
     await expect(page).toHaveURL(/\/account\/security\?operator=1/);
-    await expect(page.getByRole("heading", { name: "Platform operator authentication" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Administrator authenticator app" })).toBeVisible();
     // Self-service verified mobile replacement is blocked for platform administrators
     await expect(page.getByText("Contact support to change an administrator’s verified mobile number.")).toBeVisible();
 
-    const code = issueBootstrapCode(operator.email);
-    await page.getByLabel("One-time enrollment code").fill(code);
-    await page.getByRole("button", { name: "Register first authenticator" }).click();
-    await expect(page.getByRole("button", { name: "Verify authenticator" })).toBeVisible();
-    await page.getByRole("button", { name: "Verify authenticator" }).click();
+    const authenticator = await enrollOperatorApp(page, operator.email);
+    await authenticator.verify();
     await expect(page).toHaveURL(`${app.baseURL}/operations/foundation`);
     await expect(page.getByRole("heading", { name: "Platform operations" })).toBeVisible();
-    await checkAccessibilityAndLayout(page, "11-laptop-1280-operator-webauthn-intact", [operator.email]);
+    await checkAccessibilityAndLayout(page, "11-laptop-1280-operator-totp-intact", [operator.email]);
   } finally {
     await context.close();
   }
