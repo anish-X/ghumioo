@@ -87,10 +87,10 @@ export function tripDays(draft: Pick<RequestDraft, "departure" | "returnDate" | 
   return draft.duration ?? 0;
 }
 
-export function essentialsIssue(draft: RequestDraft, serviceMatching = false) {
+export function essentialsIssue(draft: RequestDraft, startingLocationOptional = false) {
   const clock = transportClock();
   if (!placeValue(draft.destination)) return "Choose or enter your primary destination.";
-  if (!serviceMatching && !placeValue(draft.startingLocation)) return "Choose or enter your starting location.";
+  if (!startingLocationOptional && !placeValue(draft.startingLocation)) return "Choose or enter your starting location.";
   if (draft.dateMode === "exact" && (!draft.departure || draft.departure < clock.date)) return "Choose a departure date today or later in Nepal.";
   if (draft.departure === clock.date && draft.departureTime && draft.departureTime < clock.time) return "Choose a departure time later today in Nepal.";
   if (!tripDays(draft)) return "Enter a return date or trip duration.";

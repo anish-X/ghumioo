@@ -2,11 +2,16 @@ import "server-only";
 import { submissionIssue, type RequestDraft } from "@/features/travel-requests/draft";
 import { consumerRoutingPolicy } from "@/features/travel-requests/routing-policy";
 import { foundationConfig } from "@/server/database/environment";
-import { activeMatchingRuntime } from "@/server/geographic-matching/policy";
+import { activeMatchingRuntime, realWorldMatchingMode } from "@/server/geographic-matching/policy";
+import { customerQuotationComparisonEnabled } from "@/server/opportunities/policy";
 
 export function submissionEnabled() {
   return process.env.TRAVEL_REQUEST_SUBMISSION_ENABLED === "true" ||
     (process.env.GHUMIOO_LOCAL_DEMO === "true" && foundationConfig()?.demo === true);
+}
+
+export function replacementEnabled() {
+  return customerQuotationComparisonEnabled() || realWorldMatchingMode() === "automatic";
 }
 
 export function requestSubmissionIssue(draft: RequestDraft) {

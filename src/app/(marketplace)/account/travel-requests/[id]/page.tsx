@@ -22,7 +22,8 @@ import { packageQuotationEnabled } from "@/server/quotations/publication-policy"
 import { comparisonStatusCopy, customerComparisonPath } from "@/features/quotations/customer-comparison";
 import { saveOpportunityConsent } from "@/server/opportunities/actions";
 import { readOpportunityConsent } from "@/server/opportunities/consent";
-import { anonymousOfferPilotEnabled, customerQuotationComparisonEnabled, testOpportunityAccessEnabled } from "@/server/opportunities/policy";
+import { anonymousOfferPilotEnabled, testOpportunityAccessEnabled } from "@/server/opportunities/policy";
+import { replacementEnabled } from "@/server/travel-requests/submission";
 import { readCustomerComparison } from "@/server/quotations/customer-comparison";
 import { requestsPath, requestStatusLabels } from "@/features/travel-requests/planning";
 import { protectedPage } from "@/server/auth/protected-page";
@@ -114,7 +115,7 @@ export default async function TravelRequestPage({ params }: PageProps<"/account/
         <Link href={path} className="focus-ring inline-flex min-h-11 items-center text-label font-semibold text-link">Refresh progress</Link>
       </section>}
       {!packageMatching && geographic && status !== "draft" && <MatchingProgress rows={matching} lines={comparison?.lines} services={draft.services} choices={selectionReview?.choices} path={path} cancelled={status === "cancelled"} />}
-      {!packageAccepted && status === "submitted" && customerQuotationComparisonEnabled() && <section className="space-y-2" aria-labelledby="request-revision">
+      {!packageAccepted && status === "submitted" && replacementEnabled() && <section className="space-y-2" aria-labelledby="request-revision">
         <h2 id="request-revision" className="text-card-title font-title">Edit your request</h2>
         {replacementRevision ? <>
           <p className="text-label text-muted-foreground">You have a private replacement draft. Your submitted request is still active.</p>

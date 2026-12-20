@@ -13,10 +13,10 @@ import { requireVerifiedContacts } from "@/server/auth/contact-authorization";
 import { resolveAndLockRealWorldRequestAnchors } from "@/server/geographic-matching/anchors";
 import { enqueueGeographicMatch } from "@/server/geographic-matching/matcher";
 import { realWorldMatchingMode } from "@/server/geographic-matching/policy";
-import { customerQuotationComparisonEnabled, requireOpportunityOrigin } from "@/server/opportunities/policy";
+import { requireOpportunityOrigin } from "@/server/opportunities/policy";
 import { requestScope } from "@/server/opportunities/requests";
 import { planningSeed } from "./seed";
-import { requestSubmissionIssue, submissionEnabled } from "./submission";
+import { replacementEnabled, requestSubmissionIssue, submissionEnabled } from "./submission";
 
 type Status = keyof typeof requestStatusLabels;
 const stateChange = z.enum(["submit", "cancel"]);
@@ -148,7 +148,7 @@ export function readLatestTravelDraft(headers: Headers) {
 export function readTravelRequest(headers: Headers, id: string): Promise<RequestRow> {
   return withActor(headers, async (client, actor) => {
     const request = await ownedRequest(client, actor.id, id, false);
-    const replacement = customerQuotationComparisonEnabled() && request.status === "submitted"
+    const replacement = replacementEnabled() && request.status === "submitted"
       ? await replacementDraft(client, request) : null;
     return { ...request, draft: await readDraft(client, request), replacementRevision: replacement?.revision ?? null };
   });
@@ -282,7 +282,7 @@ export function transitionTravelRequest(headers: Headers, id: string, operation:
 }
 
 function requireReplacementAccess(headers?: Headers) {
-  if (!customerQuotationComparisonEnabled()) throw unavailable();
+  if (!replacementEnabled()) throw unavailable();
   if (headers) requireOpportunityOrigin(headers);
 }
 

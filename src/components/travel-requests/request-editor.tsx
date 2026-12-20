@@ -46,9 +46,11 @@ export function RequestEditor({ id, initial, version, today, canSubmit, replacem
   const [removed] = useState(() => new Map<CategoryId, ServiceDraft>());
   const dirty = dirtyFields || step !== storedStep;
   const { heading, error } = useWizardFocus(step, dirty, feedback);
+  const includesTours = draft.services.some(line => line.category === "tours-experiences");
+  const startingLocationOptional = serviceMatching && !(sharesOnSubmit && includesTours);
   const issues = [draft.services.length ? undefined : "Add at least one requested service.",
     draft.services.map(({ category, schedule }) => schedule && serviceScheduleIssue(category,schedule,today)).find(Boolean),
-    essentialsIssue(draft, serviceMatching) || itineraryIssue(draft) || budgetIssue(draft)];
+    essentialsIssue(draft, startingLocationOptional) || itineraryIssue(draft) || budgetIssue(draft)];
 
   function move(target: number) {
     setFeedback(undefined);
@@ -106,7 +108,7 @@ export function RequestEditor({ id, initial, version, today, canSubmit, replacem
   }
 
   const review = step === reviewStep;
-  const consentNotice = draft.services.some(line => line.category === "tours-experiences") ? packageConsentNotice : serviceConsentNotice;
+  const consentNotice = includesTours ? packageConsentNotice : serviceConsentNotice;
   const incomplete = issues.flatMap((issue, index) => issue ? [{ issue, index }] : []);
   const ready = review && canSubmit && !incomplete.length && !dirty && !busy;
   return (
@@ -122,7 +124,7 @@ export function RequestEditor({ id, initial, version, today, canSubmit, replacem
           {step === 0 && <CategoryPicker selected={draft.services.map(line => line.category)} toggle={toggle} available={consumerQuotationCategories} />}
           {step === 1 && <ServicesStep draft={draft} update={update} serviceMatching={serviceMatching} today={today} />}
           {step === 2 && <div className="space-y-4">
-            <EssentialsStep draft={draft} update={update} today={today} serviceMatching={serviceMatching} />
+            <EssentialsStep draft={draft} update={update} today={today} startingLocationOptional={startingLocationOptional} />
             {draft.services.some(line => line.category === "transport" || line.category === "bus-rentals") &&
               <details className="rounded-xl border p-4"><summary className="focus-ring min-h-11 cursor-pointer font-semibold">Optional route and itinerary details</summary>
                 <ItineraryStep draft={draft} update={update} /></details>}
