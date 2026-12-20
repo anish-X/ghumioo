@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { authLink, operatorSecurityLink, safeReturnPath } from "@/server/auth/return-path";
+import { authLink, operatorSecurityLink, safeOperatorReturnPath, safeReturnPath } from "@/server/auth/return-path";
 
 vi.mock("server-only", () => ({}));
 
@@ -34,6 +34,24 @@ test("removes unexpected and ambiguous quotation parameters", () => {
   expect(safeReturnPath(`${packagePath}?view=review&view=other`)).toBe(packagePath);
   expect(safeReturnPath(`${packagePath}?view=review&next=//example.test`)).toBe(packagePath);
 });
+
+test.each([
+  null, undefined, "", "https://evil.example/operations/foundation",
+  "//evil.example/operations/foundation", "/\\evil.example",
+  "/operations/foundation\nSet-Cookie: a=1", "/%2Fexample.test/operations/foundation",
+  "/account", "/account/security", "/account/security?operator=1",
+])("rejects unsafe or looping operator return destinations %s", path => {
+  expect(safeOperatorReturnPath(path)).toBeNull();
+  expect(operatorSecurityLink(path)).toBe("/account/security?operator=1");
+  expect(operatorSecurityLink(path, "recent")).toBe("/account/security?operator=recent");
+});
+
+test.each(["/operations/foundation", "/operations/foundation/supplier-organizations"])(
+  "preserves a valid operator return destination %s", path => {
+    expect(safeOperatorReturnPath(path)).toBe(path);
+    expect(new URL(operatorSecurityLink(path), "https://example.test").searchParams.get("next")).toBe(path);
+  },
+);
 
 test("preserves a validated listing selection when authenticator verification returns to the review page", () => {
   const review = "/operations/foundation/tour-listings";
