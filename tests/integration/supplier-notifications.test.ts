@@ -1856,3 +1856,251 @@ test("L5.4 Tours withdrawal fences pending and already prepared simulated notifi
   expect(jobs).toHaveLength(2);
   expect(jobs.every(job => job.state === "SUPPRESSED" && job.attempts.every(attempt => attempt.outcome === "SUPPRESSED"))).toBe(true);
 });
+
+test.skipIf(!process.env.GHUMIOO_L55_EVIDENCE)("L5.5 version cutover, stale work and the final adapter invocation boundary", async () => {
+  const { cutoverRuntime, closedRuntimeEnv } = await import("../support/tours-cutover");
+  const { readPackageQuotation, writePackageQuotation, readPackageComparison } = await import("@/server/quotations/package-quotations");
+  const { writeCustomerPackageDecision } = await import("@/server/quotations/package-acceptance");
+  const { database } = await import("@/server/database/connection");
+  const target = new URL(app.env.DATABASE_URL);
+  expect(target.host + target.pathname).toBe("127.0.0.1:55432/ghumioo_l55_worker_test");
+  const [customer,supplier] = await Promise.all([
+    identity("Synthetic cutover traveller"),
+    createRealSupplier("Synthetic cutover provider", [{category:"tours-experiences",destinations:["kathmandu","pokhara"]}]),
+  ]);
+  await createApprovedBranch({
+    supplier,placeKey:"kathmandu",branchName:"Synthetic cutover branch",lat:KATHMANDU.lat,lon:KATHMANDU.lon,
+    scopes:[{category:"tours-experiences",localities:["kathmandu","pokhara"],unitCapacity:10,partyCapacity:20,
+      capabilities:["subtype:Guided sightseeing"]}],
+  });
+  await approvePackageProvider(supplier,["tours-experiences"]);
+  const local = {
+    ...app.env, NODE_ENV:"production" as const, GHUMIOO_REAL_WORLD_MATCHING_TEST:"automatic",
+    GHUMIOO_NOTIFICATION_WORKER_LOCAL_SIMULATION:"true", GHUMIOO_NOTIFICATION_PROVIDER:"simulated",
+    GHUMIOO_NOTIFICATION_QUIET_HOURS_ENABLED:"false",
+  };
+  const workers: Awaited<ReturnType<typeof cutoverRuntime>>[] = [];
+  async function spawn(version: "current" | "prior" | "fallback", label: string, closed = false) {
+    const r = await cutoverRuntime(version,label,closed ? closedRuntimeEnv(local) : local);
+    workers.push(r);
+    return r;
+  }
+  const ownerCookie = customer.session.get("cookie")!;
+  const supplierCookie = supplier.actor.session.get("cookie")!;
+  const create = async () => {
+    await app.admin.query("DELETE FROM account_operation_limit WHERE user_id=$1",[customer.id]);
+    return submitRealRequest(customer,["tours-experiences"]);
+  };
+  type Request = Awaited<ReturnType<typeof create>>;
+  const withdraw = (request: Request) => changeOpportunityConsent(mut(customer),{
+    id:request.requestId,revision:request.revision,policy:packageOpportunityPolicy,decision:"withdraw",
+  });
+  const grantFor = async (request: Request) => (await app.admin.query<{id:string}>(
+    "SELECT id FROM supplier_opportunity WHERE request_id=$1 AND organization_id=$2",[request.requestId,supplier.organizationId],
+  )).rows[0]?.id;
+  const jobState = async (job: string) => (await app.admin.query(
+    "SELECT state,suppression_reason,attempt_count FROM supplier_notification_job WHERE id=$1",[job],
+  )).rows[0];
+  try {
+    const matcher = await spawn("current","matcher");
+    const pending = await create();
+    const issuing = await create();
+    const lock = await app.admin.connect();
+    let matching: Promise<unknown> | undefined;
+    let withdrawing: Promise<unknown> | undefined;
+    try {
+      await lock.query("BEGIN; LOCK TABLE supplier_opportunity IN SHARE MODE");
+      // First ensure the queued withdrawal is closed before executing its job.
+      await withdraw(pending);
+      expect(await matcher.call("match")).toEqual({value:true});
+      expect(await grantFor(pending)).toBeUndefined();
+      matching = matcher.call("match");
+      const { rows:[holder] } = await lock.query<{pid:number}>("SELECT pg_backend_pid() AS pid");
+      await expect.poll(async () => (await app.admin.query(
+        "SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND $2=ANY(pg_blocking_pids(pid))",
+        [matcher.name,holder!.pid],
+      )).rowCount,{timeout:3000}).toBe(1);
+      withdrawing = withdraw(issuing).then(()=>"committed",error=>error);
+      await expect.poll(async () => (await app.admin.query(
+        `SELECT 1 FROM pg_stat_activity w JOIN pg_stat_activity h ON h.pid=ANY(pg_blocking_pids(w.pid))
+         WHERE h.application_name=$1 AND w.datname=current_database()`,[matcher.name],
+      )).rowCount,{timeout:3000}).toBeGreaterThan(0);
+      await lock.query("COMMIT");
+    } finally {
+      await lock.query("ROLLBACK");
+      lock.release();
+    }
+    expect(await matching).toEqual({value:true});
+    expect(await withdrawing).toBe("committed");
+    const closedGrant = (await grantFor(issuing))!;
+    expect(closedGrant).toBeTruthy();
+    expect(await matcher.call("opportunity",{cookie:supplierCookie,organizationId:supplier.organizationId,opportunityId:closedGrant})).toEqual({code:"missing"});
+    await matcher.stop();
+    const restartedMatcher = await spawn("current","matcher-restarted");
+    await restartedMatcher.call("match");
+    expect(await grantFor(pending)).toBeUndefined();
+    expect(await grantFor(issuing)).toBe(closedGrant);
+
+    // Two actual quotation versions: keep one current and withdraw sharing for the other.
+    const quoteCases: {request:Request;keys:{organizationId:string;opportunityId:string};
+      offer:Awaited<ReturnType<typeof readPackageComparison>>["current"][number]}[] = [];
+    for (let i=0;i<2;i++) {
+      const request = await create();
+      await drainMatching();
+      const opportunityId = (await grantFor(request))!;
+      expect(opportunityId).toBeTruthy();
+      const keys = {organizationId:supplier.organizationId,opportunityId};
+      await writePackageQuotation(mut(supplier.actor),{...keys,intent:"start"});
+      const initial = (await readPackageQuotation(supplier.actor.session,keys.organizationId,opportunityId))!;
+      await writePackageQuotation(mut(supplier.actor),{...keys,intent:"review",editVersion:initial.editVersion,
+        draft:{...initial.draft,total:"6000",services:initial.draft!.services.map(line=>({...line,availability:"confirmed"}))}});
+      const review = (await readPackageQuotation(supplier.actor.session,keys.organizationId,opportunityId))!;
+      await writePackageQuotation(mut(supplier.actor),{...keys,intent:"submit",editVersion:review.editVersion,complete:true});
+      const offer = (await readPackageComparison(customer.session,request.requestId)).current[0]!;
+      expect(offer).toBeDefined();
+      if (i===0) await withdraw(request);
+      quoteCases.push({request,keys,offer});
+    }
+    const [withdrawn,current] = quoteCases;
+    expect((await readPackageComparison(customer.session,withdrawn!.request.requestId)).history[0]?.status).toBe("Unavailable");
+    expect((await readPackageComparison(customer.session,current!.request.requestId)).current).toHaveLength(1);
+    const selections = quoteCases.map(q => ({requestId:q.request.requestId,revision:q.request.revision,
+      reference:q.offer.reference,version:q.offer.version}));
+    const quotationHistory = async () => (await app.admin.query(
+      `SELECT ARRAY(SELECT to_jsonb(q) FROM consumer_package_quotation q WHERE opportunity_id=ANY($1::uuid[]) ORDER BY opportunity_id) AS headers,
+         ARRAY(SELECT to_jsonb(v) FROM consumer_package_quotation_version v WHERE opportunity_id=ANY($1::uuid[]) ORDER BY opportunity_id,version) AS versions,
+         ARRAY(SELECT to_jsonb(w) FROM consumer_package_quotation_withdrawal w WHERE opportunity_id=ANY($1::uuid[]) ORDER BY opportunity_id,version) AS withdrawals,
+         ARRAY(SELECT to_jsonb(c) FROM travel_opportunity_consent c WHERE request_id=ANY($2::uuid[]) ORDER BY request_id,revision) AS consents,
+         ARRAY(SELECT to_jsonb(a) FROM audit_event a WHERE resource_id=ANY($1::text[]) OR resource_id=ANY($2::text[]) ORDER BY id) AS audit`,
+      [quoteCases.map(q => q.keys.opportunityId),quoteCases.map(q => q.request.requestId)],
+    )).rows[0];
+    const retainedQuotes = await quotationHistory();
+    await restartedMatcher.stop();
+    // Active quotation services are synchronous in the application runtime. Closed
+    // prior/fallback services cannot read or mutate either active or withdrawn offers.
+    for (const version of ["prior","fallback"] as const) {
+      const restricted = await spawn(version,`${version}-worker-closed`,true);
+      expect(await restricted.call("match")).toEqual({value:false});
+      expect(await restricted.call("legacy-claim")).toEqual({value:false});
+      expect(await restricted.call("claim")).toEqual({code:"disabled"});
+      expect(await restricted.call("ingest")).toEqual({code:"disabled"});
+      for (const q of quoteCases) {
+        expect(await restricted.call("comparison",{cookie:ownerCookie,id:q.request.requestId})).toEqual({code:"missing"});
+        expect(await restricted.call("read-quote",{cookie:supplierCookie,...q.keys})).toEqual({value:false});
+        expect(await restricted.call("quote",{cookie:supplierCookie,input:{...q.keys,intent:"start"}})).toEqual({code:"missing"});
+      }
+      for (const selection of selections) {
+        expect(await restricted.call("select",{cookie:ownerCookie,input:{...selection,intent:"select"}})).toEqual({code:"missing"});
+        expect(await restricted.call("select",{cookie:ownerCookie,input:{...selection,intent:"accept",complete:true}})).toEqual({code:"missing"});
+      }
+      expect(await quotationHistory()).toEqual(retainedQuotes);
+      await restricted.stop();
+    }
+    const staleSelection = selections[0]!;
+    await expect(writeCustomerPackageDecision(mut(customer),{...staleSelection,intent:"select"})).rejects.toMatchObject({code:"conflict"});
+    await expect(writeCustomerPackageDecision(mut(customer),{...staleSelection,intent:"accept",complete:true})).rejects.toMatchObject({code:"conflict"});
+
+    // Prevent unrelated synthetic queue items from being claimed in the invocation probes.
+    await app.admin.query("UPDATE supplier_notification_intent SET ingested_at=coalesce(ingested_at,clock_timestamp()) WHERE ingested_at IS NULL");
+    type Jobs = {id:string;opportunityId:string;channel:string}[];
+    async function notification(r: Awaited<ReturnType<typeof spawn>>) {
+      const request = await create();
+      await drainMatching();
+      const opportunityId = (await grantFor(request))!;
+      await ingestPendingNotificationIntents();
+      const jobs = (await r.call("claim")).value as Jobs;
+      const selected = jobs.filter(j=>j.opportunityId===opportunityId);
+      expect(selected).toHaveLength(2);
+      return {request,email:selected.find(j=>j.channel==="email")!,sms:selected.find(j=>j.channel==="sms")!};
+    }
+    const prior = await spawn("prior","old-notification");
+    const oldWork = await notification(prior);
+    const oldCall = prior.begin("process",{job:oldWork.email,pause:"before-fence"});
+    expect(await oldCall.barrier()).toBe("before-fence");
+    await withdraw(oldWork.request);
+    oldCall.resume();
+    expect(await oldCall.result).toEqual({value:{outcome:"accepted",calls:1}});
+    console.log("Negative control: stale L5.3 worker dispatched one simulated notification after withdrawal.");
+    await prior.stop();
+    const freshWorker = await spawn("current","notification-current");
+    expect(await freshWorker.call("process",{job:oldWork.sms})).toEqual({value:{outcome:"suppressed",reason:"consent_withdrawn",calls:0}});
+
+    // Terminate an incompatible process while its prepared dispatch is held. Verify
+    // both the closed prior artifact and current lease recovery using the retained jobs.
+    const draining = await spawn("prior","old-notification-terminate");
+    const retained = await notification(draining);
+    const retainedCall = draining.begin("process",{job:retained.email,pause:"before-fence"});
+    expect(await retainedCall.barrier()).toBe("before-fence");
+    await withdraw(retained.request);
+    await draining.stop("SIGKILL");
+    expect(await retainedCall.result).toEqual({code:"stopped"});
+    await expect.poll(async () => (await app.admin.query("SELECT 1 FROM pg_stat_activity WHERE application_name=$1",[draining.name])).rowCount).toBe(0);
+    expect((await app.admin.query("SELECT 1 FROM supplier_notification_sim_ledger WHERE notification_id=$1",[retained.email.id])).rowCount).toBe(0);
+    const closedPrior = await spawn("prior","old-notification-restarted-closed",true);
+    expect(await closedPrior.call("claim")).toEqual({code:"disabled"});
+    expect(await closedPrior.call("process",{job:retained.email})).toEqual({code:"disabled"});
+    expect(await closedPrior.call("recover")).toEqual({code:"disabled"});
+    await closedPrior.stop();
+    await app.admin.query("UPDATE supplier_notification_job SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE id=ANY($1::uuid[])",
+      [[retained.email.id,retained.sms.id]]);
+    expect(await freshWorker.call("recover")).toMatchObject({value:{quarantinedDispatching:1,reclaimedPreDispatch:1}});
+    expect((await jobState(retained.email.id)).state).toBe("AMBIGUOUS");
+    expect(await freshWorker.call("process",{job:retained.email})).toEqual({value:{outcome:"fenced_out",calls:0}});
+    const reclaimed = (await freshWorker.call("claim")).value as Jobs;
+    expect(reclaimed.map(job=>job.id)).toEqual([retained.sms.id]);
+    expect(await freshWorker.call("process",{job:reclaimed[0]})).toEqual({value:{outcome:"suppressed",reason:"consent_withdrawn",calls:0}});
+    console.log("Terminated incompatible worker before invocation; closed prior worker refused retained claims and current recovery quarantined or suppressed them.");
+
+    const early = await notification(freshWorker);
+    const earlyCall = freshWorker.begin("process",{job:early.email,pause:"before-fence"});
+    expect(await earlyCall.barrier()).toBe("before-fence");
+    await withdraw(early.request);
+    earlyCall.resume();
+    expect(await earlyCall.result).toEqual({value:{outcome:"suppressed",reason:"consent_withdrawn",calls:0}});
+    expect(await freshWorker.call("process",{job:early.sms})).toEqual({value:{outcome:"suppressed",reason:"consent_withdrawn",calls:0}});
+
+    const late = await notification(freshWorker);
+    const lateCall = freshWorker.begin("process",{job:late.email,pause:"after-fence"});
+    expect(await lateCall.barrier()).toBe("after-fence");
+    await withdraw(late.request);
+    lateCall.resume();
+    expect(await lateCall.result).toEqual({value:{outcome:"accepted",calls:1}});
+    console.log("NO-GO: withdrawal committed after L5.4's final query but before invoking the simulated adapter. One call still occurred.");
+    expect(await freshWorker.call("process",{job:late.sms})).toEqual({value:{outcome:"suppressed",reason:"consent_withdrawn",calls:0}});
+
+    const uncertain = await notification(freshWorker);
+    const accepted = freshWorker.begin("process",{job:uncertain.email,pause:"after-provider"});
+    expect(await accepted.barrier()).toBe("after-provider");
+    expect((await jobState(uncertain.email.id)).state).toBe("DISPATCHING");
+    expect((await app.admin.query("SELECT 1 FROM supplier_notification_sim_ledger WHERE notification_id=$1",[uncertain.email.id])).rowCount).toBe(1);
+    const ambiguous = freshWorker.begin("process",{job:uncertain.sms,unknown:true});
+    // The first adapter already accepted before revocation; the simulated uncertain SMS
+    // result records ambiguity with no proven provider receipt.
+    expect(await ambiguous.result).toMatchObject({value:{outcome:"ambiguous",calls:1}});
+    await withdraw(uncertain.request);
+    await freshWorker.stop("SIGKILL");
+    expect(await accepted.result).toEqual({code:"stopped"});
+    await expect.poll(async () => (await app.admin.query("SELECT 1 FROM pg_stat_activity WHERE application_name=$1",[freshWorker.name])).rowCount).toBe(0);
+    // Simulate elapsed lease time in the disposable clone, then use normal recovery.
+    await app.admin.query("UPDATE supplier_notification_job SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",[uncertain.email.id]);
+    const recovered = await spawn("current","notification-restarted");
+    expect(await recovered.call("recover")).toMatchObject({value:{quarantinedDispatching:1}});
+    expect((await jobState(uncertain.email.id)).state).toBe("AMBIGUOUS");
+    expect((await jobState(uncertain.sms.id)).state).toBe("AMBIGUOUS");
+    expect(await recovered.call("process",{job:uncertain.email})).toEqual({value:{outcome:"fenced_out",calls:0}});
+    expect((await recovered.call("claim")).value).toEqual([]);
+    await recovered.stop();
+    console.log("Terminated worker's retained claim fenced; accepted-before-withdrawal retained in ledger and uncertain deliveries quarantined.");
+    // Existing available quotations survive a fresh accepted runtime, while withdrawn ones remain historical.
+    const restartedQuotes = await spawn("current","quotation-restarted");
+    expect((await restartedQuotes.call("comparison",{cookie:ownerCookie,id:withdrawn!.request.requestId})).value)
+      .toMatchObject({current:[],history:[{status:"Unavailable"}]});
+    expect((await restartedQuotes.call("comparison",{cookie:ownerCookie,id:current!.request.requestId})).value)
+      .toMatchObject({current:[{reference:current!.offer.reference,version:current!.offer.version}]});
+    expect(await restartedQuotes.call("select",{cookie:ownerCookie,input:{...staleSelection,intent:"select"}})).toEqual({code:"conflict"});
+    expect(await quotationHistory()).toEqual(retainedQuotes);
+  } finally {
+    for (const r of workers) await r.stop();
+    await database().end();
+  }
+}, 90_000);
