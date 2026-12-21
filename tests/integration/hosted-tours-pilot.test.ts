@@ -4,6 +4,8 @@ import { hostedToursSharingConsent, packageOpportunityPolicy } from "@/features/
 import { blankDraft, blankService, type RequestDraft } from "@/features/travel-requests/draft";
 import { authentication } from "@/server/auth/provider";
 import { database } from "@/server/database/connection";
+import { readFoundationConfig } from "@/server/database/environment-config";
+import { readHostedToursPilot } from "@/server/travel-requests/hosted-tours-pilot";
 import { runGeographicMatch } from "@/server/geographic-matching/matcher";
 import { readOpportunityConsent } from "@/server/opportunities/consent";
 import { readPackageOpportunity } from "@/server/opportunities/packages";
@@ -19,6 +21,7 @@ import { fixtureUserId } from "../support/opportunities";
 let app: Awaited<ReturnType<typeof startFoundation>>;
 let pool: ReturnType<typeof database>;
 let anchorRevision: number;
+let generation: number;
 
 beforeAll(async () => {
   app = await startFoundation(3292, true);
@@ -27,6 +30,10 @@ beforeAll(async () => {
   // the hosted configuration in-process. The production-shaped URL is never used for I/O.
   pool = database();
   authentication();
+  const { rows: [authority] } = await app.admin.query<{ latest: number }>(
+    "SELECT COALESCE(max(generation), 0) AS latest FROM public.hosted_tours_pilot_authority",
+  );
+  generation = authority!.latest;
 
   for (const key of ["kathmandu", "pokhara"]) {
     await app.admin.query(`UPDATE geographic_place SET retired_at=clock_timestamp(), verification_status='retired'
@@ -59,7 +66,7 @@ function pilotEnvironment(ids: string[], overrides: Record<string, string> = {})
   return {
     ...syntheticHostedToursEnv,
     GHUMIOO_HOSTED_TOURS_PILOT_ENABLED: "true",
-    GHUMIOO_HOSTED_TOURS_PILOT_PROFILE: JSON.stringify(syntheticPilotProfile(ids, Date.now(), anchorRevision)),
+    GHUMIOO_HOSTED_TOURS_PILOT_PROFILE: JSON.stringify(syntheticPilotProfile(ids, Date.now(), anchorRevision, ++generation)),
     ...overrides,
   };
 }
@@ -72,6 +79,21 @@ async function withEnvironment<T>(env: NodeJS.ProcessEnv, work: () => Promise<T>
     return await work();
   } finally {
     process.env = local;
+  }
+}
+
+async function withApprovedAuthority(
+  env: NodeJS.ProcessEnv,
+  work: (pilotGeneration: number) => Promise<void>,
+) {
+  const profile = readHostedToursPilot(env, readFoundationConfig(env));
+  if (!profile) throw new Error("Expected an eligible synthetic pilot profile.");
+  await app.admin.query("SELECT public.provision_hosted_tours_pilot_authority($1, $2, $3)",
+    [profile.id, profile.generation, profile.fingerprint]);
+  try {
+    await withEnvironment(env, () => work(profile.generation));
+  } finally {
+    await app.admin.query("SELECT public.revoke_hosted_tours_pilot_authority($1, $2)", [profile.id, profile.generation]);
   }
 }
 
@@ -165,7 +187,7 @@ test("an admitted package and its replacement bind fresh consent atomically and 
     ...blankService("hotels-stays"), matchingLocation: { known: "pokhara", custom: "" },
   }] };
   const { id, revision } = await draftFor(owner.headers, draft);
-  await withEnvironment(pilotEnvironment([owner.id, other.id]), async () => {
+  await withApprovedAuthority(pilotEnvironment([owner.id, other.id]), async pilotGeneration => {
     const submit = () => transitionTravelRequest(owner.headers, id, "submit", revision, hostedToursSharingConsent);
     expect(await Promise.all([submit(), submit()])).toEqual([id, id]);
     expect(await readTravelRequest(owner.headers, id)).toMatchObject({ status: "submitted", revision, canReplace: true });
@@ -204,7 +226,7 @@ test("an admitted package and its replacement bind fresh consent atomically and 
       "SELECT metadata FROM audit_event WHERE resource_id=$1 AND action='opportunity_consent.granted' ORDER BY id", [id],
     );
     expect(rows.map(row => row.metadata)).toEqual([revision, newer.revision].map(revision => ({
-      revision, policy: packageOpportunityPolicy, pilotProfileId: "synthetic-l51",
+      revision, policy: packageOpportunityPolicy, pilotProfileId: "synthetic-l51", pilotGeneration,
       anchorKey: "kathmandu", anchorRevision, sharingConsent: hostedToursSharingConsent,
     })));
     await expect(readOpportunityConsent(owner.headers, id)).rejects.toMatchObject({ code: "forbidden" });
@@ -226,7 +248,7 @@ test("a failed hosted audit rolls back the submitted revision and its consent", 
   await app.admin.query(`ALTER TABLE audit_event ADD CONSTRAINT l51_reject_pilot_audit
     CHECK (resource_id <> '${id}' OR action <> 'opportunity_consent.granted') NOT VALID`);
   try {
-    await withEnvironment(pilotEnvironment([owner.id]), async () => {
+    await withApprovedAuthority(pilotEnvironment([owner.id]), async () => {
       await expect(transitionTravelRequest(owner.headers, id, "submit", revision, hostedToursSharingConsent))
         .rejects.toMatchObject({ code: "23514" });
       expect(await readTravelRequest(owner.headers, id)).toMatchObject({ status: "draft", revision });

@@ -57,6 +57,32 @@ function profileWithoutStringDates() {
   return { ...profile, validFrom: Date.parse(profile.validFrom), expiresAt: Date.parse(profile.expiresAt) };
 }
 
+test("the fingerprint binds the complete approval and is invariant to equivalent input order", () => {
+  const scoped = {
+    ...profile,
+    travellerIds: ["synthetic-traveller", "synthetic-traveller-2"],
+    tripStarts: [{ key: "kathmandu", revision: 1 }, { key: "pokhara", revision: 2 }],
+  };
+  const read = (value: object) => readHostedToursPilot({
+    ...enabledEnv, GHUMIOO_HOSTED_TOURS_PILOT_PROFILE: JSON.stringify(value),
+  }, hostedConfig, now);
+  const fingerprint = read(scoped)?.fingerprint;
+  expect(fingerprint).toMatch(/^[0-9a-f]{64}$/);
+  expect(read({ ...scoped, travellerIds: [...scoped.travellerIds].reverse(),
+    tripStarts: [...scoped.tripStarts].reverse() })?.fingerprint).toBe(fingerprint);
+  for (const change of [
+    { id: "different-profile" }, { generation: 2 },
+    { validFrom: new Date(now - 120_000).toISOString() },
+    { expiresAt: new Date(now + 120_000).toISOString() },
+    { travellerIds: ["synthetic-traveller"] },
+    { tripStarts: [{ key: "kathmandu", revision: 2 }, scoped.tripStarts[1]] },
+    { tripStarts: [{ key: "bandipur", revision: 1 }, scoped.tripStarts[1]] },
+  ]) {
+    expect(read({ ...scoped, ...change })?.fingerprint).toMatch(/^[0-9a-f]{64}$/);
+    expect(read({ ...scoped, ...change })?.fingerprint).not.toBe(fingerprint);
+  }
+});
+
 describe("fail-closed hosted configuration", () => {
   test.each([
     ["missing enable flag", { GHUMIOO_HOSTED_TOURS_PILOT_ENABLED: undefined }],
@@ -76,6 +102,8 @@ describe("fail-closed hosted configuration", () => {
 
   test.each([
     ["unsupported version", { version: 2 }],
+    ["missing generation", { generation: undefined }],
+    ["invalid generation", { generation: 0 }],
     ["revoked", { state: "revoked" }],
     ["expired at exact end", { expiresAt: new Date(now).toISOString() }],
     ["not active yet", { validFrom: new Date(now + 1).toISOString() }],

@@ -19,7 +19,7 @@ import { activeMatchingRuntime, realWorldMatchingMode } from "@/server/geographi
 import { requireOpportunityOrigin } from "@/server/opportunities/policy";
 import { requestScope } from "@/server/opportunities/requests";
 import { planningSeed } from "./seed";
-import { hostedToursPilotFor } from "./hosted-tours-pilot";
+import { hostedToursPilotFor, requireHostedToursAuthority } from "./hosted-tours-pilot";
 import { localSubmissionEnabled, replacementEnabled, submissionCapabilities } from "./submission";
 
 type Status = keyof typeof requestStatusLabels;
@@ -252,6 +252,8 @@ async function prepareSubmission(
         !pilot.tripStarts.some(({ key, revision }) => key === anchors.anchor.key && revision === anchors.anchor.revision)) {
       throw new FoundationError("invalid", "This trip starting location is outside the pilot area. Your draft is saved.");
     }
+    // Hold the shared approval lock through consent, audit and commit.
+    await requireHostedToursAuthority(client, pilot);
     return { kind: "hosted" as const, pilot, anchors };
   }
   if (realWorldMatchingMode()) {
@@ -268,8 +270,8 @@ async function assertHostedAdmissionCurrent(
 ) {
   if (submission?.kind !== "hosted") return;
   await assertSessionCurrent();
-  // Use the same profile for the admission decision and the transaction that records it.
-  if (JSON.stringify(hostedToursPilotFor(travellerId)) !== JSON.stringify(submission.pilot)) {
+  // The database row remains locked. This separately rechecks the runtime's eligibility window and configuration.
+  if (hostedToursPilotFor(travellerId)?.fingerprint !== submission.pilot.fingerprint) {
     throw new FoundationError("forbidden", "Request submission is currently closed.");
   }
 }
@@ -308,7 +310,8 @@ async function persistSubmission(
     metadata: {
       revision, policy: anchors.consentPolicy,
       ...(submission.kind === "hosted" && {
-        pilotProfileId: submission.pilot.id, anchorKey: submission.anchors.anchor.key,
+        pilotProfileId: submission.pilot.id, pilotGeneration: submission.pilot.generation,
+        anchorKey: submission.anchors.anchor.key,
         anchorRevision: submission.anchors.anchor.revision, sharingConsent: hostedToursSharingConsent,
       }),
     },

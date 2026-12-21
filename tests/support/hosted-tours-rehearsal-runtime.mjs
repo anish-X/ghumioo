@@ -4,10 +4,12 @@ import { syntheticHostedToursEnv } from "./hosted-tours-pilot";
 import { isolatedTestDatabase } from "./test-database";
 
 const target = isolatedTestDatabase(process.env.DATABASE_URL);
-if (!process.send || target.host !== "127.0.0.1:55432" || target.pathname !== "/ghumioo_l52_test" ||
-    process.env.VERCEL || process.env.AUTH_LOCAL_TEST_MODE !== "true" ||
-    !/^ghumioo-l52-[ab]$/.test(process.env.PGAPPNAME ?? "")) {
-  throw new Error("Use an L5.2 loopback rehearsal child.");
+const runtimeName = process.env.PGAPPNAME;
+const phase = /^ghumioo-(l52|l53)-[ab]$/.exec(runtimeName ?? "")?.[1];
+const databaseName = `ghumioo_${phase}_test`;
+if (!process.send || !phase || target.host !== "127.0.0.1:55432" || target.pathname !== `/${databaseName}` ||
+    process.env.VERCEL || process.env.AUTH_LOCAL_TEST_MODE !== "true") {
+  throw new Error("Use a dedicated loopback rehearsal child.");
 }
 
 // The existing Node runner loads TypeScript. Give local catalogue fixture media the URL-import
@@ -44,18 +46,18 @@ const [
 // Retain the real loopback session provider and pool before evaluating hosted-shaped settings.
 const pool = database();
 const { rows: [identity] } = await pool.query("SELECT current_database() AS name, host(inet_server_addr()) AS host");
-if (identity?.name !== "ghumioo_l52_test" || identity.host !== "127.0.0.1") {
+if (identity?.name !== databaseName || identity.host !== "127.0.0.1") {
   throw new Error("Unexpected rehearsal database identity.");
 }
 authentication();
 
-const runtimeName = process.env.PGAPPNAME;
-
 function inspect(travellerId) {
+  const pilot = hostedToursPilotFor(travellerId);
   return {
     runtimeName,
     pid: process.pid,
-    pilot: hostedToursPilotFor(travellerId)?.id ?? null,
+    pilot: pilot?.id ?? null,
+    fingerprint: pilot?.fingerprint ?? null,
     geography: geographicVerificationEnabled(),
     matching: Boolean(activeMatchingRuntime()),
     opportunities: testOpportunityAccessEnabled(),

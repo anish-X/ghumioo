@@ -13,9 +13,9 @@ export const syntheticHostedToursEnv = {
   TRAVEL_REQUEST_SUBMISSION_ENABLED: "true",
 } satisfies NodeJS.ProcessEnv;
 
-export function syntheticPilotProfile(travellerIds: string[], now: number, revision = 1) {
+export function syntheticPilotProfile(travellerIds: string[], now: number, revision = 1, generation = 1) {
   return {
-    version: 1, id: "synthetic-l51", state: "approved", travellerIds,
+    version: 1, generation, id: "synthetic-l51", state: "approved", travellerIds,
     validFrom: new Date(now - 60_000).toISOString(), expiresAt: new Date(now + 600_000).toISOString(),
     tripStarts: [{ key: "kathmandu", revision }],
   };

@@ -308,3 +308,13 @@ GRANT SELECT ON website_content_revision TO :"runtime_role";
 GRANT INSERT (target, version, action, content, selected_version) ON website_content_revision TO :"runtime_role";
 \endif
 \endif
+
+-- The preceding releases can apply this grant file without the additive pilot migration.
+SELECT to_regclass('public.hosted_tours_pilot_authority') IS NOT NULL AS hosted_tours_pilot_schema \gset
+\if :hosted_tours_pilot_schema
+REVOKE ALL ON public.hosted_tours_pilot_authority FROM :"runtime_role";
+REVOKE EXECUTE ON FUNCTION public.provision_hosted_tours_pilot_authority(text, integer, text),
+  public.revoke_hosted_tours_pilot_authority(text, integer),
+  public.protect_hosted_tours_pilot_authority() FROM :"runtime_role";
+GRANT EXECUTE ON FUNCTION public.lock_hosted_tours_pilot_authority(text, integer, text) TO :"runtime_role";
+\endif

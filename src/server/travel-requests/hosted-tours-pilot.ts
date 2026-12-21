@@ -1,6 +1,9 @@
 import "server-only";
+import { createHash } from "node:crypto";
+import type { PoolClient } from "pg";
 import { z } from "zod";
 import { getDestination } from "@/config/destinations";
+import { FoundationError } from "@/server/auth/authorization";
 import { foundationConfig } from "@/server/database/environment";
 import { productionCanaryOrigin } from "@/server/email/staging-canary-config";
 
@@ -8,6 +11,7 @@ const pilotProfile = z.strictObject({
   version: z.literal(1),
   id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
   state: z.literal("approved"),
+  generation: z.number().int().positive().max(2_147_483_647),
   validFrom: z.iso.datetime(),
   expiresAt: z.iso.datetime(),
   travellerIds: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,128}$/)).min(1).max(100),
@@ -52,10 +56,30 @@ export function readHostedToursPilot(
   const validFrom = Date.parse(result.data.validFrom);
   const expiresAt = Date.parse(result.data.expiresAt);
   if (!(validFrom <= now && now < expiresAt)) return;
-  return { ...result.data, validFrom, expiresAt };
+  const { version, id, generation, state, travellerIds, tripStarts } = result.data;
+  const orderedStarts = [...tripStarts].sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+  const canonical = JSON.stringify([
+    "ghumioo-hosted-tours-pilot", productionCanaryOrigin, version, id, generation, state, validFrom, expiresAt,
+    [...travellerIds].sort(), orderedStarts.map(({ key, revision }) => [key, revision]),
+  ]);
+  const fingerprint = createHash("sha256").update(canonical).digest("hex");
+  return { ...result.data, validFrom, expiresAt, fingerprint };
 }
 
 export function hostedToursPilotFor(travellerId: string) {
   const profile = readHostedToursPilot(process.env, foundationConfig());
   return profile?.travellerIds.includes(travellerId) ? profile : undefined;
+}
+
+export async function requireHostedToursAuthority(
+  client: PoolClient,
+  pilot: NonNullable<ReturnType<typeof hostedToursPilotFor>>,
+) {
+  const { rows: [decision] } = await client.query<{ active: boolean }>(
+    "SELECT public.lock_hosted_tours_pilot_authority($1, $2, $3) AS active",
+    [pilot.id, pilot.generation, pilot.fingerprint],
+  );
+  if (decision?.active !== true) {
+    throw new FoundationError("forbidden", "Request submission is currently closed.");
+  }
 }
