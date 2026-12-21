@@ -401,3 +401,84 @@ test("revoked responder membership cannot authorize an award and owner history s
     await app.admin.query("UPDATE organization SET status='active' WHERE id=$1",[orgA]);
   }
 });
+
+async function writeBeforeWithdrawal(
+  requestId: string,
+  hold: (client: PoolClient) => Promise<unknown>,
+  write: () => Promise<unknown>,
+) {
+  const barrier = await app.admin.connect();
+  try {
+    await barrier.query("BEGIN");
+    await hold(barrier);
+    const { rows: [backend] } = await barrier.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+    const writer = write().then(value => ({ value }), error => ({ error }));
+    let writerPid: number | undefined;
+    await expect.poll(async () => {
+      const { rows: [blocked] } = await app.admin.query<{ pid: number }>(
+        "SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))", [backend!.pid],
+      );
+      writerPid = blocked?.pid;
+      return writerPid;
+    }, { timeout: 3_000 }).toBeTypeOf("number");
+
+    const withdrawal = consent(requestId, "withdraw").then(() => "committed", error => error);
+    await expect.poll(async () => (await app.admin.query(
+      "SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))", [writerPid],
+    )).rowCount, { timeout: 3_000 }).toBeGreaterThan(0);
+    await barrier.query("COMMIT");
+    expect(await writer).not.toHaveProperty("error");
+    expect(await withdrawal).toBe("committed");
+  } finally {
+    await barrier.query("ROLLBACK");
+    barrier.release();
+  }
+}
+
+test("L5.4 withdrawal prevents queued matching and closes a grant issued while withdrawal waits", async () => {
+  const queued = await packageRequest(app.admin, traveller.id, [...categories]);
+  await consent(queued);
+  await consent(queued, "withdraw");
+  expect(await runGeographicMatch()).toBe(true);
+  expect(await packageGrants(app.admin, queued)).toHaveLength(0);
+  expect((await app.admin.query("SELECT status FROM geographic_match_job WHERE request_id=$1", [queued])).rows)
+    .toEqual([{ status: "suppressed" }]);
+
+  const racing = await packageRequest(app.admin, traveller.id, [...categories]);
+  await consent(racing);
+  await writeBeforeWithdrawal(racing, client => client.query("LOCK TABLE supplier_opportunity IN SHARE MODE"), runGeographicMatch);
+  const issued = await packageGrants(app.admin, racing);
+  expect(issued.length).toBeGreaterThan(0);
+  for (const grant of issued) {
+    const supplier = grant.organization === orgA ? first : second;
+    await expect(readPackageQuotation(supplier.session, grant.organization, grant.id)).rejects.toMatchObject({ code: "missing" });
+  }
+  expect((await readPackageComparison(traveller.session, racing)).current).toEqual([]);
+  expect(await packageGrants(app.admin, racing)).toEqual(issued);
+});
+
+test("L5.4 an overlapping publication is preserved as history and withdrawal closes every actionable quotation", async () => {
+  const { requestId, grant, rivalGrant, a } = await fixture();
+  await command(a, "select");
+  await quote(rivalGrant, { intent: "start" }, second);
+  const editVersion = await reviewQuote(rivalGrant, second, "70000", false);
+  const submitted = { intent: "submit", editVersion, complete: true };
+  await writeBeforeWithdrawal(requestId, client => client.query(headerLock, [rivalGrant.id]),
+    () => quote(rivalGrant, submitted, second));
+
+  const comparison = await readPackageComparison(traveller.session, requestId);
+  expect(comparison.current).toEqual([]);
+  expect(comparison.history).toEqual([
+    expect.objectContaining({ status: "Unavailable", version: 1 }),
+    expect.objectContaining({ status: "Unavailable", version: 1 }),
+  ]);
+  expect(JSON.stringify(comparison)).not.toContain(orgB);
+  await expect(readPackageComparison(unrelated.session, requestId)).rejects.toMatchObject({ code: "missing" });
+  await expect(readPackageQuotation(first.session, orgA, grant.id)).rejects.toMatchObject({ code: "missing" });
+  await expect(readPackageQuotation(second.session, orgA, grant.id)).rejects.toMatchObject({ code: "missing" });
+  await expect(quote(rivalGrant, submitted, second)).rejects.toMatchObject({ code: "missing" });
+  await expect(quote(grant, { intent: "revise", version: 1, editVersion: 3 }, first)).rejects.toMatchObject({ code: "missing" });
+  await expect(command(a, "select")).rejects.toMatchObject({ code: "conflict" });
+  await expect(command(a, "accept")).rejects.toMatchObject({ code: "conflict" });
+  expect(await state(requestId)).toEqual({ awards: 0, lines: 0, audits: 0, amount: null });
+});

@@ -7,7 +7,7 @@ import { MutationForm } from "@/components/accounts/mutation-form";
 import { useWizardFocus, WizardActions, WizardProgress, type WizardFeedback } from "@/components/authenticated/wizard";
 import { CategoryPicker } from "@/components/authenticated/service-fields";
 import { consumerQuotationCategories, supportsConsumerQuotation } from "@/config/category-capabilities";
-import { hostedToursConsentNotice, hostedToursSharingConsent, packageConsentNotice, serviceConsentNotice } from "@/features/opportunities/contract";
+import { hostedToursConsentNotice, hostedToursSharingConsent, packageConsentNotice, replacementSharingConfirmation, serviceConsentNotice } from "@/features/opportunities/contract";
 import { Button } from "@/components/ui/button";
 import type { CategoryId } from "@/config/categories";
 import { blankService, budgetIssue, draftSchema, essentialsIssue, itineraryIssue, placeValue, type RequestDraft, type ServiceDraft } from "@/features/travel-requests/draft";
@@ -29,9 +29,9 @@ const descriptions = [
 ];
 const reviewStep = steps.length - 1;
 
-export function RequestEditor({ id, initial, version, today, canSubmit, replacementBase, serviceMatching = false, sharesOnSubmit = false, hostedPilot = false }: {
+export function RequestEditor({ id, initial, version, today, canSubmit, replacementBase, baseSharingWithdrawn = false, serviceMatching = false, sharesOnSubmit = false, hostedPilot = false }: {
   id: string; initial: RequestDraft; version: number; today: string; canSubmit: boolean; replacementBase?: number; serviceMatching?: boolean;
-  sharesOnSubmit?: boolean; hostedPilot?: boolean;
+  sharesOnSubmit?: boolean; hostedPilot?: boolean; baseSharingWithdrawn?: boolean;
 }) {
   const [draft, setDraft] = useState(() => ({ ...initial, services: initial.services.filter(line => supportsConsumerQuotation(line.category)) }));
   const [revision, setRevision] = useState(version);
@@ -112,10 +112,13 @@ export function RequestEditor({ id, initial, version, today, canSubmit, replacem
   const incomplete = issues.flatMap((issue, index) => issue ? [{ issue, index }] : []);
   const supported = !hostedPilot || includesTours;
   const ready = review && canSubmit && supported && !incomplete.length && !dirty && !busy;
-  const pilotConsent = hostedPilot && <label className="flex min-h-11 items-start gap-2 text-label">
-    <input type="checkbox" name="sharingConsent" value={hostedToursSharingConsent} required
+  const sharingConfirmation = (hostedPilot || baseSharingWithdrawn) && <label className="flex min-h-11 items-start gap-2 text-label">
+    <input type="checkbox" name={hostedPilot ? "sharingConsent" : "replacementSharingConfirmation"}
+      value={hostedPilot ? hostedToursSharingConsent : replacementSharingConfirmation} required
       className="mt-1 size-4 shrink-0 accent-primary" />
-    {hostedToursConsentNotice}
+    {hostedPilot ? hostedToursConsentNotice : sharesOnSubmit
+      ? "I confirm fresh sharing consent for this replacement revision."
+      : "I confirm this replacement. I can choose its sharing permissions after submission."}
   </label>;
   return (
     <div className="max-w-3xl space-y-4">
@@ -164,11 +167,12 @@ export function RequestEditor({ id, initial, version, today, canSubmit, replacem
       {ready && (replacementBase === undefined
         ? <MutationForm key={revision} action={(_state, form) => changeRequestStatus(id, revision, "submit", form)}
             label={hostedPilot ? "Submit pilot inquiry" : sharesOnSubmit ? "Submit and share quote request" : "Submit quote request"}
-            variant="default">{pilotConsent}</MutationForm>
+            variant="default">{sharingConfirmation}</MutationForm>
         : <ConfirmRequestChange key={revision} label={sharesOnSubmit ? "Submit and share replacement" : "Submit replacement"} confirm={sharesOnSubmit ? "Replace and share request" : "Replace submitted request"}
-            description={hostedPilot ? "Submitting replaces the current request and closes its previous sharing consent, offers and selections."
+            description={baseSharingWithdrawn ? "Sharing was withdrawn for the submitted revision. Review and confirm the replacement to continue."
+              : hostedPilot ? "Submitting replaces the current request and closes its previous sharing consent, offers and selections."
               : sharesOnSubmit ? "Submitting closes the previous revision’s supplier sharing, offers and selections, and gives fresh sharing consent for the new request." : "Submitting closes the previous revision’s supplier sharing, offers and selections. You can give fresh sharing consent from the new request."}
-            formAction={updateReplacement.bind(null, id, { intent: "submit", base: replacementBase, draft: revision })}>{pilotConsent}</ConfirmRequestChange>)}
+            formAction={updateReplacement.bind(null, id, { intent: "submit", base: replacementBase, draft: revision, baseSharingWithdrawn })}>{sharingConfirmation}</ConfirmRequestChange>)}
       {replacementBase !== undefined && <ConfirmRequestChange label="Discard replacement draft" confirm="Discard draft" destructive
         description="This closes your replacement draft and keeps the submitted request, its sharing and any current selections."
         action={updateReplacement.bind(null, id, { intent: "discard", base: replacementBase, draft: revision })} />}

@@ -39,8 +39,10 @@ export default async function TravelRequestPage({ params }: PageProps<"/account/
   const { draft, status, revision, source, sourceListingId, canReplace, replacementRevision, updatedAt } = await protectedPage(readTravelRequest(requestHeaders, id), path);
   const geographic = activeMatchingRuntime()?.mode;
   const canShareServices = draft.services.some(line => supportsConsumerQuotation(line.category));
-  const sharing = status === "submitted" && testOpportunityAccessEnabled()
+  const testSharing = testOpportunityAccessEnabled();
+  const recordedSharing = status === "submitted"
     ? await protectedPage(readOpportunityConsent(requestHeaders, id), path) : null;
+  const sharing = recordedSharing?.revision === revision ? recordedSharing : null;
   const packageMatching = sharing?.policy === packageOpportunityPolicy;
   const packageQuotes = packageMatching && packageQuotationEnabled();
   const [comparison, matching, selectionReview, packageAccepted] = await Promise.all([
@@ -53,9 +55,9 @@ export default async function TravelRequestPage({ params }: PageProps<"/account/
   const sharingPanel = sharing && sharing.revision === revision && <section className="space-y-3 rounded-xl border p-4" aria-labelledby="matching-consent">
     <h2 id="matching-consent" className="text-card-title font-title">Share your travel requirements</h2>
     {sharing.status === "granted" ? <>
-      <p className="text-label">Consent is recorded for this revision. Withdrawal closes its supplier opportunities.</p>
+      <p className="text-label">Consent is recorded for this revision. Withdrawal closes supplier sharing and saves your request history.</p>
       <MutationForm action={saveOpportunityConsent.bind(null, id, revision, "withdraw", sharing.policy)} label="Withdraw sharing consent" />
-    </> : sharing.open && !sharing.status ? <>
+    </> : testSharing && sharing.open && !sharing.status ? <>
       <p className="text-label text-muted-foreground">{packageMatching
         ? "Contacts, exact addresses, private notes and budgets stay private."
         : "Contacts, exact addresses, notes, preferences and budgets stay private."}</p>
@@ -100,16 +102,16 @@ export default async function TravelRequestPage({ params }: PageProps<"/account/
         </div>
       </section><SelectionSummary summary={comparison.summary} compact /></>}
       {selectionReview && (!comparison || comparison.revision !== revision) && <TripReviewLink request={id} />}
-      {packageMatching && (sharing?.status === "granted" || (packageQuotes && sharing?.status)) && <section className="space-y-2 rounded-xl border bg-card p-4" aria-labelledby="package-progress">
+      {packageMatching && (geographic || packageQuotes) && (sharing?.status === "granted" || (packageQuotes && sharing?.status)) && <section className="space-y-2 rounded-xl border bg-card p-4" aria-labelledby="package-progress">
         <h2 id="package-progress" className="text-card-title font-title">Complete trip matching</h2>
-        <p className="text-label">{({
+        <p className="text-label">{sharing.status === "withdrawn" ? "Sharing withdrawn" : ({
           queued: "Matching queued", matching: "Matching in progress", matched: "Test matching completed",
           shadow_complete: "Test coverage checked", location_required: "Update the trip start and service localities before matching.",
           no_match: "No qualified test provider covered the complete request.", expired: "Matching window closed",
           failed: "Matching needs review", suppressed: "Matching closed",
         } as Record<string,string>)[matching[0]?.status ?? ""] ?? "Matching status unavailable"}</p>
         {packageQuotes ? <Button asChild variant="outline" className="min-h-touch">
-          <a href={packageComparisonPath(id)}>{packageAccepted ? "View accepted terms" : "Compare package quotations"}</a>
+          <a href={packageComparisonPath(id)}>{packageAccepted ? "View accepted terms" : sharing.status === "withdrawn" ? "View quotation history" : "Compare package quotations"}</a>
         </Button> : <p className="text-label text-muted-foreground">Package quotations are unavailable.</p>}
         <Link href={path} className="focus-ring inline-flex min-h-11 items-center text-label font-semibold text-link">Refresh progress</Link>
       </section>}

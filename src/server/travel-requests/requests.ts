@@ -5,7 +5,7 @@ import type { PoolClient } from "pg";
 import { z } from "zod";
 import type { TransportSearchParams } from "@/features/catalogue/transport/search";
 import { draftSchema, type RequestDraft } from "@/features/travel-requests/draft";
-import { hostedToursSharingConsent } from "@/features/opportunities/contract";
+import { hostedToursSharingConsent, replacementSharingConfirmation } from "@/features/opportunities/contract";
 import { consumerRoutingPolicy } from "@/features/travel-requests/routing-policy";
 import { requestStatusLabels } from "@/features/travel-requests/planning";
 import { limitAccountOperation } from "@/server/accounts/operation-limit";
@@ -382,17 +382,20 @@ export async function readReplacementDraft(headers: Headers, id: string) {
     requireReplacementAccess(actor.id);
     const replacement = request.status === "submitted" ? await replacementDraft(client, request) : null;
     if (!replacement) throw unavailable();
+    const baseScope = await requestScope(client, request.id, false, actor.id);
     return { ...replacement, ...submissionCapabilities(actor.id), baseRevision: request.revision,
+      baseSharingWithdrawn: baseScope.hasTours && baseScope.consent === "withdrawn",
       draft: await readDraft(client, replacement) };
   });
 }
 
 const replacementCommand = z.discriminatedUnion("intent", [
   z.strictObject({ intent: z.literal("start"), base: version }),
-  z.strictObject({ intent: z.enum(["discard", "submit"]), base: version, draft: version }),
+  z.strictObject({ intent: z.literal("discard"), base: version, draft: version }),
+  z.strictObject({ intent: z.literal("submit"), base: version, draft: version, baseSharingWithdrawn: z.boolean().optional() }),
 ]);
 
-export async function changeReplacementDraft(headers: Headers, id: unknown, value: unknown, consent?: unknown) {
+export async function changeReplacementDraft(headers: Headers, id: unknown, value: unknown, consent?: unknown, reconfirmation?: unknown) {
   return withActor(headers, async (client, actor, assertSessionCurrent) => {
     const request = await ownedRequest(client, actor.id, id, true);
     requireReplacementAccess(actor.id, headers);
@@ -412,6 +415,17 @@ export async function changeReplacementDraft(headers: Headers, id: unknown, valu
       return;
     }
     if (!current || current.revision !== command.draft) throw stale();
+
+    if (command.intent === "submit") {
+      const baseScope = await requestScope(client, request.id, false, actor.id);
+      const withdrawn = baseScope.hasTours && baseScope.consent === "withdrawn";
+      if (withdrawn !== Boolean(command.baseSharingWithdrawn)) {
+        throw new FoundationError("conflict", "Sharing consent changed. Reload the replacement draft and review it before submitting.");
+      }
+      if (withdrawn && reconfirmation !== replacementSharingConfirmation && consent !== hostedToursSharingConsent) {
+        throw new FoundationError("invalid", "Confirm the new revision’s sharing choice before submitting.");
+      }
+    }
 
     const submission = command.intent === "submit" ? await prepareSubmission(client, actor, headers, current, consent, true) : undefined;
     if (command.intent === "submit") {

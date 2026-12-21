@@ -371,6 +371,12 @@ beforeAll(async () => {
   vi.stubEnv("GHUMIOO_NOTIFICATION_QUIET_HOURS_ENABLED", "false");
   vi.stubEnv("GHUMIOO_GEO_BATCH_SIZE", "12");
 
+  // Retained synthetic contacts may already occupy the fixture range in a disposable clone.
+  const { rows: [phones] } = await app.admin.query<{ latest: number }>(
+    "SELECT COALESCE(max(right(phone_e164, 4)::int), 3000) AS latest FROM user_contact WHERE phone_e164 LIKE '+9779800003___'",
+  );
+  smsCounter = phones!.latest;
+
   // Clean prior pending jobs so suites don't contend with leftovers.
   await app.admin.query(`DELETE FROM supplier_notification_rate_window`);
   await app.admin.query(
@@ -1806,4 +1812,47 @@ describe("Phase 6.3B.3A durable asynchronous supplier notifications", () => {
       await app.admin.query(`UPDATE supplier_operating_location SET revoked_at = coalesce(revoked_at, clock_timestamp()) WHERE id = $1`, [branch.id]);
     }
   });
+});
+
+test("L5.4 Tours withdrawal fences pending and already prepared simulated notifications", async () => {
+  const [customer, supplier] = await Promise.all([
+    identity("Tours withdrawal traveller"),
+    createRealSupplier("Tours withdrawal provider", [{ category: "tours-experiences", destinations: ["kathmandu", "pokhara"] }]),
+  ]);
+  await createApprovedBranch({
+    supplier, placeKey: "kathmandu", branchName: "Tours withdrawal branch", lat: KATHMANDU.lat, lon: KATHMANDU.lon,
+    scopes: [{ category: "tours-experiences", localities: ["kathmandu", "pokhara"], unitCapacity: 8,
+      partyCapacity: 20, capabilities: ["subtype:Guided sightseeing"] }],
+  });
+  await approvePackageProvider(supplier, ["tours-experiences"]);
+  const { requestId, revision } = await submitRealRequest(customer, ["tours-experiences"]);
+  await drainMatching();
+  const { rows: [grant] } = await app.admin.query<{ id: string }>(
+    "SELECT id FROM supplier_opportunity WHERE request_id=$1 AND organization_id=$2", [requestId, supplier.organizationId],
+  );
+  expect(grant).toBeDefined();
+  await ingestPendingNotificationIntents();
+  const config = buildNotificationWorkerConfig(process.env, { workerId: "l54-consent" });
+  const claimed = (await claimDueNotificationJobs(config)).filter(job => job.opportunityId === grant!.id);
+  const emailJob = claimed.find(job => job.channel === "email")!;
+  const smsJob = claimed.find(job => job.channel === "sms")!;
+  expect(emailJob).toBeDefined();
+  expect(smsJob).toBeDefined();
+
+  const email = new SimulatedResendEmailAdapter();
+  const sms = new SimulatedSparrowSmsAdapter();
+  const prepared = await processClaimedNotificationJob(emailJob, config, { email, sms }, {
+    beforeInvokeAdapter: async () => {
+      expect((await inspectNotificationJobs({ opportunityId: grant!.id })).find(job => job.channel === "email")?.state)
+        .toBe("DISPATCHING");
+      await changeOpportunityConsent(mut(customer), { id: requestId, revision, decision: "withdraw", policy: packageOpportunityPolicy });
+    },
+  });
+  expect(prepared).toEqual({ outcome: "suppressed", jobId: emailJob.id, reason: "consent_withdrawn" });
+  expect(await processClaimedNotificationJob(smsJob, config, { email, sms }))
+    .toEqual({ outcome: "suppressed", jobId: smsJob.id, reason: "consent_withdrawn" });
+  expect(email.totalCalls + sms.totalCalls).toBe(0);
+  const jobs = await inspectNotificationJobs({ opportunityId: grant!.id });
+  expect(jobs).toHaveLength(2);
+  expect(jobs.every(job => job.state === "SUPPRESSED" && job.attempts.every(attempt => attempt.outcome === "SUPPRESSED"))).toBe(true);
 });

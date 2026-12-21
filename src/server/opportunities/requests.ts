@@ -49,10 +49,12 @@ export async function lockRequestOwner(client: PoolClient, requestId: string) {
 export async function requestScope(client: PoolClient, id: string, lock: boolean | "share", owner?: string) {
   const { rows: [request] } = await client.query<RequestProjectionInput & {
     revision: number; budgetMinor: number | null; status: "draft" | "submitted" | "cancelled"; open: boolean; deadline: Date; consent: "granted" | "withdrawn" | "expired" | null;
-    travellers: number;
+    travellers: number; hasTours: boolean;
   }>(
     `SELECT q.revision, q.status, r.budget_minor::float8 AS "budgetMinor", q.status = 'submitted' AND ${requestDeadlineSql} > clock_timestamp() AS open,
        ${requestDeadlineSql} AS deadline, ${requestProjectionColumns}, r.adults + r.children AS travellers,
+       EXISTS (SELECT 1 FROM travel_request_service l WHERE (l.request_id, l.revision) = (q.id, q.revision)
+         AND l.category_id = 'tours-experiences') AS "hasTours",
        CASE WHEN c.withdrawn_at IS NOT NULL THEN 'withdrawn'
             WHEN c.expires_at <= clock_timestamp() THEN 'expired'
             WHEN c.request_id IS NOT NULL THEN 'granted' END AS consent

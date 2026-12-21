@@ -491,17 +491,39 @@ export async function processClaimedNotificationJob(
   if (localRemainingMs <= 0) {
     return { outcome: "fenced_out", jobId: job.id };
   }
-  const { rows: [ownership] } = await database().query<{ remaining_ms: number }>(
-    `SELECT (EXTRACT(EPOCH FROM (lease_expires_at - clock_timestamp())) * 1000)::int AS remaining_ms
-       FROM supplier_notification_job
-      WHERE id = $1
-        AND claim_token = $2
-        AND fencing_token = $3
-        AND state = 'DISPATCHING'
-        AND delivery_mode = 'local_simulated'
-        AND lease_expires_at > clock_timestamp()`,
-    [job.id, job.claimToken, job.fencingToken],
+  const { rows: [ownership] } = await database().query<{ remaining_ms: number; suppression_reason: NotificationSuppressionReason | null }>(
+    `WITH owned AS (
+       SELECT j.id, (EXTRACT(EPOCH FROM (j.lease_expires_at - clock_timestamp())) * 1000)::int AS remaining_ms,
+         CASE
+           WHEN c.withdrawn_at IS NOT NULL THEN 'consent_withdrawn'
+           WHEN q.status IS DISTINCT FROM 'submitted' OR q.revision IS DISTINCT FROM g.revision
+             OR g.revoked_at IS NOT NULL OR c.granted_by IS DISTINCT FROM q.customer_id
+             OR c.expires_at IS NULL OR c.expires_at <= clock_timestamp() THEN 'policy_closed'
+         END AS suppression_reason
+       FROM supplier_notification_job j
+       LEFT JOIN supplier_opportunity g ON (g.id,g.organization_id)=(j.opportunity_id,j.organization_id)
+       LEFT JOIN travel_request q ON q.id=g.request_id
+       LEFT JOIN travel_opportunity_consent c ON (c.request_id,c.revision,c.policy_version)=(g.request_id,g.revision,g.policy_version)
+       WHERE j.id=$1 AND j.claim_token=$2 AND j.fencing_token=$3 AND j.state='DISPATCHING'
+         AND j.delivery_mode='local_simulated' AND j.lease_expires_at > clock_timestamp()
+       FOR UPDATE OF j
+     ), suppressed AS (
+       UPDATE supplier_notification_job j SET state='SUPPRESSED', suppression_reason=o.suppression_reason,
+         terminal_outcome='SUPPRESSED', terminal_at=clock_timestamp(),
+         claim_token=NULL, claimed_by=NULL, claimed_at=NULL, lease_expires_at=NULL
+       FROM owned o WHERE j.id=o.id AND o.suppression_reason IS NOT NULL
+       RETURNING j.id, j.suppression_reason
+     ), finalized AS (
+       UPDATE supplier_notification_attempt a SET outcome='SUPPRESSED', failure_code=s.suppression_reason,
+         completed_at=clock_timestamp()
+       FROM suppressed s WHERE a.job_id=s.id AND a.attempt_number=$4 AND a.fencing_token=$3 AND a.outcome='DISPATCH_STARTED'
+     )
+     SELECT remaining_ms,suppression_reason FROM owned`,
+    [job.id, job.claimToken, job.fencingToken, prepared.attemptNumber],
   );
+  if (ownership?.suppression_reason) {
+    return { outcome: "suppressed", jobId: job.id, reason: ownership.suppression_reason };
+  }
   if (!ownership || ownership.remaining_ms <= 0) {
     return { outcome: "fenced_out", jobId: job.id };
   }

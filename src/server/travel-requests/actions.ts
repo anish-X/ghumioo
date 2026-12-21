@@ -46,9 +46,10 @@ export async function changeRequestStatus(id: string, revision: number, operatio
   redirect(`${requestsPath}/${resolvedId}`);
 }
 
-export async function updateReplacement(id: string, command: { intent: "start"; base: number } | { intent: "discard" | "submit"; base: number; draft: number }, form?: FormData) {
+export async function updateReplacement(id: string, command: { intent: "start"; base: number } | { intent: "discard"; base: number; draft: number }
+    | { intent: "submit"; base: number; draft: number; baseSharingWithdrawn?: boolean }, form?: FormData) {
   try {
-    await changeReplacementDraft(await headers(), id, command, form?.get("sharingConsent"));
+    await changeReplacementDraft(await headers(), id, command, form?.get("sharingConsent"), form?.get("replacementSharingConfirmation"));
   } catch (error) {
     return { message: errorMessage(error), error: true };
   }

@@ -7,7 +7,7 @@ import { database } from "@/server/database/connection";
 import { readFoundationConfig } from "@/server/database/environment-config";
 import { readHostedToursPilot } from "@/server/travel-requests/hosted-tours-pilot";
 import { runGeographicMatch } from "@/server/geographic-matching/matcher";
-import { readOpportunityConsent } from "@/server/opportunities/consent";
+import { changeOpportunityConsent, readOpportunityConsent } from "@/server/opportunities/consent";
 import { readPackageOpportunity } from "@/server/opportunities/packages";
 import { readPackageComparison } from "@/server/quotations/package-quotations";
 import {
@@ -229,7 +229,8 @@ test("an admitted package and its replacement bind fresh consent atomically and 
       revision, policy: packageOpportunityPolicy, pilotProfileId: "synthetic-l51", pilotGeneration,
       anchorKey: "kathmandu", anchorRevision, sharingConsent: hostedToursSharingConsent,
     })));
-    await expect(readOpportunityConsent(owner.headers, id)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(readOpportunityConsent(owner.headers, id))
+      .resolves.toMatchObject({ revision: newer.revision, status: "granted", policy: packageOpportunityPolicy });
     await expect(readPackageOpportunity(other.headers, randomUUID(), randomUUID())).rejects.toMatchObject({ code: "missing" });
     await expect(readPackageComparison(owner.headers, id)).rejects.toMatchObject({ code: "missing" });
     expect(await runGeographicMatch()).toBe(false);
@@ -258,3 +259,125 @@ test("a failed hosted audit rolls back the submitted revision and its consent", 
     await app.admin.query("ALTER TABLE audit_event DROP CONSTRAINT l51_reject_pilot_audit");
   }
 });
+
+test("L5.4 withdrawal stays available under revoked admission and fresh replacement requires renewed authority", async () => {
+  const [owner, other] = await Promise.all([traveller(), traveller()]);
+  const { id, revision } = await draftFor(owner.headers);
+  const withdraw = { id, revision, policy: packageOpportunityPolicy, decision: "withdraw" };
+  const approved = pilotEnvironment([owner.id]);
+  let replacementRevision: number | undefined;
+  await withApprovedAuthority(approved, async pilotGeneration => {
+    await transitionTravelRequest(owner.headers, id, "submit", revision, hostedToursSharingConsent);
+    await changeReplacementDraft(owner.headers, id, { intent: "start", base: revision });
+    replacementRevision = (await readReplacementDraft(owner.headers, id)).revision;
+
+    await app.admin.query("SELECT public.revoke_hosted_tours_pilot_authority($1,$2)", ["synthetic-l51", pilotGeneration]);
+    await app.admin.query(`UPDATE user_contact SET phone_verified_at=NULL,
+      phone_verification_generation=phone_verification_generation+1 WHERE user_id=$1`, [owner.id]);
+    await expect(changeOpportunityConsent(other.headers, withdraw)).rejects.toMatchObject({ code: "missing" });
+    await expect(changeOpportunityConsent(owner.headers, { ...withdraw, policy: "travel-opportunity-test-v1" }))
+      .rejects.toMatchObject({ code: "conflict" });
+    await app.admin.query(`ALTER TABLE audit_event ADD CONSTRAINT l54_reject_withdraw_audit
+      CHECK (resource_id <> '${id}' OR action <> 'opportunity_consent.withdrawn') NOT VALID`);
+    try {
+      await expect(changeOpportunityConsent(owner.headers, withdraw)).rejects.toMatchObject({ code: "23514" });
+      expect(await readOpportunityConsent(owner.headers, id)).toMatchObject({ status: "granted" });
+    } finally {
+      await app.admin.query("ALTER TABLE audit_event DROP CONSTRAINT l54_reject_withdraw_audit");
+    }
+
+    await Promise.all([changeOpportunityConsent(owner.headers, withdraw), changeOpportunityConsent(owner.headers, withdraw)]);
+    expect(await readOpportunityConsent(owner.headers, id)).toMatchObject({ revision, status: "withdrawn" });
+    expect(await readTravelRequest(owner.headers, id)).toMatchObject({ status: "submitted", revision, replacementRevision });
+    expect(await readReplacementDraft(owner.headers, id)).toMatchObject({ baseSharingWithdrawn: true, revision: replacementRevision });
+    await expect(changeOpportunityConsent(owner.headers, { ...withdraw, decision: "agree" }))
+      .rejects.toMatchObject({ code: "forbidden" });
+    await app.admin.query(`UPDATE user_contact SET phone_verified_at=clock_timestamp(),
+      phone_verification_generation=phone_verification_generation+1 WHERE user_id=$1`, [owner.id]);
+    await expect(changeReplacementDraft(owner.headers, id, {
+      intent: "submit", base: revision, draft: replacementRevision, baseSharingWithdrawn: true,
+    }, hostedToursSharingConsent)).rejects.toMatchObject({ code: "forbidden" });
+  });
+  const { rows: audits } = await app.admin.query(
+    `SELECT a.actor_id,a.metadata,(a.metadata->>'withdrawnAt')::timestamptz=c.withdrawn_at AS "sameInstant"
+      FROM audit_event a JOIN travel_opportunity_consent c ON c.request_id::text=a.resource_id
+      WHERE a.resource_id=$1 AND a.action='opportunity_consent.withdrawn'`, [id],
+  );
+  expect(audits).toEqual([expect.objectContaining({
+    actor_id: owner.id, sameInstant: true,
+    metadata: { revision, policy: packageOpportunityPolicy, withdrawnAt: expect.any(String) },
+  })]);
+
+  await withApprovedAuthority(pilotEnvironment([owner.id]), async () => {
+    const staleForm = { intent: "submit", base: revision, draft: replacementRevision };
+    await expect(changeReplacementDraft(owner.headers, id, staleForm, hostedToursSharingConsent))
+      .rejects.toMatchObject({ code: "conflict" });
+    await expect(changeReplacementDraft(owner.headers, id, { ...staleForm, baseSharingWithdrawn: true }))
+      .rejects.toMatchObject({ code: "invalid" });
+    await changeReplacementDraft(owner.headers, id, { ...staleForm, baseSharingWithdrawn: true }, hostedToursSharingConsent);
+    await expect(changeOpportunityConsent(owner.headers, withdraw)).rejects.toMatchObject({ code: "conflict" });
+    expect(await readOpportunityConsent(owner.headers, id)).toMatchObject({ revision: replacementRevision, status: "granted" });
+  });
+  expect((await app.admin.query("SELECT revision, withdrawn_at IS NOT NULL AS withdrawn FROM travel_opportunity_consent WHERE request_id=$1 ORDER BY revision", [id])).rows)
+    .toEqual([{ revision, withdrawn: true }, { revision: replacementRevision, withdrawn: false }]);
+});
+
+test.each(["withdrawal", "replacement"] as const)(
+  "L5.4 a stale competing action is rejected when %s acquires the request lock first",
+  async (first) => {
+    const owner = await traveller();
+    const { id, revision } = await draftFor(owner.headers);
+    await withApprovedAuthority(pilotEnvironment([owner.id]), async () => {
+      await transitionTravelRequest(owner.headers, id, "submit", revision, hostedToursSharingConsent);
+      await changeReplacementDraft(owner.headers, id, { intent: "start", base: revision });
+      const replacement = await readReplacementDraft(owner.headers, id);
+      const withdraw = () => changeOpportunityConsent(owner.headers, {
+        id, revision, policy: packageOpportunityPolicy, decision: "withdraw",
+      });
+      const submitReplacement = () => changeReplacementDraft(owner.headers, id, {
+        intent: "submit", base: revision, draft: replacement.revision,
+      }, hostedToursSharingConsent);
+      const [earlier, later] = first === "withdrawal" ? [withdraw, submitReplacement] : [submitReplacement, withdraw];
+      const outcome = (work: () => Promise<void>) => work().then(() => "committed", error => error);
+
+      const barrier = await app.admin.connect();
+      let firstOutcome: Promise<unknown> | undefined;
+      let secondOutcome: Promise<unknown> | undefined;
+      try {
+        await barrier.query("BEGIN; LOCK TABLE audit_event IN SHARE MODE");
+        const { rows: [backend] } = await barrier.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+        firstOutcome = outcome(earlier);
+        let firstPid: number | undefined;
+        await expect.poll(async () => {
+          const { rows: [blocked] } = await app.admin.query<{ pid: number }>(
+            "SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))", [backend!.pid],
+          );
+          firstPid = blocked?.pid;
+          return firstPid;
+        }, { timeout: 3_000 }).toBeTypeOf("number");
+        secondOutcome = outcome(later);
+        await expect.poll(async () => (await app.admin.query(
+          "SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))", [firstPid],
+        )).rowCount, { timeout: 3_000 }).toBeGreaterThan(0);
+        await barrier.query("COMMIT");
+      } finally {
+        await barrier.query("ROLLBACK");
+        barrier.release();
+      }
+      expect(await firstOutcome).toBe("committed");
+      expect(await secondOutcome).toMatchObject({ code: "conflict" });
+      if (first === "withdrawal") {
+        expect(await readTravelRequest(owner.headers, id))
+          .toMatchObject({ status: "submitted", revision, replacementRevision: replacement.revision });
+        expect(await readOpportunityConsent(owner.headers, id)).toMatchObject({ revision, status: "withdrawn" });
+      } else {
+        expect(await readTravelRequest(owner.headers, id))
+          .toMatchObject({ status: "submitted", revision: replacement.revision, replacementRevision: null });
+        expect(await readOpportunityConsent(owner.headers, id)).toMatchObject({ revision: replacement.revision, status: "granted" });
+        expect((await app.admin.query(
+          "SELECT 1 FROM travel_opportunity_consent WHERE request_id=$1 AND withdrawn_at IS NOT NULL", [id],
+        )).rowCount).toBe(0);
+      }
+    });
+  },
+);
