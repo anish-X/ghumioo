@@ -1,6 +1,7 @@
 import "server-only";
 import type { PoolClient } from "pg";
 import { isRealWorldMatchingPolicy, realWorldMatchingPolicies } from "@/features/geographic-matching/policy";
+import { toursPilotExternalDeliveryClosed } from "@/features/notifications/policy";
 import { FoundationError } from "@/server/auth/authorization";
 import { transaction } from "@/server/database/connection";
 import { foundationConfig } from "@/server/database/environment";
@@ -24,17 +25,21 @@ export async function enqueueMarketplaceNotice(client: PoolClient, opportunity: 
        SELECT n.id,ch.channel,CASE ch.channel WHEN 'in_app' THEN 'delivered' ELSE 'queued' END
        FROM notices n CROSS JOIN (VALUES ('in_app'),('email'),('sms')) AS ch(channel)
        LEFT JOIN marketplace_notice_preference p ON (p.organization_id,p.recipient_id) = (n.organization_id,n.recipient_id)
-       WHERE ch.channel = 'in_app' OR (ch.channel = 'email' AND coalesce(p.email_enabled,true))
-         OR (ch.channel = 'sms' AND coalesce(p.sms_enabled,true))
-       ON CONFLICT DO NOTHING`, [opportunity, organization, expiresAt],
+       WHERE ch.channel = 'in_app' OR ($4::boolean AND ((ch.channel = 'email' AND coalesce(p.email_enabled,true))
+         OR (ch.channel = 'sms' AND coalesce(p.sms_enabled,true))))
+       ON CONFLICT DO NOTHING`, [opportunity, organization, expiresAt, !toursPilotExternalDeliveryClosed(process.env)],
   );
 }
 
 type Delivery = { notice_id: string; channel: "sms" | "email"; lease_token: string; attempts: number };
 type DeliveryState = "accepted" | "retry" | "failed" | "ambiguous" | "suppressed";
 
+function fixtureNoticeDeliveryEnabled() {
+  return !toursPilotExternalDeliveryClosed(process.env) && geographicMode() === "automatic";
+}
+
 export async function leaseMarketplaceDelivery() {
-  if (geographicMode() !== "automatic") return;
+  if (!fixtureNoticeDeliveryEnabled()) return;
   return transaction(async client => {
     await client.query(
       `UPDATE marketplace_notice_delivery SET state = 'ambiguous',reason = 'worker_interrupted',lease_token = NULL,lease_until = NULL
@@ -67,8 +72,9 @@ function providerFailure(error: unknown): { state: DeliveryState; reason: string
 }
 
 async function submitFixtureNotice(delivery: Delivery, email: string) {
+  if (!fixtureNoticeDeliveryEnabled()) return { state: "suppressed" as const, reason: "scope_closed" };
   const config = foundationConfig();
-  if (!config?.smtp || geographicMode() !== "automatic") return { state: "suppressed" as const, reason: "scope_closed" };
+  if (!config?.smtp) return { state: "suppressed" as const, reason: "scope_closed" };
   if (delivery.channel === "sms") {
     const outcome = process.env.GHUMIOO_FAKE_SMS_RESULT;
     if (outcome === "ambiguous") return { state: "ambiguous" as const, reason: "unknown_acceptance" };
@@ -98,7 +104,7 @@ async function submitFixtureNotice(delivery: Delivery, email: string) {
 }
 
 export async function dispatchMarketplaceDelivery(delivery: Delivery) {
-  if (geographicMode() !== "automatic") return;
+  if (!fixtureNoticeDeliveryEnabled()) return;
   return transaction(async client => {
     const { rows: [job] } = await client.query<{ organization_id: string; opportunity_id: string; recipient_id: string; match_policy: string | null }>(
       `SELECT n.organization_id,n.opportunity_id,n.recipient_id,j.policy AS match_policy FROM marketplace_notice_delivery d
@@ -173,9 +179,10 @@ export async function applyFixtureSmsReceipt(noticeId: string, eventId: string, 
 }
 
 export async function runMarketplaceDelivery() {
+  if (!fixtureNoticeDeliveryEnabled()) return;
   const delivery = await leaseMarketplaceDelivery();
   if (delivery) await dispatchMarketplaceDelivery(delivery);
-  if (geographicMode() !== "automatic") return;
+  if (!fixtureNoticeDeliveryEnabled()) return;
   const { rows } = await transaction(client => client.query<{ notice_id: string }>(
     `SELECT d.notice_id FROM marketplace_notice_delivery d JOIN marketplace_notice n ON n.id=d.notice_id
      JOIN supplier_opportunity g ON g.id=n.opportunity_id

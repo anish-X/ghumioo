@@ -484,6 +484,7 @@ export async function processClaimedNotificationJob(
   });
   assertPrivacySafeNotificationContent(content);
   if (options?.beforeInvokeAdapter) await options.beforeInvokeAdapter();
+  assertNotificationWorkerAllowed(options?.env);
 
   const localLeaseDeadline = prepared.preparedMonotonicMs + prepared.leaseRemainingMs;
   if (performance.now() >= localLeaseDeadline) return { outcome: "fenced_out", jobId: job.id };

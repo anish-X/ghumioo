@@ -4,6 +4,7 @@ import { readHostedToursPilot } from "@/server/travel-requests/hosted-tours-pilo
 import { localSubmissionEnabled, replacementEnabled, submissionCapabilities } from "@/server/travel-requests/submission";
 import { activeMatchingRuntime, geographicVerificationEnabled } from "@/server/geographic-matching/policy";
 import { anonymousOfferPilotEnabled, testOpportunityAccessEnabled } from "@/server/opportunities/policy";
+import { evaluateNotificationWorkerGate } from "@/features/notifications/policy";
 import { automaticQuotationPublicationEnabled, hotelQuotationPublicationEnabled, packageQuotationEnabled } from "@/server/quotations/publication-policy";
 import { syntheticHostedToursEnv, syntheticPilotProfile } from "../support/hosted-tours-pilot";
 
@@ -51,6 +52,11 @@ test("the hosted profile admits only listed account IDs and keeps all hosted dow
   expect(automaticQuotationPublicationEnabled()).toBe(false);
   expect(hotelQuotationPublicationEnabled()).toBe(false);
   expect(packageQuotationEnabled()).toBe(false);
+  expect(evaluateNotificationWorkerGate(process.env, hostedConfig)).toEqual({allowed:false,reason:"tours_pilot_in_app_only"});
+  expect(evaluateNotificationWorkerGate({ ...enabledEnv, GHUMIOO_NOTIFICATION_WORKER_LOCAL_SIMULATION:"true", GHUMIOO_NOTIFICATION_PROVIDER:"simulated" }, hostedConfig))
+    .toEqual({allowed:false,reason:"tours_pilot_in_app_only"});
+  expect(evaluateNotificationWorkerGate({...localEnv,GHUMIOO_NOTIFICATION_WORKER_LOCAL_SIMULATION:"true"},hostedConfig))
+    .toEqual({allowed:false,reason:"isolated_local_config_required"});
 });
 
 function profileWithoutStringDates() {

@@ -2375,3 +2375,142 @@ describe("L5.6 protected notification invocation", () => {
     }
   });
 });
+
+test("L5.7 keeps request-derived dispatch closed while authorized in-app Tours access remains available", async () => {
+  const { readSupplierActivity } = await import("@/server/opportunities/supplier");
+  const { readPackageQuotation, writePackageQuotation, readPackageComparison } = await import("@/server/quotations/package-quotations");
+  const { writeCustomerPackageDecision } = await import("@/server/quotations/package-acceptance");
+  const { syntheticPilotProfile } = await import("../support/hosted-tours-pilot");
+  await app.admin.query("UPDATE supplier_operating_location SET revoked_at=coalesce(revoked_at,clock_timestamp()) WHERE organization_id=ANY($1::uuid[])",[createdOrgs]);
+  const [customer,supplier,unrelated] = await Promise.all([
+    identity("Synthetic in-app traveller"),
+    createRealSupplier("Synthetic in-app Tours supplier",[{category:"tours-experiences",destinations:["kathmandu","pokhara"]}]),
+    createRealSupplier("Synthetic unrelated supplier",[{category:"tours-experiences",destinations:["kathmandu","pokhara"]}]),
+  ]);
+  await createApprovedBranch({supplier,placeKey:"kathmandu",branchName:"Synthetic in-app branch",lat:KATHMANDU.lat,lon:KATHMANDU.lon,
+    scopes:[{category:"tours-experiences",localities:["kathmandu","pokhara"],unitCapacity:10,partyCapacity:20,capabilities:["subtype:Guided sightseeing"]}]});
+  await approvePackageProvider(supplier,["tours-experiences"]);
+  async function issue() {
+    await app.admin.query("DELETE FROM account_operation_limit WHERE user_id=$1",[customer.id]);
+    const request=await submitRealRequest(customer,["tours-experiences"]);
+    await drainMatching();
+    const {rows:[grant]}=await app.admin.query<{id:string}>(
+      "SELECT id FROM supplier_opportunity WHERE request_id=$1 AND organization_id=$2",[request.requestId,supplier.organizationId],
+    );
+    expect(grant).toBeDefined();
+    return {...request,opportunityId:grant!.id};
+  }
+  const email=new SimulatedResendEmailAdapter();
+  const sms=new SimulatedSparrowSmsAdapter();
+  const adapters={email,sms};
+  const staleEnv={...process.env};
+  const config=buildNotificationWorkerConfig(staleEnv,{workerId:"l57-retained"});
+  const priorMarker={enabled:process.env.GHUMIOO_HOSTED_TOURS_PILOT_ENABLED,profile:process.env.GHUMIOO_HOSTED_TOURS_PILOT_PROFILE};
+  const reserved=await issue();
+  await ingestPendingNotificationIntents();
+  const acquired=(await claimDueNotificationJobs(config)).filter(job=>job.opportunityId===reserved.opportunityId);
+  const emailJob=acquired.find(job=>job.channel==="email")!;
+  const smsJob=acquired.find(job=>job.channel==="sms")!;
+  expect(acquired).toHaveLength(2);
+  const queued=await issue();
+  await ingestPendingNotificationIntents();
+  const ids=[reserved.opportunityId,queued.opportunityId];
+  const notificationRecords=async()=> (await app.admin.query(
+    `SELECT ARRAY(SELECT to_jsonb(j) FROM supplier_notification_job j WHERE opportunity_id=ANY($1::uuid[]) ORDER BY id) AS jobs,
+       ARRAY(SELECT to_jsonb(a) FROM supplier_notification_attempt a JOIN supplier_notification_job j ON j.id=a.job_id
+         WHERE j.opportunity_id=ANY($1::uuid[]) ORDER BY a.id) AS attempts,
+       ARRAY(SELECT to_jsonb(i) FROM supplier_notification_intent i WHERE opportunity_id=ANY($1::uuid[]) ORDER BY opportunity_id) AS intents`,[ids],
+  )).rows[0];
+  const closed = /tours_pilot_in_app_only/;
+  try {
+    // Prepare a genuine job under the previously enabled local configuration.
+    // Hold after final SQL and close the runtime before actual adapter invocation.
+    await expect(processClaimedNotificationJob(emailJob,config,adapters,{
+      env:staleEnv,
+      beforeProtectedInvocation:async()=>{
+        vi.stubEnv("GHUMIOO_HOSTED_TOURS_PILOT_ENABLED","true");
+        vi.stubEnv("GHUMIOO_HOSTED_TOURS_PILOT_PROFILE",JSON.stringify(syntheticPilotProfile([customer.id],Date.now())));
+      },
+    })).rejects.toThrow(closed);
+    const retained=await notificationRecords();
+    // The local worker diagnostic entry point is also closed. Inspect the
+    // durable attempt through the separate disposable maintenance connection.
+    expect(retained.jobs).toContainEqual(expect.objectContaining({id:emailJob.id,state:"DISPATCHING"}));
+    expect(retained.attempts).toContainEqual(expect.objectContaining({job_id:emailJob.id,outcome:"DISPATCH_STARTED"}));
+    expect(retained.jobs.filter((j:{state:string})=>j.state==="PENDING")).toHaveLength(2);
+    expect(retained.jobs.filter((j:{state:string})=>j.state==="CLAIMED")).toHaveLength(1);
+    expect(()=>createStage1SimulatedAdapters({env:staleEnv})).toThrow(closed);
+    for (const work of [
+      ()=>claimDueNotificationJobs(config,{env:staleEnv}),
+      ()=>ingestPendingNotificationIntents({env:staleEnv}),
+      ()=>reconcileCommittedOpportunities({env:staleEnv}),
+      ()=>recoverExpiredNotificationLeases(config.workerId,{env:staleEnv}),
+      ()=>processClaimedNotificationJob(emailJob,config,adapters,{env:staleEnv}),
+      ()=>processClaimedNotificationJob(smsJob,config,adapters,{env:staleEnv}),
+      ()=>runNotificationWorkerPass({env:staleEnv,adapters}),
+      ()=>reconcileAmbiguousNotification(emailJob.id,adapters,{env:staleEnv}),
+    ]) await expect(work()).rejects.toThrow(closed);
+    expect(await notificationRecords()).toEqual(retained);
+
+    // Restriction precedes database acquisition, including invalid/missing config.
+    vi.stubEnv("DATABASE_URL","invalid-database-configuration");
+    try {
+      await expect(processClaimedNotificationJob(emailJob,config,adapters,{env:staleEnv})).rejects.toThrow(closed);
+      await expect(claimDueNotificationJobs(config,{env:staleEnv})).rejects.toThrow(closed);
+    } finally { vi.stubEnv("DATABASE_URL",staleEnv.DATABASE_URL); }
+    // Revoked/stale profile retention is a closure marker even with the enable flag off.
+    vi.stubEnv("GHUMIOO_HOSTED_TOURS_PILOT_ENABLED","false");
+    await expect(processClaimedNotificationJob(smsJob,config,adapters,{env:staleEnv})).rejects.toThrow(closed);
+    vi.stubEnv("GHUMIOO_HOSTED_TOURS_PILOT_ENABLED","true");
+    expect(await notificationRecords()).toEqual(retained);
+
+    // The existing local synthetic matching and in-application quotation policies
+    // remain independent of external delivery. No hosted matching is enabled here.
+    const inApp=await issue();
+    const keys={organizationId:supplier.organizationId,opportunityId:inApp.opportunityId};
+    expect((await readPackageOpportunity(supplier.actor.session,keys.organizationId,keys.opportunityId)).id).toBe(keys.opportunityId);
+    expect((await readSupplierActivity(supplier.actor.session,keys.organizationId)).rows).toEqual(expect.arrayContaining([expect.objectContaining({id:keys.opportunityId,isPackage:true})]));
+    await expect(readPackageOpportunity(unrelated.actor.session,unrelated.organizationId,keys.opportunityId)).rejects.toMatchObject({code:"missing"});
+    await expect(readPackageOpportunity(unrelated.actor.session,keys.organizationId,keys.opportunityId)).rejects.toMatchObject({code:"missing"});
+    const accountDeliveryCounts=async()=> (await app.admin.query(`SELECT
+      (SELECT count(*)::int FROM transactional_email) AS email,
+      (SELECT count(*)::int FROM phone_otp_dispatch_job) AS otp,
+      (SELECT count(*)::int FROM phone_otp_sim_outbox) AS simulated_otp`)).rows[0];
+    const accountBefore=await accountDeliveryCounts();
+    await writePackageQuotation(mut(supplier.actor),{...keys,intent:"start"});
+    const initial=(await readPackageQuotation(supplier.actor.session,keys.organizationId,keys.opportunityId))!;
+    await writePackageQuotation(mut(supplier.actor),{...keys,intent:"review",editVersion:initial.editVersion,
+      draft:{...initial.draft,total:"6200",services:initial.draft!.services.map(line=>({...line,availability:"confirmed"}))}});
+    const review=(await readPackageQuotation(supplier.actor.session,keys.organizationId,keys.opportunityId))!;
+    await writePackageQuotation(mut(supplier.actor),{...keys,intent:"submit",editVersion:review.editVersion,complete:true});
+    const comparison=await readPackageComparison(customer.session,inApp.requestId);
+    expect(comparison.current).toHaveLength(1);
+    expect(await accountDeliveryCounts()).toEqual(accountBefore);
+    for(const privateValue of [supplier.actor.email,supplier.actor.id,supplier.organizationId,inApp.opportunityId,"Synthetic in-app Tours supplier"]) {
+      expect(JSON.stringify(comparison)).not.toContain(privateValue);
+    }
+    await expect(readPackageComparison(outsider.session,inApp.requestId)).rejects.toMatchObject({code:"missing"});
+    await expect(ingestPendingNotificationIntents({env:staleEnv})).rejects.toThrow(closed);
+    expect((await app.admin.query("SELECT 1 FROM supplier_notification_job WHERE opportunity_id=$1",[inApp.opportunityId])).rowCount).toBe(0);
+    expect((await app.admin.query("SELECT ingested_at FROM supplier_notification_intent WHERE opportunity_id=$1",[inApp.opportunityId])).rows).toEqual([{ingested_at:null}]);
+
+    await changeOpportunityConsent(mut(customer),{id:inApp.requestId,revision:inApp.revision,policy:packageOpportunityPolicy,decision:"withdraw"});
+    await expect(readPackageOpportunity(supplier.actor.session,keys.organizationId,keys.opportunityId)).rejects.toMatchObject({code:"missing"});
+    expect((await readSupplierActivity(supplier.actor.session,keys.organizationId)).rows.some(row=>row.id===keys.opportunityId)).toBe(false);
+    expect(await readPackageComparison(customer.session,inApp.requestId)).toMatchObject({current:[],history:[{reference:comparison.current[0]!.reference,version:comparison.current[0]!.version,status:"Unavailable"}]});
+    await expect(writeCustomerPackageDecision(mut(customer),{requestId:inApp.requestId,revision:inApp.revision,reference:comparison.current[0]!.reference,version:comparison.current[0]!.version,intent:"select"})).rejects.toMatchObject({code:"conflict"});
+    await changeReplacementDraft(mut(customer),queued.requestId,{intent:"start",base:queued.revision});
+    await changeReplacementDraft(mut(customer),queued.requestId,{intent:"submit",base:queued.revision,draft:queued.revision+1,baseSharingWithdrawn:false});
+    await expect(readPackageOpportunity(supplier.actor.session,supplier.organizationId,queued.opportunityId)).rejects.toMatchObject({code:"missing"});
+    await app.admin.query("UPDATE supplier_opportunity SET revoked_at=clock_timestamp(),revoked_by=$2 WHERE id=$1",[reserved.opportunityId,operator.id]);
+    await expect(readPackageOpportunity(supplier.actor.session,supplier.organizationId,reserved.opportunityId)).rejects.toMatchObject({code:"missing"});
+    expect(await notificationRecords()).toEqual(retained);
+    expect(email.totalCalls+sms.totalCalls).toBe(0);
+    expect((await app.admin.query(`SELECT 1 FROM supplier_notification_sim_ledger l JOIN supplier_notification_job j ON j.id=l.notification_id
+      WHERE j.opportunity_id=ANY($1::uuid[])`,[ids])).rowCount).toBe(0);
+    console.log("L5.7: zero simulated provider invocations and unchanged retained notification records; authorized in-app access, anonymous quotation, withdrawal, supersession and revocation verified.");
+  } finally {
+    vi.stubEnv("GHUMIOO_HOSTED_TOURS_PILOT_ENABLED",priorMarker.enabled);
+    vi.stubEnv("GHUMIOO_HOSTED_TOURS_PILOT_PROFILE",priorMarker.profile);
+  }
+}, 60_000);

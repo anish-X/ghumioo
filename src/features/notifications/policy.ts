@@ -85,6 +85,13 @@ function isLoopbackUnauthenticatedSmtp(smtp: MatchingEnvironmentConfig["smtp"]):
   return Boolean(smtp && loopbackHosts.has(smtp.hostname) && smtp.protocol === "smtp:" && !smtp.username && !smtp.password);
 }
 
+// The Tours pilot uses in-app communication only. Retaining a profile during
+// revocation, expiry or malformed configuration must keep external delivery closed.
+export function toursPilotExternalDeliveryClosed(env: Readonly<Record<string, string | undefined>>): boolean {
+  const enabled = env.GHUMIOO_HOSTED_TOURS_PILOT_ENABLED;
+  return Boolean((enabled && enabled !== "false") || env.GHUMIOO_HOSTED_TOURS_PILOT_PROFILE?.trim());
+}
+
 /**
  * Pure fail-closed environment gate for Stage 1 local simulated notification worker.
  * Live delivery, hosted execution, Vercel, persistent local demo, non-_test DBs,
@@ -94,6 +101,9 @@ export function evaluateNotificationWorkerGate(
   env: Readonly<Record<string, string | undefined>>,
   config: MatchingEnvironmentConfig | null,
 ): NotificationWorkerGateResult {
+  if (toursPilotExternalDeliveryClosed(env)) {
+    return { allowed: false, reason: "tours_pilot_in_app_only" };
+  }
   if (env.VERCEL === "1") {
     return { allowed: false, reason: "vercel_disabled" };
   }
