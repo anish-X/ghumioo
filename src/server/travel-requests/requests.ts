@@ -11,7 +11,7 @@ import { requestStatusLabels } from "@/features/travel-requests/planning";
 import { limitAccountOperation } from "@/server/accounts/operation-limit";
 import { audit } from "@/server/database/audit";
 import { foundationConfig } from "@/server/database/environment";
-import { FoundationError, withActor } from "@/server/auth/authorization";
+import { actorSessionMeta, FoundationError, withActor } from "@/server/auth/authorization";
 import { requireVerifiedContacts } from "@/server/auth/contact-authorization";
 import { resolveAndLockRealWorldRequestAnchors } from "@/server/geographic-matching/anchors";
 import { enqueueGeographicMatch } from "@/server/geographic-matching/matcher";
@@ -288,33 +288,39 @@ async function persistSubmission(
   if (!submitted.open || submitted.revision !== revision) {
     throw new FoundationError("conflict", "This request deadline is no longer open for submission.");
   }
-  const deadline = submission.kind === "hosted"
-    ? new Date(Math.min(+submitted.deadline, submission.pilot.expiresAt)) : submitted.deadline;
+  if (submission.kind === "hosted") {
+    const session = actorSessionMeta(client, actor);
+    const { pilot, anchors } = submission;
+    if (!session || Date.now() < pilot.validFrom) {
+      throw new FoundationError("forbidden", "Request submission is currently closed.");
+    }
+    const deadline = new Date(Math.min(+submitted.deadline, pilot.expiresAt));
+    const { rows: [consent] } = await client.query<{ recorded: boolean }>(
+      `SELECT public.record_hosted_tours_package_consent($1,$2,$3,$4,$5,$6,$7,$8,$9) AS recorded`,
+      [requestId, revision, session.sessionId, pilot.id, pilot.generation, pilot.fingerprint,
+        anchors.anchor.key, anchors.anchor.revision, deadline],
+    );
+    if (!consent?.recorded) {
+      throw new FoundationError("conflict", "Consent could not be recorded for this submitted revision.");
+    }
+    return;
+  }
+  const deadline = submitted.deadline;
   const { rowCount } = await client.query(
     `INSERT INTO travel_opportunity_consent (request_id, revision, policy_version, granted_by, granted_at, expires_at)
      SELECT $1, $2, $3, $4, statement_timestamp(), $5::timestamptz
-      WHERE $5 > statement_timestamp() AND ($6::timestamptz IS NULL OR $6 <= statement_timestamp())`,
-    [requestId, revision, anchors.consentPolicy, actor.id, deadline,
-      submission.kind === "hosted" ? new Date(submission.pilot.validFrom) : null],
+      WHERE $5 > statement_timestamp()`,
+    [requestId, revision, anchors.consentPolicy, actor.id, deadline],
   );
   if (!rowCount) {
     throw new FoundationError("conflict", "Consent could not be recorded for this submitted revision.");
   }
-  if (submission.kind === "local-matching") {
-    await enqueueGeographicMatch(client, requestId, revision, anchors.consentPolicy, deadline, actor.id, anchors);
-  }
+  await enqueueGeographicMatch(client, requestId, revision, anchors.consentPolicy, deadline, actor.id, anchors);
   await audit(client, actor, {
     type: "opportunity_consent",
     action: "granted",
     id: requestId,
-    metadata: {
-      revision, policy: anchors.consentPolicy,
-      ...(submission.kind === "hosted" && {
-        pilotProfileId: submission.pilot.id, pilotGeneration: submission.pilot.generation,
-        anchorKey: submission.anchors.anchor.key,
-        anchorRevision: submission.anchors.anchor.revision, sharingConsent: hostedToursSharingConsent,
-      }),
-    },
+    metadata: { revision, policy: anchors.consentPolicy },
   });
 }
 

@@ -7,7 +7,7 @@ import { realWorldPackageMatchingPolicy } from "@/features/geographic-matching/p
 import { packageOpportunityPolicy } from "@/features/opportunities/contract";
 import { FoundationError, requirePlatformAccess, requireUnconflictedOperator, withActor, type Actor } from "@/server/auth/authorization";
 import { requireVerifiedContacts } from "@/server/auth/contact-authorization";
-import { packageProviderMatch, packageScope } from "@/server/opportunities/packages";
+import { packageItinerary, packageProviderMatch } from "@/server/opportunities/packages";
 import { requireOpportunityOrigin } from "@/server/opportunities/policy";
 import { opportunityRevision, requestScope, unavailable } from "@/server/opportunities/requests";
 import { lockOrganization, parse } from "@/server/organizations/policy";
@@ -117,7 +117,7 @@ export async function qualifyHostedToursGeography(headers: Headers, rawInput: un
     const anchor = await verifiedPlace(client, bound.anchor.key, clock.cutoff, {
       revision: bound.anchor.revision, provenanceMode: "real_world", lock: true,
     });
-    const scope = await packageScope(client, requestId, request);
+    const scope = await packageItinerary(client, requestId, request, bound.tourLineId);
     if (!anchor || !scope || scope.start !== anchor.key || scope.tourLineId !== bound.tourLineId) throw unavailable();
 
     const qualified = [];

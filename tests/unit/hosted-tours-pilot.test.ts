@@ -4,6 +4,7 @@ import { readHostedToursPilot } from "@/server/travel-requests/hosted-tours-pilo
 import { localSubmissionEnabled, replacementEnabled, submissionCapabilities } from "@/server/travel-requests/submission";
 import { activeMatchingRuntime, geographicVerificationEnabled } from "@/server/geographic-matching/policy";
 import { readHostedToursGeography } from "@/server/geographic-matching/hosted-tours-policy";
+import { readHostedToursPackageScope } from "@/server/opportunities/hosted-tours-package-scope";
 import { anonymousOfferPilotEnabled, testOpportunityAccessEnabled } from "@/server/opportunities/policy";
 import { evaluateNotificationWorkerGate } from "@/features/notifications/policy";
 import { automaticQuotationPublicationEnabled, hotelQuotationPublicationEnabled, packageQuotationEnabled } from "@/server/quotations/publication-policy";
@@ -63,6 +64,18 @@ test("the hosted profile admits only listed account IDs and keeps all hosted dow
 function profileWithoutStringDates() {
   return { ...profile, validFrom: Date.parse(profile.validFrom), expiresAt: Date.parse(profile.expiresAt) };
 }
+
+test("package scope has an independent default-closed capability bound to the same pilot", () => {
+  const operator = { GHUMIOO_HOSTED_OPERATOR_TOTP: "true", OPERATOR_TOTP_KEYS: "a".repeat(64) };
+  expect(readHostedToursPackageScope({ ...enabledEnv, ...operator, GHUMIOO_HOSTED_TOURS_GEOGRAPHY_ENABLED: "true" }, hostedConfig, now)).toBeUndefined();
+  const scope = { ...enabledEnv, ...operator, GHUMIOO_HOSTED_TOURS_PACKAGE_SCOPE_ENABLED: "true" };
+  expect(readHostedToursPackageScope(scope, hostedConfig, now)).toEqual(readHostedToursPilot(enabledEnv, hostedConfig, now));
+  expect(readHostedToursGeography(scope, hostedConfig, now)).toBeUndefined();
+  expect(readHostedToursPackageScope(scope, readFoundationConfig(localEnv), now)).toBeUndefined();
+  expect(readHostedToursPackageScope({ ...scope, GHUMIOO_HOSTED_OPERATOR_TOTP: "false" }, hostedConfig, now)).toBeUndefined();
+  expect(readHostedToursPackageScope({ ...scope, VERCEL_TARGET_ENV: "preview" }, hostedConfig, now)).toBeUndefined();
+  expect(readHostedToursPackageScope(scope, hostedConfig, Date.parse(profile.expiresAt))).toBeUndefined();
+});
 
 test("the fingerprint binds the complete approval and is invariant to equivalent input order", () => {
   const scoped = {

@@ -236,7 +236,7 @@ test("an admitted package and its replacement bind fresh consent atomically and 
     expect(await runGeographicMatch()).toBe(false);
   });
 
-  for (const table of ["geographic_match_job", "supplier_opportunity", "consumer_package_quotation"]) {
+  for (const table of ["consumer_package_scope", "geographic_match_job", "supplier_opportunity", "consumer_package_quotation"]) {
     const result = await app.admin.query(`SELECT 1 FROM ${table} WHERE request_id=$1`, [id]);
     expect(result.rowCount).toBe(0);
   }

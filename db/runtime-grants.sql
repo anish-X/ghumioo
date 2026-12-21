@@ -325,3 +325,18 @@ SELECT to_regprocedure('public.hosted_tours_geographic_evidence(uuid,integer,tex
 \if :hosted_tours_geographic_schema
 GRANT EXECUTE ON FUNCTION public.hosted_tours_geographic_evidence(uuid, integer, text, integer, text, text, integer) TO :"runtime_role";
 \endif
+
+SELECT to_regclass('public.hosted_tours_package_scope_grant') IS NOT NULL AS hosted_tours_package_schema \gset
+\if :hosted_tours_package_schema
+REVOKE ALL ON public.hosted_tours_package_scope_grant FROM :"runtime_role";
+REVOKE EXECUTE ON FUNCTION public.provision_hosted_tours_package_scope_grant(integer,text),
+  public.revoke_hosted_tours_package_scope_grant(integer,text) FROM :"runtime_role";
+-- The old insert columns remain available for fixture consent. The protected
+-- hosted binding is set only by the admission function.
+REVOKE INSERT ON public.travel_opportunity_consent FROM :"runtime_role";
+GRANT INSERT (request_id,revision,policy_version,granted_by,granted_at,expires_at,withdrawn_at)
+  ON public.travel_opportunity_consent TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION public.record_hosted_tours_package_consent(uuid,integer,text,text,integer,text,text,integer,timestamptz),
+  public.lock_hosted_tours_package_scope_grant(integer,text,uuid,integer),
+  public.materialize_hosted_tours_package_scope(uuid,integer,text,text,integer,text,text,integer) TO :"runtime_role";
+\endif

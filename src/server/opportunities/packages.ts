@@ -18,15 +18,21 @@ import { liveGrantOwnerSql, lockRequestOwner, requestLines, requestScope, unavai
 type RequestScope = Awaited<ReturnType<typeof requestScope>>;
 
 export async function packageScope(client: PoolClient, id: string, request: RequestScope) {
+  const { rows: [scope] } = await client.query<{ tour_line_id: string }>(
+    `SELECT tour_line_id FROM consumer_package_scope WHERE (request_id,revision)=($1,$2)`, [id,request.revision],
+  );
+  if (scope) return packageItinerary(client, id, request, scope.tour_line_id);
+}
+
+export async function packageItinerary(client: PoolClient, id: string, request: RequestScope, tourLineId: string) {
   const start = getDestination(request.start ?? "")?.id;
   const destination = getDestination(request.destination ?? "")?.id;
   if (!start || !destination || request.policy !== packageOpportunityPolicy) return;
-  const { rows: [scope] } = await client.query<{ tour_line_id: string; line_count: number; additional: unknown; stops: (string | null)[] }>(
-    `SELECT s.tour_line_id, r.preferences->'additionalDestinations' AS additional,
-      (SELECT count(*)::int FROM travel_request_service l WHERE (l.request_id,l.revision)=(s.request_id,s.revision)) AS line_count,
-      ARRAY(SELECT location_id FROM travel_request_stop t WHERE (t.request_id,t.revision)=(s.request_id,s.revision) ORDER BY position) AS stops
-     FROM consumer_package_scope s JOIN travel_request_revision r USING(request_id,revision)
-     WHERE (s.request_id,s.revision)=($1,$2)`, [id,request.revision],
+  const { rows: [scope] } = await client.query<{ line_count: number; additional: unknown; stops: (string | null)[] }>(
+    `SELECT r.preferences->'additionalDestinations' AS additional,
+      (SELECT count(*)::int FROM travel_request_service l WHERE (l.request_id,l.revision)=(r.request_id,r.revision)) AS line_count,
+      ARRAY(SELECT location_id FROM travel_request_stop t WHERE (t.request_id,t.revision)=(r.request_id,r.revision) ORDER BY position) AS stops
+     FROM travel_request_revision r WHERE (r.request_id,r.revision)=($1,$2)`, [id,request.revision],
   );
   if (!scope) return;
   const additional = scope.additional === null ? [] : z.array(draftPlaceSchema).max(8).safeParse(scope.additional).data;
@@ -38,10 +44,10 @@ export async function packageScope(client: PoolClient, id: string, request: Requ
   const lines = await requestLines(client,id,request);
   const services = lines.flatMap(line => line.projection && line.matchingLocation && !attributesIssue(line.category,"request",line.attributes)
     ? [{ ...line, projection: line.projection, matchingLocation: line.matchingLocation }] : []);
-  if (services.length !== scope.line_count || !services.some(line => line.id === scope.tour_line_id)) return;
+  if (services.length !== scope.line_count || !services.some(line => line.id === tourLineId && line.category === "tours-experiences")) return;
   const destinations = [...new Set([destination, ...tripPlaces.filter(place => place !== undefined),
     ...services.flatMap(line => line.destinations)])];
-  return { start, destinations, services, tourLineId: scope.tour_line_id };
+  return { start, destinations, services, tourLineId };
 }
 
 type PackageScope = NonNullable<Awaited<ReturnType<typeof packageScope>>>;

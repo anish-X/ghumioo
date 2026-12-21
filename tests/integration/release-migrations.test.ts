@@ -43,7 +43,7 @@ test("fresh schema has the exact ordered migration ledger and restricted runtime
   const owner = new Pool({ connectionString: isolatedTestDatabase(process.env.TEST_MIGRATION_DATABASE_URL).href });
   const runtime = new Pool({ connectionString: isolatedTestDatabase(process.env.TEST_DATABASE_URL).href });
   try {
-    expect(migrationNames.map(name => name.slice(0, 3))).toEqual(Array.from({ length: 45 }, (_, index) =>
+    expect(migrationNames.map(name => name.slice(0, 3))).toEqual(Array.from({ length: 46 }, (_, index) =>
       String(index + 1).padStart(3, "0")));
     expect(await ledger(owner)).toEqual(migrationNames);
     await checkRuntime(runtime);
@@ -51,6 +51,14 @@ test("fresh schema has the exact ordered migration ledger and restricted runtime
       gen_random_uuid(),1,'unapproved',1,repeat('a',64),'kathmandu',1) AS eligible`)).rows).toEqual([{ eligible: false }]);
     await expect(runtime.query("SELECT public.provision_hosted_tours_pilot_authority('unapproved',1,repeat('a',64))"))
       .rejects.toMatchObject({ code: "42501" });
+    const { rows } = await runtime.query(`SELECT
+      has_column_privilege(current_user,'travel_opportunity_consent','hosted_tours_generation','INSERT') AS binding,
+      has_table_privilege(current_user,'consumer_package_scope','INSERT') AS scope,
+      has_table_privilege(current_user,'hosted_tours_package_scope_grant','SELECT') AS grants,
+      has_function_privilege(current_user,'public.provision_hosted_tours_package_scope_grant(integer,text)','EXECUTE') AS provision,
+      has_function_privilege(current_user,'public.revoke_hosted_tours_package_scope_grant(integer,text)','EXECUTE') AS revoke,
+      has_function_privilege(current_user,'public.materialize_hosted_tours_package_scope(uuid,integer,text,text,integer,text,text,integer)','EXECUTE') AS materialize`);
+    expect(rows).toEqual([{ binding: false, scope: false, grants: false, provision: false, revoke: false, materialize: true }]);
   } finally {
     await Promise.all([owner.end(), runtime.end()]);
   }
@@ -123,7 +131,8 @@ test("the production-shaped ledger upgrades 040 to 043 without installing either
     expect((await runtime.query(`SELECT to_regclass('public.supplier_application_document') AS documents,
       to_regclass('public.website_content_revision') AS editorial,
       to_regclass('public.operator_totp_credential') IS NOT NULL AS totp,
-      to_regprocedure('public.hosted_tours_geographic_evidence(uuid,integer,text,integer,text,text,integer)') AS geography`)).rows)
-      .toEqual([{ documents: null, editorial: null, totp: true, geography: null }]);
+      to_regprocedure('public.hosted_tours_geographic_evidence(uuid,integer,text,integer,text,text,integer)') AS geography,
+      to_regclass('public.hosted_tours_package_scope_grant') AS package_scope_grants`)).rows)
+      .toEqual([{ documents: null, editorial: null, totp: true, geography: null, package_scope_grants: null }]);
   });
 });
