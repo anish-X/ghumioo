@@ -25,6 +25,7 @@ async function checkRuntime(runtime: Pool) {
   await runtime.query("UPDATE phone_verification_challenge SET status = status WHERE false");
   for (const sql of [
     "SELECT name FROM ghumioo_migrations",
+    "SELECT metadata FROM audit_event LIMIT 1",
     "DELETE FROM supplier_tour_revision WHERE false",
     "UPDATE supplier_tour_revision SET content = content WHERE false",
     "UPDATE phone_verification_challenge SET otp_digest = otp_digest WHERE false",
@@ -42,10 +43,14 @@ test("fresh schema has the exact ordered migration ledger and restricted runtime
   const owner = new Pool({ connectionString: isolatedTestDatabase(process.env.TEST_MIGRATION_DATABASE_URL).href });
   const runtime = new Pool({ connectionString: isolatedTestDatabase(process.env.TEST_DATABASE_URL).href });
   try {
-    expect(migrationNames.map(name => name.slice(0, 3))).toEqual(Array.from({ length: 43 }, (_, index) =>
+    expect(migrationNames.map(name => name.slice(0, 3))).toEqual(Array.from({ length: 45 }, (_, index) =>
       String(index + 1).padStart(3, "0")));
     expect(await ledger(owner)).toEqual(migrationNames);
     await checkRuntime(runtime);
+    expect((await runtime.query(`SELECT public.hosted_tours_geographic_evidence(
+      gen_random_uuid(),1,'unapproved',1,repeat('a',64),'kathmandu',1) AS eligible`)).rows).toEqual([{ eligible: false }]);
+    await expect(runtime.query("SELECT public.provision_hosted_tours_pilot_authority('unapproved',1,repeat('a',64))"))
+      .rejects.toMatchObject({ code: "42501" });
   } finally {
     await Promise.all([owner.end(), runtime.end()]);
   }
@@ -117,6 +122,8 @@ test("the production-shaped ledger upgrades 040 to 043 without installing either
       .toEqual([{ credential_id: "migration-fixture", signature_counter: "1" }]);
     expect((await runtime.query(`SELECT to_regclass('public.supplier_application_document') AS documents,
       to_regclass('public.website_content_revision') AS editorial,
-      to_regclass('public.operator_totp_credential') IS NOT NULL AS totp`)).rows).toEqual([{ documents: null, editorial: null, totp: true }]);
+      to_regclass('public.operator_totp_credential') IS NOT NULL AS totp,
+      to_regprocedure('public.hosted_tours_geographic_evidence(uuid,integer,text,integer,text,text,integer)') AS geography`)).rows)
+      .toEqual([{ documents: null, editorial: null, totp: true, geography: null }]);
   });
 });

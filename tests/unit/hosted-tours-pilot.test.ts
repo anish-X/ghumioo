@@ -3,6 +3,7 @@ import { readFoundationConfig, localDemo } from "@/server/database/environment-c
 import { readHostedToursPilot } from "@/server/travel-requests/hosted-tours-pilot";
 import { localSubmissionEnabled, replacementEnabled, submissionCapabilities } from "@/server/travel-requests/submission";
 import { activeMatchingRuntime, geographicVerificationEnabled } from "@/server/geographic-matching/policy";
+import { readHostedToursGeography } from "@/server/geographic-matching/hosted-tours-policy";
 import { anonymousOfferPilotEnabled, testOpportunityAccessEnabled } from "@/server/opportunities/policy";
 import { evaluateNotificationWorkerGate } from "@/features/notifications/policy";
 import { automaticQuotationPublicationEnabled, hotelQuotationPublicationEnabled, packageQuotationEnabled } from "@/server/quotations/publication-policy";
@@ -87,6 +88,29 @@ test("the fingerprint binds the complete approval and is invariant to equivalent
     expect(read({ ...scoped, ...change })?.fingerprint).toMatch(/^[0-9a-f]{64}$/);
     expect(read({ ...scoped, ...change })?.fingerprint).not.toBe(fingerprint);
   }
+});
+
+test("read-only Tours geography requires a separate capability and canonical TOTP environment without changing admission approval", () => {
+  const env = { ...enabledEnv, GHUMIOO_HOSTED_TOURS_GEOGRAPHY_ENABLED: "true",
+    GHUMIOO_HOSTED_OPERATOR_TOTP: "true", OPERATOR_TOTP_KEYS: "a".repeat(64) };
+  expect(readHostedToursGeography(enabledEnv, hostedConfig, now)).toBeUndefined();
+  expect(readHostedToursGeography(env, hostedConfig, now)?.fingerprint)
+    .toBe(readHostedToursPilot(enabledEnv, hostedConfig, now)?.fingerprint);
+  for (const change of [
+    { GHUMIOO_HOSTED_OPERATOR_TOTP: "false" }, { OPERATOR_TOTP_KEYS: "bad" },
+    { GHUMIOO_HOSTED_TOURS_GEOGRAPHY_ENABLED: "false" }, { GHUMIOO_HOSTED_TOURS_PILOT_ENABLED: "false" },
+    { GHUMIOO_HOSTED_GEO_VERIFY: "true" }, { GHUMIOO_GEO_FIXTURES: "automatic" },
+    { GHUMIOO_REAL_WORLD_MATCHING_TEST: "automatic" }, { VERCEL_TARGET_ENV: "preview" },
+  ]) expect(readHostedToursGeography({ ...env, ...change }, hostedConfig, now)).toBeUndefined();
+  expect(readHostedToursGeography(env, readFoundationConfig(localEnv), now)).toBeUndefined();
+  expect(readHostedToursGeography(env, hostedConfig, Date.parse(profile.expiresAt))).toBeUndefined();
+  for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+  vi.useFakeTimers(); vi.setSystemTime(now);
+  expect(geographicVerificationEnabled()).toBe(false);
+  expect(activeMatchingRuntime()).toBeUndefined();
+  expect(testOpportunityAccessEnabled()).toBe(false);
+  expect(packageQuotationEnabled()).toBe(false);
+  expect(evaluateNotificationWorkerGate(process.env, hostedConfig)).toEqual({ allowed: false, reason: "tours_pilot_in_app_only" });
 });
 
 describe("fail-closed hosted configuration", () => {

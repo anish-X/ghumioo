@@ -110,7 +110,7 @@ export async function readContactVerificationState(
  */
 export async function requireVerifiedContacts(
   client: PoolClient,
-  actor: Actor,
+  actor: Pick<Actor, "id">,
 ): Promise<{
   phoneE164: string;
   phoneVerifiedAt: Date;

@@ -7,10 +7,12 @@ import type { startFoundation } from "./foundation";
 // security suite exercises the actual QR enrollment and verification endpoints.
 export async function seedOperatorTotpAssurance(
   app: Awaited<ReturnType<typeof startFoundation>>, userId: string, verifiedSecondsAgo = 10,
+  productionShapedOrigin?: "https://ghumioo.com",
 ) {
-  const origin = new URL(app.baseURL);
+  const localOrigin = new URL(app.baseURL);
+  const origin = new URL(productionShapedOrigin ?? app.baseURL);
   const key = readOperatorTotpKeys(app.env.OPERATOR_TOTP_KEYS)?.entries().next().value;
-  if (origin.hostname !== "localhost" || !key) throw new Error("Use the isolated localhost TOTP fixture.");
+  if (localOrigin.hostname !== "localhost" || !key) throw new Error("Use the isolated localhost TOTP fixture.");
   const [keyId, encryptionKey] = key;
   const { rows: [current] } = await app.admin.query<{ sessionId: string; grantId: string; generation: number; credentialId: string | null }>(
     `SELECT s.id AS "sessionId", p.grant_id AS "grantId", u.decision_auth_generation AS generation, t.id AS "credentialId"

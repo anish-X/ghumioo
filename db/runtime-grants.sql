@@ -318,3 +318,10 @@ REVOKE EXECUTE ON FUNCTION public.provision_hosted_tours_pilot_authority(text, i
   public.protect_hosted_tours_pilot_authority() FROM :"runtime_role";
 GRANT EXECUTE ON FUNCTION public.lock_hosted_tours_pilot_authority(text, integer, text) TO :"runtime_role";
 \endif
+
+-- The geographic admission evidence check is additive; historical releases
+-- keep their existing grants and cannot read the private audit table.
+SELECT to_regprocedure('public.hosted_tours_geographic_evidence(uuid,integer,text,integer,text,text,integer)') IS NOT NULL AS hosted_tours_geographic_schema \gset
+\if :hosted_tours_geographic_schema
+GRANT EXECUTE ON FUNCTION public.hosted_tours_geographic_evidence(uuid, integer, text, integer, text, text, integer) TO :"runtime_role";
+\endif
