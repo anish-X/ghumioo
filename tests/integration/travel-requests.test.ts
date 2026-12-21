@@ -142,7 +142,7 @@ test("bounds repeated draft creation and submission per customer", async () => {
   expect(await readLatestTravelDraft(session)).toMatchObject({ id: ids[4] });
 });
 
-test("non-fixture intake keeps Tour and package selections as drafts", async () => {
+test("the loopback switch cannot submit independent, Tour, or package drafts on a hosted profile", async () => {
   const { session } = await app.provision();
   const independentlyRoutable = await createTravelRequest(session, randomUUID(), {});
   await saveTravelRequest(session, independentlyRoutable, { ...readyDraft(), services: [blankService("hotels-stays"), blankService("transport")] }, 1);
@@ -161,11 +161,8 @@ test("non-fixture intake keeps Tour and package selections as drafts", async () 
   const settings = environment.foundationConfig()!;
   const configured = vi.spyOn(environment, "foundationConfig").mockReturnValue({ ...settings, local: false });
   try {
-    await expect(transitionTravelRequest(session, independentlyRoutable, "submit", 2)).resolves.toBe(independentlyRoutable);
-    for (const id of drafts) {
-      await expect(transitionTravelRequest(session, id, "submit", 2)).rejects.toMatchObject({
-        code: "invalid", message: expect.stringContaining("private draft"),
-      });
+    for (const id of [independentlyRoutable, ...drafts]) {
+      await expect(transitionTravelRequest(session, id, "submit", 2)).rejects.toMatchObject({ code: "forbidden" });
       expect((await readTravelRequest(session, id)).status).toBe("draft");
     }
     expect((await app.admin.query("SELECT 1 FROM geographic_match_job WHERE request_id = ANY($1::uuid[])", [[independentlyRoutable, ...drafts]])).rowCount).toBe(0);

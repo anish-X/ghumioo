@@ -20,7 +20,7 @@ import { newRequestPath, publicPlanHref, readPublicPlan } from "@/features/trave
 import { authLink } from "@/server/auth/return-path";
 import { publicSessionState } from "@/server/auth/public-session";
 import { charterPlaces, charterServices } from "@/server/listings/charters";
-import { submissionEnabled } from "@/server/travel-requests/submission";
+import { localSubmissionEnabled } from "@/server/travel-requests/submission";
 
 export const metadata: Metadata = {
   title: "Get Custom Travel Quotes · Ghumioo",
@@ -45,7 +45,7 @@ export default async function TravelBiddingPage({ searchParams }: PageProps<"/cu
   const context = readCharterQuotation(search, charterPlaces, charterServices);
   const charterHref = context ? charterQuotationHref(context) : undefined;
   const plan = readPublicPlan(search);
-  const canSubmit = submissionEnabled();
+  const canSubmit = localSubmissionEnabled();
   const signedIn = context ? await publicSessionState(await headers()) : false;
 
   return (
