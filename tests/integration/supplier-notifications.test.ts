@@ -1,7 +1,9 @@
 import { seedOperatorTotpAssurance } from "../support/operator-totp-fixture";
 import { nextNotificationDay } from "../support/notification-clock";
-import { execFile } from "node:child_process";
+import { execFile, fork } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import type { ConsumerQuotationCategory } from "@/config/category-capabilities";
@@ -2104,3 +2106,272 @@ test.skipIf(!process.env.GHUMIOO_L55_EVIDENCE)("L5.5 version cutover, stale work
     await database().end();
   }
 }, 90_000);
+
+describe("L5.6 protected notification invocation", () => {
+  let customer: Actor;
+  let supplier: RealSupplier;
+  const workerId = "l56-invocation";
+  const wait = { timeout: 800, intervals: [10, 25, 50] };
+
+  beforeAll(async () => {
+    await app.admin.query(
+      "UPDATE supplier_operating_location SET revoked_at=coalesce(revoked_at,clock_timestamp()) WHERE organization_id=ANY($1::uuid[])",
+      [createdOrgs],
+    );
+    [customer,supplier] = await Promise.all([
+      identity("Synthetic invocation traveller"),
+      createRealSupplier("Synthetic invocation supplier",[{category:"tours-experiences",destinations:["kathmandu","pokhara"]}]),
+    ]);
+    await createApprovedBranch({supplier,placeKey:"kathmandu",branchName:"Synthetic invocation branch",lat:KATHMANDU.lat,lon:KATHMANDU.lon,
+      scopes:[{category:"tours-experiences",localities:["kathmandu","pokhara"],unitCapacity:10,partyCapacity:20,capabilities:["subtype:Guided sightseeing"]}]});
+    await approvePackageProvider(supplier,["tours-experiences"]);
+  });
+
+  async function fixture(recipientId = supplier.actor.id) {
+    await app.admin.query("DELETE FROM account_operation_limit WHERE user_id=$1",[customer.id]);
+    const request = await submitRealRequest(customer,["tours-experiences"]);
+    await drainMatching();
+    const { rows: [grant] } = await app.admin.query<{id:string}>(
+      "SELECT id FROM supplier_opportunity WHERE request_id=$1 AND organization_id=$2",[request.requestId,supplier.organizationId],
+    );
+    expect(grant).toBeDefined();
+    await ingestPendingNotificationIntents();
+    const config = buildNotificationWorkerConfig(process.env, {workerId});
+    const jobs = (await claimDueNotificationJobs(config)).filter(job=>job.opportunityId===grant!.id);
+    const email = jobs.find(job=>job.channel==="email" && job.recipientId===recipientId)!;
+    expect(email).toBeDefined();
+    return {request,grant:grant!.id,email,jobs,config};
+  }
+
+  type Fixture = Awaited<ReturnType<typeof fixture>>;
+  const withdraw = (f: Fixture) => changeOpportunityConsent(mut(customer),{
+    id:f.request.requestId,revision:f.request.revision,policy:packageOpportunityPolicy,decision:"withdraw",
+  });
+  const job = async (id: string) => (await inspectNotificationJobs({jobId:id}))[0]!;
+  const countReceipts = async (id: string) => (await app.admin.query(
+    "SELECT 1 FROM supplier_notification_sim_ledger WHERE notification_id=$1",[id],
+  )).rowCount;
+  async function expireAndRecover(id: string) {
+    await app.admin.query("UPDATE supplier_notification_job SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE id=$1 AND state='DISPATCHING'",[id]);
+    await recoverExpiredNotificationLeases("l56-recovery");
+    expect(await job(id)).toMatchObject({state:"AMBIGUOUS",attempts:expect.arrayContaining([
+      expect.objectContaining({outcome:"WORKER_CRASHED_DURING_DISPATCH"}),
+    ])});
+  }
+  async function finalBackend() {
+    // PostgreSQL hides other roles' SQL text and transaction state from the
+    // restricted maintenance role. Observe the worker using a separate runtime connection.
+    const { rows } = await app.app.query<{pid:number}>(
+      `SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND state='idle in transaction'
+        AND query LIKE '%AS eligibility_ms,%'`,
+    );
+    expect(rows).toHaveLength(1);
+    return rows[0]!.pid;
+  }
+  const blockedBy = (pid:number) => expect.poll(async () => (await app.admin.query(
+    "SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))",[pid],
+  )).rowCount,wait).toBeGreaterThan(0);
+
+  test("withdrawal wins while a prepared worker waits on the request row", async () => {
+    const f = await fixture();
+    const adapters = createStage1SimulatedAdapters();
+    const prepared = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const work = processClaimedNotificationJob(f.email,f.config,adapters,{
+      beforeInvokeAdapter:async()=>{prepared.resolve(); await release.promise;},
+    });
+    const auditLock = await app.admin.connect();
+    let withdrawing: Promise<void> | undefined;
+    try {
+      await Promise.race([prepared.promise,work.then(()=>{throw new Error("Worker ended before preparation.");})]);
+      expect(await job(f.email.id)).toMatchObject({state:"DISPATCHING",attempts:[expect.objectContaining({outcome:"DISPATCH_STARTED"})]});
+      await auditLock.query("BEGIN; LOCK TABLE audit_event IN SHARE MODE");
+      withdrawing = withdraw(f);
+      const { rows: [locker] } = await auditLock.query<{pid:number}>("SELECT pg_backend_pid() AS pid");
+      await blockedBy(locker!.pid);
+      const { rows: [withdrawer] } = await app.admin.query<{pid:number}>(
+        "SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))",[locker!.pid],
+      );
+      release.resolve();
+      await blockedBy(withdrawer!.pid);
+      expect(adapters.email.totalCalls).toBe(0);
+      await auditLock.query("COMMIT");
+      await withdrawing;
+      expect(await work).toEqual({outcome:"suppressed",jobId:f.email.id,reason:"consent_withdrawn"});
+      expect(adapters.email.totalCalls).toBe(0);
+      expect(await job(f.email.id)).toMatchObject({state:"SUPPRESSED",attempts:[expect.objectContaining({outcome:"SUPPRESSED",failureCode:"consent_withdrawn"})]});
+    } finally {
+      release.resolve();
+      await auditLock.query("ROLLBACK"); auditLock.release();
+      await Promise.allSettled([work,withdrawing]);
+    }
+  });
+
+  test("invocation wins under the final lock and withdrawal commits before the pending provider result", async () => {
+    const f = await fixture();
+    const adapters = createStage1SimulatedAdapters();
+    const checked = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const invoked = Promise.withResolvers<void>();
+    const finishProvider = Promise.withResolvers<void>();
+    const dispatch = adapters.email.dispatch.bind(adapters.email);
+    vi.spyOn(adapters.email,"dispatch").mockImplementation(async input=>{
+      const result = dispatch(input); // Enter the actual simulated adapter before yielding.
+      invoked.resolve();
+      const outcome = await result;
+      await finishProvider.promise;
+      return outcome;
+    });
+    const work = processClaimedNotificationJob(f.email,f.config,adapters,{
+      beforeProtectedInvocation:async()=>{checked.resolve(); await release.promise;},
+    });
+    let withdrawing: Promise<void> | undefined;
+    try {
+      await Promise.race([checked.promise,work.then(()=>{throw new Error("Worker ended before invocation.");})]);
+      const pid = await finalBackend();
+      expect(await job(f.email.id)).toMatchObject({state:"DISPATCHING",attempts:[expect.objectContaining({outcome:"DISPATCH_STARTED"})]});
+      withdrawing = withdraw(f);
+      await blockedBy(pid);
+      expect(adapters.email.totalCalls).toBe(0);
+      release.resolve();
+      await Promise.race([invoked.promise,work.then(()=>{throw new Error("Worker ended before invoking the adapter.");})]);
+      await withdrawing;
+      expect(adapters.email.totalCalls).toBe(1);
+      expect((await job(f.email.id)).state).toBe("DISPATCHING");
+      finishProvider.resolve();
+      expect(await work).toMatchObject({outcome:"accepted",jobId:f.email.id});
+      expect(await countReceipts(f.email.id)).toBe(1);
+      const duplicate = await processClaimedNotificationJob(f.email,f.config,adapters);
+      expect(duplicate).toEqual({outcome:"fenced_out",jobId:f.email.id});
+      const sms = f.jobs.find(j=>j.channel==="sms")!;
+      expect(await processClaimedNotificationJob(sms,f.config,adapters)).toMatchObject({outcome:"suppressed",reason:"consent_withdrawn"});
+      expect(adapters.email.totalCalls+adapters.sms.totalCalls).toBe(1);
+      expect(await job(f.email.id)).toMatchObject({state:"PROVIDER_ACCEPTED",attemptCount:1,attempts:[expect.objectContaining({outcome:"PROVIDER_ACCEPTED"})]});
+    } finally {
+      release.resolve(); finishProvider.resolve();
+      await Promise.allSettled([work,withdrawing]);
+    }
+  });
+
+  test.each(["superseded", "revoked", "preference"] as const)("revalidates a %s prepared opportunity before the adapter", async scenario=>{
+    const f = await fixture();
+    const adapters = createStage1SimulatedAdapters();
+    try {
+      const result = await processClaimedNotificationJob(f.email,f.config,adapters,{
+        beforeInvokeAdapter:async()=>{
+          if (scenario==="superseded") {
+            await changeReplacementDraft(mut(customer),f.request.requestId,{intent:"start",base:f.request.revision});
+            await changeReplacementDraft(mut(customer),f.request.requestId,{intent:"submit",base:f.request.revision,draft:f.request.revision+1,baseSharingWithdrawn:false});
+          } else if (scenario==="revoked") {
+            await app.admin.query("UPDATE supplier_opportunity SET revoked_at=clock_timestamp(),revoked_by=$2 WHERE id=$1",[f.grant,operator.id]);
+          } else {
+            await app.admin.query(`INSERT INTO marketplace_notice_preference(organization_id,recipient_id,email_enabled,sms_enabled)
+              VALUES($1,$2,false,true) ON CONFLICT(organization_id,recipient_id) DO UPDATE SET email_enabled=false`,[supplier.organizationId,supplier.actor.id]);
+          }
+        },
+      });
+      const reason = {superseded:"request_superseded",revoked:"opportunity_revoked",preference:"recipient_preference_disabled"}[scenario];
+      expect(result).toEqual({outcome:"suppressed",jobId:f.email.id,reason});
+      expect(adapters.email.totalCalls).toBe(0);
+      expect(await job(f.email.id)).toMatchObject({state:"SUPPRESSED",suppressionReason:reason,attempts:[expect.objectContaining({outcome:"SUPPRESSED"})]});
+    } finally {
+      if (scenario==="preference") await app.admin.query("UPDATE marketplace_notice_preference SET email_enabled=true WHERE organization_id=$1 AND recipient_id=$2",[supplier.organizationId,supplier.actor.id]);
+      if (scenario==="superseded") await drainMatching();
+    }
+  });
+
+  test("blocks altered claim identity and a recipient demoted after preparation", async()=>{
+    const admin = await identity("Synthetic dispatch recipient");
+    await app.admin.query("INSERT INTO organization_membership(organization_id,user_id,role,status) VALUES($1,$2,'admin','active')",[supplier.organizationId,admin.id]);
+    const f = await fixture(admin.id);
+    const adapters=createStage1SimulatedAdapters();
+    expect(await processClaimedNotificationJob({...f.email,recipientId:supplier.actor.id},f.config,adapters)).toEqual({outcome:"fenced_out",jobId:f.email.id});
+    expect(await processClaimedNotificationJob(f.email,f.config,adapters,{
+      beforeInvokeAdapter:async()=>{await app.admin.query("UPDATE organization_membership SET role='member' WHERE organization_id=$1 AND user_id=$2",[supplier.organizationId,admin.id]);},
+    })).toEqual({outcome:"suppressed",jobId:f.email.id,reason:"recipient_unauthorized_role"});
+    expect(adapters.email.totalCalls).toBe(0);
+  });
+
+  test("fails closed when the request lock times out after durable preparation", async()=>{
+    const f = await fixture();
+    const adapters = createStage1SimulatedAdapters();
+    const locker = await app.admin.connect();
+    try {
+      await expect(processClaimedNotificationJob(f.email,f.config,adapters,{
+        beforeInvokeAdapter:async()=>{
+          await locker.query("BEGIN");
+          await locker.query("SELECT 1 FROM travel_request WHERE id=$1 FOR UPDATE",[f.request.requestId]);
+        },
+      })).rejects.toMatchObject({code:"55P03"});
+      expect(adapters.email.totalCalls).toBe(0);
+      expect(await job(f.email.id)).toMatchObject({state:"DISPATCHING",attempts:[expect.objectContaining({outcome:"DISPATCH_STARTED"})]});
+    } finally {await locker.query("ROLLBACK"); locker.release();}
+    await withdraw(f);
+    await expireAndRecover(f.email.id);
+    expect(await processClaimedNotificationJob(f.email,f.config,adapters)).toMatchObject({outcome:"fenced_out"});
+    expect(await countReceipts(f.email.id)).toBe(0);
+  });
+
+  test("fails closed when PostgreSQL terminates the protected authorization connection", async()=>{
+    const f = await fixture();
+    const adapters = createStage1SimulatedAdapters();
+    const held = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const work = processClaimedNotificationJob(f.email,f.config,adapters,{
+      beforeProtectedInvocation:async()=>{held.resolve(); await release.promise;},
+    });
+    const settled = work.catch((error:unknown)=>error);
+    try {
+      await Promise.race([held.promise,work.then(()=>{throw new Error("Worker ended before authorization.");})]);
+      const pid = await finalBackend();
+      expect((await app.app.query("SELECT pg_terminate_backend($1,5000) AS terminated",[pid])).rows[0]?.terminated).toBe(true);
+      await withdraw(f);
+      release.resolve();
+      expect(await settled).toBeInstanceOf(Error);
+      expect(adapters.email.totalCalls).toBe(0);
+      expect(await countReceipts(f.email.id)).toBe(0);
+      expect(await job(f.email.id)).toMatchObject({state:"DISPATCHING",attempts:[expect.objectContaining({outcome:"DISPATCH_STARTED"})]});
+    } finally {release.resolve(); await settled;}
+    await expireAndRecover(f.email.id);
+  });
+
+  test.each(["before-invocation","after-provider"] as const)("worker termination %s preserves durable attempt and release ordering", async stage=>{
+    const f = await fixture();
+    const name = `ghumioo-l56-${stage}`;
+    const child = fork(resolve("tests/support/notification-invocation-runtime.mjs"),[],{
+      execArgv:["--import",resolve("scripts/register-ts-alias.mjs")],
+      env:{...app.env,NODE_ENV:"production",PGAPPNAME:name,GHUMIOO_REAL_WORLD_MATCHING_TEST:"automatic",
+        GHUMIOO_NOTIFICATION_WORKER_LOCAL_SIMULATION:"true",GHUMIOO_NOTIFICATION_PROVIDER:"simulated",
+        GHUMIOO_NOTIFICATION_QUIET_HOURS_ENABLED:"false"},
+      stdio:["ignore","ignore","inherit","ipc"],
+    });
+    const stopped = once(child,"exit");
+    try {
+      child.send({job:f.email,config:f.config,stage});
+      const response = await Promise.race([once(child,"message").then(([value])=>value),stopped.then(()=>{throw new Error("Worker exited early.");})]);
+      expect(response).toEqual({stage,calls:stage==="before-invocation"?0:1});
+      expect(await job(f.email.id)).toMatchObject({state:"DISPATCHING",attempts:[expect.objectContaining({outcome:"DISPATCH_STARTED"})]});
+      const receipts = stage==="before-invocation"?0:1;
+      expect(await countReceipts(f.email.id)).toBe(receipts);
+      if (stage==="after-provider") await withdraw(f); // No transaction held during provider completion.
+      child.kill("SIGKILL");
+      expect(await stopped).toEqual([null,"SIGKILL"]);
+      if (stage==="before-invocation") await withdraw(f); // Termination releases the protected request lock.
+      await expect.poll(async()=> (await app.admin.query("SELECT 1 FROM pg_stat_activity WHERE application_name=$1",[name])).rowCount).toBe(0);
+      await expireAndRecover(f.email.id);
+      const adapters = createStage1SimulatedAdapters();
+      expect(await processClaimedNotificationJob(f.email,f.config,adapters)).toMatchObject({outcome:"fenced_out"});
+      const reconciled=await reconcileAmbiguousNotification(f.email.id,adapters);
+      expect(reconciled.outcome).toBe(stage==="after-provider"?"reconciled_accepted":"reconciled_not_found_rescheduled");
+      if (stage==="before-invocation") {
+        await app.admin.query("UPDATE supplier_notification_job SET next_attempt_at=clock_timestamp()-interval '1 second' WHERE id=$1",[f.email.id]);
+        const retry=(await claimDueNotificationJobs(f.config)).find(j=>j.id===f.email.id)!;
+        expect(await processClaimedNotificationJob(retry,f.config,adapters)).toMatchObject({outcome:"suppressed",reason:"consent_withdrawn"});
+      }
+      expect(adapters.email.totalCalls).toBe(0);
+      expect(await countReceipts(f.email.id)).toBe(receipts);
+    } finally {
+      if (child.exitCode===null && child.signalCode===null) {child.kill("SIGKILL"); await stopped;}
+    }
+  });
+});

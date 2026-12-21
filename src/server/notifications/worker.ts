@@ -1,4 +1,5 @@
 import "server-only";
+import type { PoolClient } from "pg";
 import { z } from "zod";
 import type { RealWorldMatchingPolicy } from "@/features/geographic-matching/policy";
 import type {
@@ -13,6 +14,7 @@ import type {
 import {
   buildNotificationWorkerConfig,
   computeRetryDecision,
+  evaluateQuietHours,
   type NotificationWorkerConfig,
 } from "@/features/notifications/policy";
 import {
@@ -26,7 +28,7 @@ import {
   withActor,
 } from "@/server/auth/authorization";
 import { audit } from "@/server/database/audit";
-import { database, transaction, UnknownCommitOutcomeError } from "@/server/database/connection";
+import { transaction, UnknownCommitOutcomeError } from "@/server/database/connection";
 import { foundationConfig } from "@/server/database/environment";
 import { requireOpportunityOrigin } from "@/server/opportunities/policy";
 import { parse } from "@/server/organizations/policy";
@@ -39,7 +41,7 @@ import {
   ingestPendingNotificationIntents,
   reconcileCommittedOpportunities,
 } from "./ingestion";
-import { revalidateNotificationPreDispatch } from "./revalidation";
+import { revalidateNotificationPreDispatch, type PreDispatchRevalidationResult } from "./revalidation";
 
 export type ClaimedNotificationJob = {
   id: string;
@@ -258,18 +260,36 @@ type PreparedDispatch =
   | {
       kind: "dispatch";
       attemptNumber: number;
-      destination: string;
-      effectiveExpiresAt: Date;
-      providerName: SimulatedProviderName;
       leaseRemainingMs: number;
       preparedMonotonicMs: number;
     };
 
+// No caller-supplied recipient, opportunity or generation can substitute for
+// the identity of the durable job, even when the caller holds its lease token.
+async function lockNotificationJob(client: PoolClient, job: ClaimedNotificationJob, state: "CLAIMED" | "DISPATCHING") {
+  const { rows: [locked] } = await client.query<{ attempt_count: number; max_attempts: number }>(
+    `SELECT attempt_count, max_attempts FROM supplier_notification_job
+      WHERE id=$1 AND claim_token=$2 AND fencing_token=$3 AND state=$4
+        AND delivery_mode='local_simulated' AND lease_expires_at > clock_timestamp()
+        AND (opportunity_id, organization_id, recipient_id, channel, match_policy, template_key,
+             recipient_generation, membership_generation, idempotency_key, correlation_id)
+          = ($5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+      FOR UPDATE`,
+    [job.id,job.claimToken,job.fencingToken,state,job.opportunityId,job.organizationId,job.recipientId,
+      job.channel,job.matchPolicy,job.templateKey,job.recipientGeneration,job.membershipGeneration,job.idempotencyKey,job.correlationId],
+  );
+  return locked;
+}
+
+type Invocation =
+  | Extract<ProcessJobOutcome, { outcome: "fenced_out" | "suppressed" | "deferred" }>
+  | { outcome: "invoked"; completion: Promise<{ result: ProviderDispatchResult; durationMs: number }>; effectiveExpiresAt: Date };
+
 /**
  * Executes a single claimed notification job using three short transactions:
  * 1. Pre-dispatch authorization revalidation + durable `DISPATCHING` / `DISPATCH_STARTED` commit.
- * 2. Immediate pre-invocation ownership/deadline validation, then external simulated provider call
- *    with ZERO database locks held.
+ * 2. Revalidate under the same locks as preparation and initiate the simulated
+ *    adapter while holding the request's shared lock. Release before awaiting its result.
  * 3. Fenced outcome persistence verifying `(id, claim_token, fencing_token, state = 'DISPATCHING')`.
  */
 export async function processClaimedNotificationJob(
@@ -281,6 +301,7 @@ export async function processClaimedNotificationJob(
     now?: () => Date;
     random?: () => number;
     beforeInvokeAdapter?: () => Promise<void>;
+    beforeProtectedInvocation?: () => Promise<void>;
     beforePersistOutcome?: () => Promise<void>;
   },
 ): Promise<ProcessJobOutcome> {
@@ -298,22 +319,7 @@ export async function processClaimedNotificationJob(
   // Step 1: Short pre-dispatch transaction (verifies lease, runs 18-point revalidation,
   // and commits DISPATCHING + DISPATCH_STARTED before touching any adapter).
   const prepared: PreparedDispatch = await transaction(async (client) => {
-    const { rows: [locked] } = await client.query<{
-      attempt_count: number;
-      max_attempts: number;
-      fencing_token: number;
-    }>(
-      `SELECT attempt_count, max_attempts, fencing_token
-         FROM supplier_notification_job
-        WHERE id = $1
-          AND claim_token = $2
-          AND fencing_token = $3
-          AND state = 'CLAIMED'
-          AND delivery_mode = 'local_simulated'
-          AND lease_expires_at > clock_timestamp()
-        FOR UPDATE`,
-      [job.id, job.claimToken, job.fencingToken],
-    );
+    const locked = await lockNotificationJob(client, job, "CLAIMED");
     if (!locked) {
       return { kind: "fenced_out" };
     }
@@ -331,7 +337,7 @@ export async function processClaimedNotificationJob(
         membershipGeneration: job.membershipGeneration,
       },
       config,
-      options?.now?.(),
+      { now: options?.now?.() },
     );
 
     if (revalidation.decision === "suppress") {
@@ -422,6 +428,7 @@ export async function processClaimedNotificationJob(
 
     const nextAttemptNumber = locked.attempt_count + 1;
     const dispatchLeaseSeconds = Math.max(config.leaseSeconds, Math.ceil(config.providerTimeoutMs / 1000) + 15);
+    const preparedMonotonicMs = performance.now();
 
     const { rows: [leaseRow] } = await client.query<{ remaining_ms: number }>(
       `UPDATE supplier_notification_job
@@ -456,20 +463,18 @@ export async function processClaimedNotificationJob(
     return {
       kind: "dispatch",
       attemptNumber: nextAttemptNumber,
-      destination: revalidation.destination,
-      effectiveExpiresAt: revalidation.effectiveExpiresAt,
-      providerName: adapter.providerName,
       leaseRemainingMs: Math.max(0, leaseRow?.remaining_ms ?? dispatchLeaseSeconds * 1000),
-      preparedMonotonicMs: performance.now(),
+      preparedMonotonicMs,
     };
   });
 
   if (prepared.kind === "fenced_out") return { outcome: "fenced_out", jobId: job.id };
   if (prepared.kind === "suppressed") return { outcome: "suppressed", jobId: job.id, reason: prepared.reason };
   if (prepared.kind === "deferred") return { outcome: "deferred", jobId: job.id, failureCode: prepared.failureCode };
+  const attemptNumber = prepared.attemptNumber;
 
-  // Step 2: Render strictly privacy-preserving content, verify lease ownership/deadline
-  // immediately prior to external invocation, and invoke simulated adapter with ZERO DB locks held.
+  // Step 2: Render before acquiring locks. The committed preparation remains
+  // durable even if authorization fails, the process dies, or COMMIT is uncertain.
   const content = renderSupplierNotificationContent({
     channel: job.channel,
     templateKey: job.templateKey,
@@ -478,84 +483,121 @@ export async function processClaimedNotificationJob(
     opportunityId: job.opportunityId,
   });
   assertPrivacySafeNotificationContent(content);
+  if (options?.beforeInvokeAdapter) await options.beforeInvokeAdapter();
 
-  if (options?.beforeInvokeAdapter) {
-    await options.beforeInvokeAdapter();
-  }
+  const localLeaseDeadline = prepared.preparedMonotonicMs + prepared.leaseRemainingMs;
+  if (performance.now() >= localLeaseDeadline) return { outcome: "fenced_out", jobId: job.id };
+  // Leave margin before the database's transaction/idle timeout, including any
+  // pool wait or scheduler pause. On supported PG versions also bound the whole
+  // transaction server-side. Older PG versions retain per-statement/lock bounds.
+  const invocationDeadline = performance.now() + 3_000;
+  const invocation = await transaction<Invocation>(async (client, assertConnectionCurrent) => {
+    await client.query(`SET LOCAL lock_timeout='1s'; SET LOCAL statement_timeout='2s';
+      SET LOCAL idle_in_transaction_session_timeout='5s'`);
+    await client.query(`SELECT set_config('transaction_timeout','5s',true)
+      WHERE current_setting('server_version_num')::integer >= 170000`);
+    const locked = await lockNotificationJob(client, job, "DISPATCHING");
+    if (!locked || locked.attempt_count !== attemptNumber) return { outcome: "fenced_out", jobId: job.id };
 
-  // Immediate pre-invocation monotonic deadline and database lease ownership check.
-  // Eliminates stale adapter invocations after worker GC/scheduler pauses before dispatch;
-  // note that an irreducible external-side-effect window remains once the outbound call begins.
-  const localElapsedMs = performance.now() - prepared.preparedMonotonicMs;
-  const localRemainingMs = Math.floor(prepared.leaseRemainingMs - localElapsedMs);
-  if (localRemainingMs <= 0) {
-    return { outcome: "fenced_out", jobId: job.id };
-  }
-  const { rows: [ownership] } = await database().query<{ remaining_ms: number; suppression_reason: NotificationSuppressionReason | null }>(
-    `WITH owned AS (
-       SELECT j.id, (EXTRACT(EPOCH FROM (j.lease_expires_at - clock_timestamp())) * 1000)::int AS remaining_ms,
-         CASE
-           WHEN c.withdrawn_at IS NOT NULL THEN 'consent_withdrawn'
-           WHEN q.status IS DISTINCT FROM 'submitted' OR q.revision IS DISTINCT FROM g.revision
-             OR g.revoked_at IS NOT NULL OR c.granted_by IS DISTINCT FROM q.customer_id
-             OR c.expires_at IS NULL OR c.expires_at <= clock_timestamp() THEN 'policy_closed'
-         END AS suppression_reason
-       FROM supplier_notification_job j
-       LEFT JOIN supplier_opportunity g ON (g.id,g.organization_id)=(j.opportunity_id,j.organization_id)
-       LEFT JOIN travel_request q ON q.id=g.request_id
-       LEFT JOIN travel_opportunity_consent c ON (c.request_id,c.revision,c.policy_version)=(g.request_id,g.revision,g.policy_version)
-       WHERE j.id=$1 AND j.claim_token=$2 AND j.fencing_token=$3 AND j.state='DISPATCHING'
-         AND j.delivery_mode='local_simulated' AND j.lease_expires_at > clock_timestamp()
-       FOR UPDATE OF j
-     ), suppressed AS (
-       UPDATE supplier_notification_job j SET state='SUPPRESSED', suppression_reason=o.suppression_reason,
-         terminal_outcome='SUPPRESSED', terminal_at=clock_timestamp(),
-         claim_token=NULL, claimed_by=NULL, claimed_at=NULL, lease_expires_at=NULL
-       FROM owned o WHERE j.id=o.id AND o.suppression_reason IS NOT NULL
-       RETURNING j.id, j.suppression_reason
-     ), finalized AS (
-       UPDATE supplier_notification_attempt a SET outcome='SUPPRESSED', failure_code=s.suppression_reason,
-         completed_at=clock_timestamp()
-       FROM suppressed s WHERE a.job_id=s.id AND a.attempt_number=$4 AND a.fencing_token=$3 AND a.outcome='DISPATCH_STARTED'
-     )
-     SELECT remaining_ms,suppression_reason FROM owned`,
-    [job.id, job.claimToken, job.fencingToken, prepared.attemptNumber],
-  );
-  if (ownership?.suppression_reason) {
-    return { outcome: "suppressed", jobId: job.id, reason: ownership.suppression_reason };
-  }
-  if (!ownership || ownership.remaining_ms <= 0) {
-    return { outcome: "fenced_out", jobId: job.id };
-  }
-
-  const effectiveTimeoutMs = Math.min(config.providerTimeoutMs, Math.max(50, Math.min(localRemainingMs, ownership.remaining_ms)));
-
-  const startedMs = performance.now();
-  let dispatchResult: ProviderDispatchResult;
-  try {
-    dispatchResult = await adapter.dispatch({
-      notificationId: job.id,
-      idempotencyKey: job.idempotencyKey,
-      channel: job.channel,
-      destination: prepared.destination,
-      content,
-      correlationId: job.correlationId,
-      timeoutMs: effectiveTimeoutMs,
-    });
-  } catch (error) {
-    if (error instanceof SimulatedWorkerCrashError) {
-      // Simulate abrupt worker crash right after provider accepted and before DB persistence.
-      // Job remains in DISPATCHING until lease expiry quarantines it to AMBIGUOUS.
-      throw error;
+    async function deny(decision: Exclude<PreDispatchRevalidationResult, { decision: "allow" }>): Promise<Invocation> {
+      if (decision.decision === "suppress") {
+        await client.query(
+          `UPDATE supplier_notification_job SET state='SUPPRESSED', suppression_reason=$4,
+             terminal_outcome='SUPPRESSED', terminal_at=clock_timestamp(),
+             claim_token=NULL, claimed_by=NULL, claimed_at=NULL, lease_expires_at=NULL
+           WHERE id=$1 AND claim_token=$2 AND fencing_token=$3 AND state='DISPATCHING'`,
+          [job.id,job.claimToken,job.fencingToken,decision.reason],
+        );
+      } else {
+        await client.query(
+          `UPDATE supplier_notification_job SET state='RETRY_SCHEDULED', last_failure_code=$4, next_attempt_at=$5,
+             claim_token=NULL, claimed_by=NULL, claimed_at=NULL, lease_expires_at=NULL
+           WHERE id=$1 AND claim_token=$2 AND fencing_token=$3 AND state='DISPATCHING'`,
+          [job.id,job.claimToken,job.fencingToken,decision.failureCode,decision.nextAttemptAt],
+        );
+      }
+      await client.query(
+        `UPDATE supplier_notification_attempt SET outcome=$4, failure_code=$5, completed_at=clock_timestamp()
+         WHERE job_id=$1 AND attempt_number=$2 AND fencing_token=$3 AND outcome='DISPATCH_STARTED'`,
+        [job.id,attemptNumber,job.fencingToken,
+          decision.decision === "suppress" ? "SUPPRESSED" : "DEFERRED",
+          decision.decision === "suppress" ? decision.reason : decision.failureCode],
+      );
+      return decision.decision === "suppress"
+        ? { outcome: "suppressed", jobId: job.id, reason: decision.reason }
+        : { outcome: "deferred", jobId: job.id, failureCode: decision.failureCode };
     }
-    dispatchResult = {
-      kind: "ambiguous",
-      providerName: adapter.providerName,
-      failureCode: "unknown_acceptance",
-      simulated: true,
-    };
-  }
-  const durationMs = Math.max(0, Math.round(performance.now() - startedMs));
+
+    // Reuse every existing opportunity, consent, recipient and preference check.
+    // Locks are held in job -> organization -> request -> owner/grant/consent ->
+    // recipient order. Withdrawal takes the conflicting request lock first.
+    const eligibility = await revalidateNotificationPreDispatch(client, job, config, {
+      now: options?.now?.(), rateLimitReserved: true,
+    });
+    if (eligibility.decision !== "allow") return deny(eligibility);
+
+    const leaseCheckedAt = performance.now();
+    const { rows: [ownership] } = await client.query<{
+      remaining_ms: number; eligibility_ms: number; now: Date; policy_open: boolean;
+    }>(
+      `SELECT floor(EXTRACT(EPOCH FROM (j.lease_expires_at-clock_timestamp()))*1000)::float8 AS remaining_ms,
+              floor(EXTRACT(EPOCH FROM (LEAST(j.expires_at,$5::timestamptz)-clock_timestamp()))*1000)::float8 AS eligibility_ms,
+              clock_timestamp() AS now,
+              EXISTS (SELECT 1 FROM supplier_notification_control c JOIN supplier_opportunity g ON g.id=j.opportunity_id
+                WHERE c.pipeline_key='real_world_supplier_opportunity_v1' AND c.delivery_mode='local_simulated'
+                  AND g.created_at>=c.eligible_from) AS policy_open
+         FROM supplier_notification_job j
+        WHERE j.id=$1 AND j.claim_token=$2 AND j.fencing_token=$3 AND j.state='DISPATCHING'
+          AND j.attempt_count=$4 AND j.delivery_mode='local_simulated'
+          AND EXISTS (SELECT 1 FROM supplier_notification_attempt a
+            WHERE a.job_id=j.id AND a.attempt_number=$4 AND a.fencing_token=$3 AND a.outcome='DISPATCH_STARTED'
+              AND a.worker_id=$6 AND a.provider_name=$7 AND a.channel=j.channel
+              AND a.idempotency_key=j.idempotency_key AND a.correlation_id=j.correlation_id)`,
+      [job.id,job.claimToken,job.fencingToken,attemptNumber,eligibility.effectiveExpiresAt,config.workerId,adapter.providerName],
+    );
+    if (!ownership) return { outcome: "fenced_out", jobId: job.id };
+    // Test synchronization occurs while the actual authorization locks are held.
+    if (options?.beforeProtectedInvocation) await options.beforeProtectedInvocation();
+    assertConnectionCurrent();
+    const nowMonotonic = performance.now();
+    const queryElapsedMs = nowMonotonic - leaseCheckedAt;
+    const remainingMs = Math.floor(Math.min(localLeaseDeadline-nowMonotonic, ownership.remaining_ms-queryElapsedMs));
+    if (remainingMs <= 0 || nowMonotonic >= invocationDeadline) return { outcome: "fenced_out", jobId: job.id };
+    if (!ownership.policy_open) return deny({ decision: "suppress", reason: "policy_closed" });
+    if (ownership.eligibility_ms <= queryElapsedMs) return deny({ decision: "suppress", reason: "opportunity_expired" });
+    const quiet = evaluateQuietHours(options?.now?.() ?? new Date(ownership.now.getTime()+Math.ceil(queryElapsedMs)), config.quietHours, job.channel);
+    if (quiet.deferred) return deny(quiet.resumeAt >= eligibility.effectiveExpiresAt
+      ? { decision: "suppress", reason: "opportunity_expired" }
+      : { decision: "defer", failureCode: "quiet_hours", nextAttemptAt: quiet.resumeAt });
+    assertNotificationWorkerAllowed(options?.env);
+    assertConnectionCurrent();
+
+    // Cross the adapter invocation boundary synchronously while the authorization
+    // transaction is live. Return its promise inside an object: transaction() must
+    // commit and release all locks without adopting the provider's pending promise.
+    const startedMs = performance.now();
+    const completion = (async () => {
+      let result: ProviderDispatchResult;
+      try {
+        result = await adapter.dispatch({
+          notificationId: job.id, idempotencyKey: job.idempotencyKey,
+          channel: job.channel, destination: eligibility.destination, content,
+          correlationId: job.correlationId, timeoutMs: Math.min(config.providerTimeoutMs, remainingMs),
+        });
+      } catch (error) {
+        if (error instanceof SimulatedWorkerCrashError) throw error;
+        result = { kind: "ambiguous", providerName: adapter.providerName, failureCode: "unknown_acceptance", simulated: true };
+      }
+      return { result, durationMs: Math.max(0, Math.round(performance.now()-startedMs)) };
+    })();
+    // If the authorization transaction loses its connection after invocation,
+    // its already committed DISPATCH_STARTED attempt is recovered as ambiguous.
+    // Observe an early rejection even if the transaction itself rejects first.
+    void completion.catch(() => {});
+    return { outcome: "invoked", completion, effectiveExpiresAt: eligibility.effectiveExpiresAt };
+  });
+  if (invocation.outcome !== "invoked") return invocation;
+  const { result: dispatchResult, durationMs } = await invocation.completion;
 
   if (options?.beforePersistOutcome) {
     await options.beforePersistOutcome();
@@ -671,7 +713,7 @@ export async function processClaimedNotificationJob(
       maxDelaySeconds: config.maxRetryDelaySeconds,
       retryAfterSeconds: retryAfter,
       now,
-      opportunityExpiresAt: prepared.effectiveExpiresAt,
+      opportunityExpiresAt: invocation.effectiveExpiresAt,
       random: options?.random,
     });
 
