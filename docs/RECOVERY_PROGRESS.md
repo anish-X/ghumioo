@@ -764,3 +764,35 @@ The PostgreSQL runs used a disposable clone of the local synthetic test database
 | Recovery record | `docs/RECOVERY_PROGRESS.md` |
 
 **GO for local owner acceptance.** The next bounded workstream is a separately authorized synthetic admission rehearsal covering profile revocation across runtimes and rollback of the intake-only deployment. Hosted matching, opportunity disclosure and quotation publication stay closed during that rehearsal.
+
+## Phase L5.2 · Synthetic Tours revocation and intake rollback
+
+**21 December 2026, Nepal time. NO-GO for guaranteed cross-runtime revocation. Local rollback compatibility passed with admission closed.** The owner accepted L5.1 in its locally verified scope. Local `main` started at `dbd66ec07096c73507ec98446ed877321eecdee1` (tree `19b5801d894258a350acde974b80044d5f1bf32a`) with a clean index and the 18 reviewed changes. All 17 non-documentation files matched the verified L5.1 build snapshot byte for byte. The tracker contained its final evidence and inventory. The acceptance commit `de495adcb32fb8bccdce5d2e74cdfa0c3ac50389` (tree `2d8ed99c65fe67b084311623fdc9b916f0dbfb41`) contained exactly those 18 files and left a clean checkout before the rehearsal. The rehearsal ends at that same HEAD with an empty index and only this entry and two opt-in verification files uncommitted.
+
+| Artifact | Pinned source | Production-mode build |
+| --- | --- | --- |
+| L5.1 candidate | `de495adcb32fb8bccdce5d2e74cdfa0c3ac50389` · tree `2d8ed99c65fe67b084311623fdc9b916f0dbfb41` | `Sglg2EVmPzIiVqKlf5Ink` |
+| Preceding accepted fallback | `22c9ec8f9d0a2c32bd7d19c315a8f56d6e18a13b` · tree `393a99ec670a451fc76c2a20bd3d2266ee4ebc52` | `a3PPWLzvj1Hh982jYX6Te` |
+
+The fallback used the existing L2.3 archive with verified SHA-256 `9e16f5e48fbdee73ec595ec542e310f3f062b883efd7ad9a101877341fb6739b`. Source tip and disposable test ledger ended at 043 with no schema changes. Both builds read the same `ghumioo_l52_test` loopback database, a clone of the already-migrated synthetic L5.1 test database. Build file digests and source identities are in `/tmp/ghumioo-l52-evidence/artifacts.json`.
+
+### Revocation boundary
+
+The independent Node processes A (`109877`) and B (`109878`) ran the pinned L5.1 server services with production-shaped synthetic profiles. Each initialized its real Better Auth provider and PostgreSQL pool against the disposable loopback environment before evaluating the hosted profile. Chromium separately exercised authenticated request routes on the pinned Next.js builds. The previously opened inquiry and replacement inputs were replayed at the server mutation boundary with their original session, request and revision values. No hosted HTTP execution was part of this rehearsal.
+
+- Both runtimes recognized the original profile. A admitted a complete Tours-containing package and recorded its consent and audit. Its saved replacement remained private, with the submitted revision still effective.
+- Two independent PostgreSQL transactions reached the consent audit INSERT and waited on a test-held table lock. A separate read saw the original draft state, with neither transaction’s writes visible. A then received revocation while B retained the original profile. Releasing the lock let A reach its final profile recheck and roll back its request, consent and audit together. B committed all three under its stale profile.
+- A denied the previously prepared inquiry and replacement commands. B accepted a separate, new inquiry submitted with the pre-revocation session after A was closed. B still rejected an independently expired session. Once B received revocation, it also denied new and replacement submissions. An unsupported profile version stayed closed. Authorized reads remained available.
+- L5.1 reads each process’s environment during authorization and again before commit. There is no shared revocation observation or fence. A process that retains the approved profile can continue authorizing writes until it sees closure or the profile expires. The race positioned revocation before the final authorization recheck. It leaves the interval between that check and commit without a shared ordering guarantee.
+
+### Rollback and data integrity
+
+The rehearsal stopped the candidate and brought up the pinned fallback on the same loopback origin with the same Better Auth session and disposable database. The owner could read the original submitted itinerary and private budget. The fallback kept another draft editable while submission was closed. An unrelated signed-in traveller received 404 and no private request content. Replacement and package quotation routes stayed closed. Request records, immutable revisions and service lines, the pending replacement, consent with `withdrawn_at` unset, and audit rows matched before and after rollback. The tested requests produced zero geographic jobs, supplier opportunities, supplier or package quotations, and anonymous offers. Geographic verification, matching, opportunity access and publication gates reported closed in both synthetic runtimes.
+
+The fallback was launched with `TRAVEL_REQUEST_SUBMISSION_ENABLED=false` and matching and disclosure disabled. The preceding source uses that legacy submission switch for independent requests. Rollback must carry the closed setting explicitly. Consent withdrawal, cancellation and supplier revocation remain separate decisions.
+
+### Checks and next priority
+
+The focused Chromium/PostgreSQL rehearsal passed, including the asserted stale-runtime failure of the release requirement. Scoped ESLint and TypeScript passed. The test skips when the pinned artifacts are absent. The full L5.1 and L2 suites were reused as evidence. The candidate and fallback owner views matched byte for byte at 1440 × 900, 768 × 1024 and 390 × 844. Captures and the run log are under `/tmp/ghumioo-l52-evidence/`. The opt-in verification is `tests/foundation-browser/hosted-tours-revocation.spec.ts` and `tests/support/hosted-tours-rehearsal-runtime.mjs`.
+
+The next owner decision is the minimal shared revocation contract for both submission boundaries. All serving runtimes need a current authoritative approval generation and a transactionally ordered fence for revocation versus admission. An unavailable authority must close admission. A commit ordered before revocation preserves the submitted request, consent and audit. A submission ordered after revocation must fail without partial writes. Rehearse stale replicas and overlapping commits against that contract before authorizing any hosted pilot. This phase stops at the verified defect and local rollback result.
