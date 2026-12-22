@@ -7,7 +7,8 @@ import { readHostedToursGeography } from "@/server/geographic-matching/hosted-to
 import { readHostedToursPackageScope } from "@/server/opportunities/hosted-tours-package-scope";
 import { anonymousOfferPilotEnabled, testOpportunityAccessEnabled } from "@/server/opportunities/policy";
 import { evaluateNotificationWorkerGate } from "@/features/notifications/policy";
-import { automaticQuotationPublicationEnabled, hotelQuotationPublicationEnabled, packageQuotationEnabled } from "@/server/quotations/publication-policy";
+import { automaticQuotationPublicationEnabled, hotelQuotationPublicationEnabled, hostedToursQuotationPublicationEnabled, packageQuotationEnabled } from "@/server/quotations/publication-policy";
+import { hostedToursQuotationPilot, readHostedToursPackageOffer } from "@/server/quotations/hosted-tours-package";
 import { syntheticHostedToursEnv, syntheticPilotProfile } from "../support/hosted-tours-pilot";
 
 vi.mock("server-only", () => ({}));
@@ -171,4 +172,25 @@ describe("fail-closed hosted configuration", () => {
       BETTER_AUTH_SECRET: "a".repeat(40), AUTH_MAIL_KEY: "b".repeat(64),
     }), now)).toBeUndefined();
   });
+});
+
+
+test("the hosted package authoring and publication controls do not open fixture comparison or matching", () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(now);
+  for (const [key,value] of Object.entries(enabledEnv)) vi.stubEnv(key,value);
+  vi.stubEnv("GHUMIOO_HOSTED_TOURS_OPPORTUNITY_ISSUANCE_ENABLED","true");
+  expect(hostedToursQuotationPilot()).toBeUndefined();
+  expect(hostedToursQuotationPublicationEnabled()).toBe(false);
+  expect(readHostedToursPackageOffer(new Headers(),"request","offer","1")).toBeNull();
+  vi.stubEnv("GHUMIOO_HOSTED_TOURS_QUOTATION_ENABLED","true");
+  expect(hostedToursQuotationPilot()?.fingerprint).toBe(readHostedToursPilot(enabledEnv,hostedConfig,now)?.fingerprint);
+  expect(readHostedToursPackageOffer(new Headers(),"request","offer","1")).toBeNull();
+  vi.stubEnv("GHUMIOO_HOSTED_TOURS_QUOTATION_PUBLICATION_ENABLED","true");
+  expect(packageQuotationEnabled()).toBe(false);
+  expect(anonymousOfferPilotEnabled()).toBe(false);
+  expect(activeMatchingRuntime()).toBeUndefined();
+  vi.stubEnv("VERCEL_TARGET_ENV","preview");
+  expect(hostedToursQuotationPilot()).toBeUndefined();
+  expect(readHostedToursPackageOffer(new Headers(),"request","offer","1")).toBeNull();
 });

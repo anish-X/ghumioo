@@ -16,9 +16,9 @@ import { seedOperatorTotpAssurance } from "./operator-totp-fixture";
 import { approveFixtureSupplier } from "./opportunities";
 import { isolatedTestDatabase } from "./test-database";
 
-function rehearsalUrl(value: string | undefined) {
+function rehearsalUrl(value: string | undefined, quotation: boolean) {
   const url = new URL(value ?? "");
-  if (/^\/ghumioo_l511_issuance_(rehearsal|browser)(?:_[a-z]+)?$/.test(url.pathname)) {
+  if ((quotation && /^\/ghumioo_l512_(rehearsal|browser)(?:_[a-z]+)?$/.test(url.pathname)) || /^\/ghumioo_l511_issuance_(rehearsal|browser)(?:_[a-z]+)?$/.test(url.pathname)) {
     const isolated = new URL(url);
     isolated.pathname += "_test";
     isolatedTestDatabase(isolated.href);
@@ -38,9 +38,9 @@ export const draft = {
   ], step: 3,
 };
 
-export async function prepareHostedToursIssuance() {
-  const ownerUrl = rehearsalUrl(process.env.TEST_MIGRATION_DATABASE_URL);
-  const runtimeUrl = rehearsalUrl(process.env.TEST_DATABASE_URL);
+export async function prepareHostedToursIssuance({ quotation = false } = {}) {
+  const ownerUrl = rehearsalUrl(process.env.TEST_MIGRATION_DATABASE_URL,quotation);
+  const runtimeUrl = rehearsalUrl(process.env.TEST_DATABASE_URL,quotation);
   if (ownerUrl.host !== runtimeUrl.host || ownerUrl.pathname !== runtimeUrl.pathname ||
       ownerUrl.username === runtimeUrl.username || /demo|prod/i.test(ownerUrl.pathname)) throw Error("Use distinct disposable loopback roles.");
   const admin = new Pool({ connectionString: ownerUrl.href, max: 8 });
@@ -67,8 +67,9 @@ export async function prepareHostedToursIssuance() {
     if (!ownerUrl.pathname.endsWith("_test")) {
       const { rows: [ledger] } = await admin.query(`SELECT count(*)::int AS total,max(name) AS tip,
         count(*) FILTER (WHERE name~'^04[12]_')::int AS fixture_count FROM ghumioo_migrations`);
-      if (ledger?.total !== 46 || ledger.tip !== "048_hosted_tours_opportunity_issuance" || ledger.fixture_count !== 0) {
-        throw Error("Use the restricted 048 ledger for the non-fixture rehearsal.");
+      const tip = quotation ? "049_hosted_tours_package_quotation" : "048_hosted_tours_opportunity_issuance";
+      if (ledger?.total !== (quotation ? 47 : 46) || ledger.tip !== tip || ledger.fixture_count !== 0) {
+        throw Error("Use the exact restricted ledger for the non-fixture rehearsal.");
       }
     }
     const password = randomBytes(18).toString("hex");
@@ -156,17 +157,17 @@ export async function prepareHostedToursIssuance() {
     }
     await admin.query("SELECT public.provision_hosted_tours_matching_grant($1,$2)", [pilot.generation,secondOperator.id]);
     const grant = (actor = operator) => admin.query("SELECT public.provision_hosted_tours_issuance_grant($1,$2)", [pilot.generation,actor.id]);
-    async function submitted() {
+    async function submitted(requestDraft = draft) {
       await admin.query(`UPDATE account_operation_limit SET window_start=clock_timestamp()-interval '1 minute'
         WHERE user_id=$1 AND operation IN ('travel_request_create','travel_request_submit')`, [traveller.id]);
       const requestId = await createTravelRequest(traveller.headers,randomUUID(),{});
-      const { revision } = await saveTravelRequest(traveller.headers,requestId,draft,1);
+      const { revision } = await saveTravelRequest(traveller.headers,requestId,requestDraft,1);
       await transitionTravelRequest(traveller.headers,requestId,"submit",revision,hostedToursSharingConsent);
       await materializeHostedToursPackageScope(operator.headers,{requestId,revision});
       return {requestId,revision};
     }
-    async function prepare(matcher = operator) {
-      const target = await submitted();
+    async function prepare(matcher = operator, requestDraft = draft) {
+      const target = await submitted(requestDraft);
       const {jobId} = await admitHostedToursMatch(matcher.headers,target);
       if (!await runGeographicMatch("hosted-tours-candidates")) throw Error("The worker did not claim the synthetic request.");
       const {rows:[job]} = await admin.query("SELECT status FROM geographic_match_job WHERE id=$1",[jobId]);

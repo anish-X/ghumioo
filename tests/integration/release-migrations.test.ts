@@ -1,8 +1,10 @@
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { runner } from "node-pg-migrate";
 import { Pool } from "pg";
 import { expect, test } from "vitest";
+import { submittedFixture } from "../support/opportunities";
 import { isolatedTestDatabase } from "../support/test-database";
 import { withUpgradeDatabase } from "../support/upgrade-database";
 
@@ -43,7 +45,7 @@ test("fresh schema has the exact ordered migration ledger and restricted runtime
   const owner = new Pool({ connectionString: isolatedTestDatabase(process.env.TEST_MIGRATION_DATABASE_URL).href });
   const runtime = new Pool({ connectionString: isolatedTestDatabase(process.env.TEST_DATABASE_URL).href });
   try {
-    expect(migrationNames.map(name => name.slice(0, 3))).toEqual(Array.from({ length: 48 }, (_, index) =>
+    expect(migrationNames.map(name => name.slice(0, 3))).toEqual(Array.from({ length: 49 }, (_, index) =>
       String(index + 1).padStart(3, "0")));
     expect(await ledger(owner)).toEqual(migrationNames);
     await checkRuntime(runtime);
@@ -120,6 +122,43 @@ test("039 upgrades through 043 once, preserving a historical account and its pho
       { purpose: "verify_account_phone", status: "active" },
       { purpose: "verify_supplier_voice", status: "invalidated" },
     ]);
+  });
+});
+
+test("048 rejects a nonexistent package opportunity through the runtime foreign key", async () => {
+  await withUpgradeDatabase(async (owner, runtime, url, runtimeRole) => {
+    await runner({
+      databaseUrl: url.href, dir: "db/migrations", migrationsTable: "ghumioo_migrations", direction: "up",
+      checkOrder: true, singleTransaction: true, count: 48, log: () => {},
+    });
+    expect(await ledger(owner)).toEqual(migrationNames.slice(0, 48));
+    execFileSync("psql", ["-Xq", "-v", "ON_ERROR_STOP=1", "-h", url.hostname, "-p", url.port,
+      "-U", decodeURIComponent(url.username), "-d", url.pathname.slice(1), "-v", `runtime_role=${runtimeRole}`,
+      "-f", "db/runtime-grants.sql"],
+    { env: { ...process.env, PGPASSWORD: decodeURIComponent(url.password) }, stdio: "pipe" });
+
+    const actor = "fixture-quotation-048";
+    await owner.query(`INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+      VALUES ($1, 'Historical fixture user', 'package-048@example.test', true, now(), now())`, [actor]);
+    const organization = randomUUID();
+    await owner.query("INSERT INTO organization (id, type, display_name) VALUES ($1, 'supplier', 'Historical fixture supplier')",
+      [organization]);
+    const request = await submittedFixture(owner, actor, [{ category: "tours-experiences", quantity: 1 }]);
+    await owner.query(`INSERT INTO travel_opportunity_consent (request_id, revision, policy_version, granted_by, expires_at)
+      VALUES ($1, 1, 'travel-opportunity-package-v1', $2, clock_timestamp() + interval '1 day')`, [request, actor]);
+    expect((await owner.query("SELECT 1 FROM consumer_package_scope WHERE (request_id, revision) = ($1, 1)", [request])).rowCount)
+      .toBe(1);
+
+    const missingOpportunity = randomUUID();
+    expect((await runtime.query("SELECT row_security_active('public.consumer_package_quotation') AS active")).rows)
+      .toEqual([{ active: false }]);
+    await expect(runtime.query(`INSERT INTO consumer_package_quotation
+        (opportunity_id, organization_id, request_id, request_revision, created_by)
+        VALUES ($1, $2, $3, 1, $4)`, [missingOpportunity, organization, request, actor])).rejects.toMatchObject({
+      code: "23503", constraint: "consumer_package_quotation_opportunity_id_organization_id__fkey",
+    });
+    expect((await owner.query("SELECT 1 FROM consumer_package_quotation WHERE opportunity_id = $1", [missingOpportunity])).rowCount)
+      .toBe(0);
   });
 });
 

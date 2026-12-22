@@ -377,10 +377,23 @@ test("database rejects unrelated members, invalid money, independent grants and 
     await expect(broken()).rejects.toMatchObject({ code:"23514" });
   }
   await expect(insert(confirmed,null,"9223372036854775808")).rejects.toMatchObject({ code:"22003" });
-  await expect(app.app.query(
-    "INSERT INTO consumer_package_quotation(opportunity_id,organization_id,request_id,request_revision,created_by) VALUES($1,$2,$3,1,$4)",
-    [randomUUID(),organization,request,agency.id],
-  )).rejects.toMatchObject({ code:"23503" });
+  const missingOpportunity = randomUUID();
+  const insertMissingOpportunity =
+    "INSERT INTO consumer_package_quotation(opportunity_id,organization_id,request_id,request_revision,created_by) VALUES($1,$2,$3,1,$4)";
+  const missingArgs = [missingOpportunity,organization,request,agency.id];
+  await expect(change({ id:missingOpportunity,organization },{ intent:"start" })).rejects.toMatchObject({ code:"missing" });
+  expect((await app.app.query("SELECT row_security_active('public.consumer_package_quotation') AS active")).rows)
+    .toEqual([{ active:true }]);
+  // Migration 049 requires a runtime-visible opportunity before the foreign key is checked.
+  await expect(app.app.query(insertMissingOpportunity,missingArgs)).rejects.toMatchObject({ code:"42501" });
+  expect((await app.admin.query(`SELECT current_user=pg_get_userbyid(relowner) AS owner,
+      row_security_active(oid) AS active FROM pg_class WHERE oid='public.consumer_package_quotation'::regclass`)).rows)
+    .toEqual([{ owner:true,active:false }]);
+  await expect(app.admin.query(insertMissingOpportunity,missingArgs)).rejects.toMatchObject({
+    code:"23503", constraint:"consumer_package_quotation_opportunity_id_organization_id__fkey",
+  });
+  expect((await app.admin.query("SELECT 1 FROM consumer_package_quotation WHERE opportunity_id=$1",[missingOpportunity])).rowCount)
+    .toBe(0);
   expect(quote.review).not.toBeNull();
   await submit(first,edit);
   await expect(app.app.query("UPDATE consumer_package_quotation_version SET total_minor=1 WHERE opportunity_id=$1",[first.id])).rejects.toMatchObject({ code:"42501" });

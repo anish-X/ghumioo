@@ -362,3 +362,14 @@ GRANT EXECUTE ON FUNCTION public.inspect_hosted_tours_issuance(uuid,uuid,uuid,te
   public.issue_hosted_tours_opportunity(uuid,integer,uuid,uuid,uuid,uuid,integer,text,text,integer,text),
   public.read_hosted_tours_opportunities(uuid,uuid,text,text,integer,text) TO :"runtime_role";
 \endif
+
+SELECT to_regclass('public.hosted_tours_quotation_capability') IS NOT NULL AS hosted_tours_quotation_schema \gset
+\if :hosted_tours_quotation_schema
+REVOKE ALL ON public.hosted_tours_quotation_capability, public.hosted_tours_quote_exception_grant,
+  public.consumer_package_publication_event FROM :"runtime_role";
+GRANT EXECUTE ON FUNCTION public.read_hosted_tours_package_quotation(uuid,uuid,text,text,integer,text,boolean),
+  public.write_hosted_tours_package_quotation(uuid,uuid,text,text,integer,text,text,integer,integer,jsonb,boolean),
+  public.read_hosted_tours_package_offer(uuid,uuid,integer,text,text,integer,text),
+  public.hosted_tours_quote_exception_actor(text,integer),
+  public.hosted_tours_package_exception(uuid,integer,text,text,integer,text,text,boolean) TO :"runtime_role";
+\endif

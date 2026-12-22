@@ -24,11 +24,12 @@ const menu = [
   { href: websiteContentPath, label: "Website content", icon: PanelsTopLeft, group: "Platform" },
 ];
 
-export function OperationsNavigation({ checkout, geographic, locationVerification, notifications, quotationMode, platform, websiteContent }: {
+export function OperationsNavigation({ checkout, geographic, locationVerification, notifications, packageExceptions, quotationMode, platform, websiteContent }: {
   checkout: boolean;
   geographic: boolean;
   locationVerification?: boolean;
   notifications?: boolean;
+  packageExceptions?: boolean;
   quotationMode: "management" | "legacy" | "hidden";
   platform: boolean;
   websiteContent?: boolean;
@@ -36,7 +37,7 @@ export function OperationsNavigation({ checkout, geographic, locationVerificatio
   const quotationPath = `${base}/quotations`;
   const items = menu.filter(item => {
     if (item.href === checkoutOperationsPath) return checkout;
-    if (item.href === quotationPath) return quotationMode !== "hidden";
+    if (item.href === quotationPath) return Boolean(packageExceptions) || quotationMode !== "hidden";
     if (item.href === notificationsPath) return Boolean(notifications);
     if (item.href === websiteContentPath) return platform && Boolean(websiteContent);
     return platform;
@@ -44,6 +45,7 @@ export function OperationsNavigation({ checkout, geographic, locationVerificatio
     if ((geographic || locationVerification) && item.href === matchingPath) {
       return { ...item, href: `${base}/geographic-matching`, label: geographic ? "Geographic matching" : "Location verification" };
     }
+    if (packageExceptions && item.href === quotationPath) return { ...item, href: `${quotationPath}/packages`, label: "Package quotation exceptions" };
     if (quotationMode === "management" && item.href === quotationPath) return { ...item, label: "Quotation management" };
     return item;
   });

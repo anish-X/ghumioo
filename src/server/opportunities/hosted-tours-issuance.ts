@@ -20,19 +20,19 @@ export function hostedToursIssuancePilot() {
   return readHostedToursPilot(process.env, foundationConfig());
 }
 
-type Pilot = NonNullable<ReturnType<typeof hostedToursIssuancePilot>>;
-type CandidateBinding = {
+export type IssuancePilot = NonNullable<ReturnType<typeof hostedToursIssuancePilot>>;
+export type CandidateBinding = {
   request_id: string; request_revision: number; owner_id: string; tour_line_id: string;
   anchor_key: string; anchor_revision: number; branch_revision: number; distance: number;
   application_id: string; application_revision: number; expires_at: Date;
 };
 type IssuedBinding = CandidateBinding & { opportunity_id: string; location_id: string; shared_at: Date };
 
-function authority(pilot: Pilot) {
+export function hostedToursAuthorityParameters(pilot: IssuancePilot) {
   return [pilot.id, pilot.generation, pilot.fingerprint];
 }
 
-async function revalidateCandidate(client: PoolClient, org: Organization, pilot: Pilot, candidate: CandidateBinding, locationId: string) {
+export async function revalidateHostedToursCandidate(client: PoolClient, org: Organization, pilot: IssuancePilot, candidate: CandidateBinding, locationId: string) {
   if (!pilot.travellerIds.includes(candidate.owner_id) || !pilot.tripStarts.some(({ key, revision }) =>
     key === candidate.anchor_key && revision === candidate.anchor_revision)) return;
   const request = await requestScope(client, candidate.request_id, false, candidate.owner_id);
@@ -67,12 +67,12 @@ export async function issueHostedToursOpportunity(headers: Headers, rawInput: un
     await requireUnconflictedOperator(client, actor, input.organizationId);
     const org = await lockOrganization(client, input.organizationId, "read");
     const binding = [input.jobId, org.id, input.locationId];
-    const authorization = [operator.sessionId, ...authority(pilot)];
+    const authorization = [operator.sessionId, ...hostedToursAuthorityParameters(pilot)];
     const { rows: [candidate] } = await client.query<CandidateBinding>(
       "SELECT * FROM public.inspect_hosted_tours_issuance($1,$2,$3,$4,$5,$6,$7)", [...binding, ...authorization],
     );
     if (!candidate || candidate.request_id !== input.requestId || candidate.request_revision !== input.revision ||
-      !await revalidateCandidate(client, org, pilot, candidate, input.locationId)) throw unavailable();
+      !await revalidateHostedToursCandidate(client, org, pilot, candidate, input.locationId)) throw unavailable();
     const { rows: [issued] } = await client.query<{ id: string | null }>(
       "SELECT public.issue_hosted_tours_opportunity($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) AS id",
       [input.requestId, input.revision, ...binding, candidate.application_id, candidate.application_revision, ...authorization],
@@ -84,15 +84,20 @@ export async function issueHostedToursOpportunity(headers: Headers, rawInput: un
   });
 }
 
-export async function hostedToursSupplierOpportunities(client: PoolClient, actor: Actor, org: Organization, pilot: Pilot, id?: string) {
+export async function hostedToursSupplierBindings(client: PoolClient, actor: Actor, org: Organization, pilot: IssuancePilot, id?: string) {
   const session = actorSessionMeta(client, actor);
   if (!session) throw unavailable();
   const { rows } = await client.query<IssuedBinding>(
-    "SELECT * FROM public.read_hosted_tours_opportunities($1,$2,$3,$4,$5,$6)", [org.id, id ?? null, session.sessionId, ...authority(pilot)],
+    "SELECT * FROM public.read_hosted_tours_opportunities($1,$2,$3,$4,$5,$6)", [org.id, id ?? null, session.sessionId, ...hostedToursAuthorityParameters(pilot)],
   );
+  return rows;
+}
+
+export async function hostedToursSupplierOpportunities(client: PoolClient, actor: Actor, org: Organization, pilot: IssuancePilot, id?: string) {
+  const rows = await hostedToursSupplierBindings(client, actor, org, pilot, id);
   const opportunities = [];
   for (const row of rows) {
-    const scope = await revalidateCandidate(client, org, pilot, row, row.location_id);
+    const scope = await revalidateHostedToursCandidate(client, org, pilot, row, row.location_id);
     if (scope) opportunities.push({ id: row.opportunity_id, expiresAt: row.expires_at, sharedAt: row.shared_at, package: projectPackage(scope) });
   }
   const { rows: [clock] } = await client.query<{ now: Date }>("SELECT clock_timestamp() AS now");

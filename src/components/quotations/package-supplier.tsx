@@ -29,7 +29,7 @@ export function SupplierPackageQuotation({ quote, organizationId, opportunityId,
     </nav>
     <header className="space-y-2">
       <QuotationHeading review={Boolean(review)}>{review ? "Review package quotation" : "Complete package quotation"}</QuotationHeading>
-      <p className="text-label text-muted-foreground">Isolated test fixture · Opportunity closes <OpportunityTime date={quote.expiresAt} /></p>
+      <p className="text-label text-muted-foreground">{!quote.hosted && "Isolated test fixture · "}Opportunity closes <OpportunityTime date={quote.expiresAt} /></p>
     </header>
     <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(15rem,0.4fr)_minmax(0,1fr)]">
       <section className={panel} aria-labelledby="package-requirements">
@@ -91,7 +91,7 @@ export function SupplierPackageQuotation({ quote, organizationId, opportunityId,
           <p className="text-title font-bold tabular-nums">{quotationMoney(review.totalMinor)}</p>
           <p className="text-label">Valid until <OpportunityTime date={review.validUntil} /></p>
           <PackageOfferTerms services={review.services} />
-          <p className="text-label text-muted-foreground">Submission shares these structured terms with the traveller as an anonymous offer.</p>
+          <p className="text-label text-muted-foreground">{quote.hosted ? "Eligible terms are shared anonymously after submission." : "Submission shares these structured terms with the traveller as an anonymous offer."}</p>
           <MutationForm action={command.bind(null,{ intent:"submit",editVersion })} label="Submit package quotation" variant="default">
             <label className="flex min-h-11 items-center gap-2 text-label">
               <input type="checkbox" name="complete" required className="size-4 shrink-0 accent-primary" />
@@ -111,6 +111,8 @@ export function SupplierPackageQuotation({ quote, organizationId, opportunityId,
                 <PackageOfferTerms services={version.services} confirmed={quote.accepted?.version === version.version} schedules={quote.accepted?.version === version.version ? quote.accepted.schedules : null} />
               </details>
               <p className="text-label text-muted-foreground">Valid until <OpportunityTime date={version.validUntil} /></p>
+              {"publication" in version && version.publication === "held" && <p className="text-label">Submitted and under review</p>}
+              {"publication" in version && version.publication === "rejected" && <p className="text-label">Correction required</p>}
               {version.published && !quote.closed && <p className="text-label font-semibold text-success">Published anonymously</p>}
             </li>)}
           </ul>

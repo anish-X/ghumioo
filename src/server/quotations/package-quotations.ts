@@ -16,6 +16,7 @@ import { parse, type Organization } from "@/server/organizations/policy";
 import { submissionAuthority } from "./automatic-publication";
 import { packageAward, packageResponse, packageSelection } from "./package-decision-state";
 import { quotationStaff } from "./oversight";
+import { hostedToursPackageQuotation, hostedToursQuotationPilot, writeHostedToursPackageQuotation } from "./hosted-tours-package";
 import { packageQuotationEnabled } from "./publication-policy";
 
 const keys = { organizationId: z.uuid(), opportunityId: z.uuid() };
@@ -71,9 +72,17 @@ export function packageServiceTerms(terms: PackageTerms, scope: Pick<Scope,"serv
 }
 
 export function readPackageQuotation(headers: Headers, organizationId: string, opportunityId: string) {
-  if (!packageQuotationEnabled()) return null;
+  const pilot = hostedToursQuotationPilot();
+  if (!pilot && !packageQuotationEnabled()) return null;
   return withActor(headers, async (client, actor, assertSessionCurrent) => {
     const keysInput = parse(z.strictObject(keys), { organizationId, opportunityId });
+    if (pilot) {
+      const org = await packageSupplier(client,actor.id,keysInput.organizationId);
+      const result = await hostedToursPackageQuotation(client,actor,org,pilot,keysInput.opportunityId);
+      if (!result) throw unavailable();
+      await assertSessionCurrent();
+      return result.quote;
+    }
     const { rowCount } = await client.query(
       "SELECT 1 FROM supplier_opportunity WHERE (id,organization_id,policy_version)=($1,$2,$3)",
       [keysInput.opportunityId,keysInput.organizationId,packageOpportunityPolicy],
@@ -97,7 +106,7 @@ export function readPackageQuotation(headers: Headers, organizationId: string, o
     const review = !award && quote?.review && quote.reviewExpiresAt && quote.reviewExpiresAt > now && quote.reviewExpiresAt <= grant.expiresAt
       ? { ...quote.review, services: packageServiceTerms(quote.review,grant), validUntil: quote.reviewExpiresAt } : null;
     return {
-      expiresAt: grant.expiresAt, package: projectPackage(grant),
+      hosted: false as const, expiresAt: grant.expiresAt, package: projectPackage(grant),
       closed:Boolean(award), accepted, response:response ? {
         outcome:response.outcome, schedules:response.schedules, requestedAt:response.requestedAt, respondedAt:response.respondedAt,
         validUntil:response.validUntil, authorityLive:response.authorityLive,
@@ -122,13 +131,19 @@ async function updateDraft(client: PoolClient, id: string, draft: PackageDraft |
   );
 }
 
-export function writePackageQuotation(headers: Headers, input: unknown) {
+export async function writePackageQuotation(headers: Headers, input: unknown) {
+  const pilot = hostedToursQuotationPilot();
+  if (!pilot && !packageQuotationEnabled()) throw unavailable();
   requireOpportunityOrigin(headers);
   return withActor(headers, async (client, actor, assertSessionCurrent) => {
-    if (!packageQuotationEnabled()) throw unavailable();
     const command = parse(commandSchema,input,"Check the package quotation fields.");
     const { organizationId, opportunityId, intent } = command;
     const org = await packageSupplier(client,actor.id,organizationId);
+    if (pilot) {
+      await writeHostedToursPackageQuotation(client,actor,org,pilot,opportunityId,command);
+      await assertSessionCurrent();
+      return;
+    }
     const grant = await lockLivePackage(client,org,opportunityId);
     await limitAccountOperation(client,actor.id,"supplier_quotation_write",40,"Too many quotation changes. Try again in a minute.");
     const quote = await lockPackageQuotationHeader(client,grant.id,true);

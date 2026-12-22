@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { AccountPanel, accountRobots } from "@/components/accounts/account-layout";
-import { opportunityCategoryName } from "@/components/opportunities/details";
+import { OpportunityTime, opportunityCategoryName } from "@/components/opportunities/details";
 import { NavigationMutationForm } from "@/components/accounts/navigation-mutation-form";
 import { fixtureAcceptanceEnabled } from "@/server/quotations/acceptance";
 import { chooseOffer } from "@/server/quotations/acceptance-actions";
@@ -12,16 +12,33 @@ import { customerComparisonPath, customerOfferPath } from "@/features/quotations
 import { FoundationError } from "@/server/auth/authorization";
 import { protectedPage } from "@/server/auth/protected-page";
 import { canRecoverUnavailableOffer, readCustomerOffer } from "@/server/quotations/customer-comparison";
+import { PackageOfferTerms } from "@/components/quotations/package-terms";
+import { quotationMoney } from "@/features/quotations/contract";
+import { readHostedToursPackageOffer } from "@/server/quotations/hosted-tours-package";
 import { requestsPath } from "@/features/travel-requests/planning";
 
 export const metadata: Metadata = { title: "Quotation details · Ghumioo", robots: accountRobots };
 
 export default async function CustomerOfferPage({ params }: PageProps<"/account/travel-requests/[id]/quotations/[offerId]/[version]">) {
   const [{ id, offerId, version }, requestHeaders] = await Promise.all([params, headers()]);
+  const path = customerOfferPath(id, offerId, Number(version));
+  const hosted = readHostedToursPackageOffer(requestHeaders,id,offerId,version);
+  if (hosted) {
+    const offer = await protectedPage(hosted,path);
+    return <AccountPanel title="Complete package quotation" intro="An anonymous, nonbinding offer for your itinerary." wide>
+      <a href={`${requestsPath}/${id}`} className="focus-ring inline-flex min-h-11 items-center text-label font-semibold text-link">Back to travel request</a>
+      <section className="space-y-3 rounded-xl border bg-card p-4" aria-labelledby="package-offer-total">
+        <h2 id="package-offer-total" className="text-card-title font-title">Complete package total</h2>
+        <p className="text-title font-bold tabular-nums">{quotationMoney(offer.totalMinor)}</p>
+        <p className="text-label">Version {offer.version} · Valid until <OpportunityTime date={offer.validUntil} /></p>
+        <PackageOfferTerms services={offer.services} />
+      </section>
+    </AccountPanel>;
+  }
   const result = await protectedPage(readCustomerOffer(requestHeaders, id, offerId, version).catch(async (error: unknown) => {
     if (error instanceof FoundationError && error.code === "missing" && await canRecoverUnavailableOffer(requestHeaders, id, offerId, version)) return null;
     throw error;
-  }), customerOfferPath(id, offerId, Number(version)));
+  }), path);
   if (!result) return <AccountPanel title="This offer is unavailable" intro="The published version may have changed, expired or been withdrawn." wide>
     <div className="flex flex-wrap gap-x-5">
       <Link prefetch={false} href={customerComparisonPath(id)} className="focus-ring inline-flex min-h-11 items-center text-label font-semibold text-link">Review current offers</Link>
