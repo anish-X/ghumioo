@@ -4,6 +4,8 @@ import Link from "next/link";
 import { AccountPanel, accountRobots } from "@/components/accounts/account-layout";
 import { OpportunityTime, opportunityCategoryName } from "@/components/opportunities/details";
 import { NavigationMutationForm } from "@/components/accounts/navigation-mutation-form";
+import { MutationForm } from "@/components/accounts/mutation-form";
+import { PrivateLink } from "@/components/authenticated/private-link";
 import { fixtureAcceptanceEnabled } from "@/server/quotations/acceptance";
 import { chooseOffer } from "@/server/quotations/acceptance-actions";
 import { SelectionControl } from "@/components/quotations/customer-selection";
@@ -13,8 +15,12 @@ import { FoundationError } from "@/server/auth/authorization";
 import { protectedPage } from "@/server/auth/protected-page";
 import { canRecoverUnavailableOffer, readCustomerOffer } from "@/server/quotations/customer-comparison";
 import { PackageOfferTerms } from "@/components/quotations/package-terms";
+import { HostedToursResponseStatus } from "@/components/quotations/hosted-tours-response-status";
 import { quotationMoney } from "@/features/quotations/contract";
 import { readHostedToursPackageOffer } from "@/server/quotations/hosted-tours-package";
+import { sendHostedToursResponse } from "@/server/quotations/hosted-tours-response-actions";
+import { readTravellerHostedToursResponse } from "@/server/quotations/hosted-tours-traveller-response";
+import { packageComparisonPath } from "@/features/quotations/package";
 import { requestsPath } from "@/features/travel-requests/planning";
 
 export const metadata: Metadata = { title: "Quotation details · Ghumioo", robots: accountRobots };
@@ -25,14 +31,33 @@ export default async function CustomerOfferPage({ params }: PageProps<"/account/
   const hosted = readHostedToursPackageOffer(requestHeaders,id,offerId,version);
   if (hosted) {
     const offer = await protectedPage(hosted,path);
+    const action = await protectedPage(readTravellerHostedToursResponse(requestHeaders,{
+      requestId:id,reference:offer.reference,version:offer.version,
+    }),path);
+    const conditional = offer.services.some(service => service.availability === "conditional");
+    const link = "focus-ring inline-flex min-h-11 items-center text-label font-semibold text-link";
     return <AccountPanel title="Complete package quotation" intro="An anonymous, nonbinding offer for your itinerary." wide>
-      <a href={`${requestsPath}/${id}`} className="focus-ring inline-flex min-h-11 items-center text-label font-semibold text-link">Back to travel request</a>
+      <nav aria-label="Package navigation" className="flex flex-wrap gap-x-4">
+        <PrivateLink href={`${requestsPath}/${id}`} className={link}>Back to travel request</PrivateLink>
+        {action && <PrivateLink href={`${packageComparisonPath(id)}?revision=${action.revision}`} className={link}>Back to package comparison</PrivateLink>}
+      </nav>
       <section className="space-y-3 rounded-xl border bg-card p-4" aria-labelledby="package-offer-total">
         <h2 id="package-offer-total" className="text-card-title font-title">Complete package total</h2>
         <p className="text-title font-bold tabular-nums">{quotationMoney(offer.totalMinor)}</p>
         <p className="text-label">Version {offer.version} · Valid until <OpportunityTime date={offer.validUntil} /></p>
-        <PackageOfferTerms services={offer.services} />
+        <PackageOfferTerms services={offer.services} confirmed={action?.response?.status === "confirmed"} />
       </section>
+      {action && <section className="space-y-3 rounded-xl border bg-card p-4" aria-labelledby="package-response">
+        <h2 id="package-response" className="text-card-title font-title">{conditional ? "Exact-date availability" : "Follow up on this quotation"}</h2>
+        <p className="text-label">{action.response ? "Your request is nonbinding and services remain unreserved." : conditional
+          ? "Ask the supplier to reconfirm availability for every service on exact dates. Your request is nonbinding and services remain unreserved."
+          : "Ask the supplier to acknowledge your interest in this version. Your request is nonbinding and services remain unreserved."}</p>
+        {action.response ? <HostedToursResponseStatus response={action.response} />
+          : <MutationForm action={sendHostedToursResponse.bind(null,{
+            requestId:id,revision:action.revision,reference:offer.reference,version:offer.version,
+            kind:conditional ? "reconfirmation" : "follow_up",
+          })} label={conditional ? "Request exact-date reconfirmation" : "Request nonbinding follow-up"} variant="default" />}
+      </section>}
     </AccountPanel>;
   }
   const result = await protectedPage(readCustomerOffer(requestHeaders, id, offerId, version).catch(async (error: unknown) => {

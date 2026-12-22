@@ -1419,3 +1419,96 @@ The 18-case closure run and two focused deadline cases passed on fresh restricte
 The opening checkpoint had 25 uncommitted paths. The final exact 27-path inventory is those same paths plus `tests/integration/hosted-tours-quotation-closure.test.ts` and `tests/support/postgres-interruption.ts`. Only this recovery record changed among the opening 25 paths. The support change admits the exact disposable hosted-quotation rehearsal database to the existing loopback interruption harness. The final checksum inventory is `.local-development/l512-evidence/source-manifest-complete-matrix.sha256`. Both checkpoints are `main` at `749a313bf9250f1d079820b1e6119bd5012e96ab`, tree `3b17ab56a15c478abc0254c1d1ad5d8a40d3fce7`. The index is empty and migration 049 remains unchanged in the working tree.
 
 **GO for local L5.12 owner acceptance.** All applicable original local verification requirements have passing evidence and no local acceptance blockers remain. This recommendation is limited to local synthetic rehearsal. Hosted activation and external delivery remain closed.
+
+## Phase L5.13 · Traveller anonymous comparison and nonbinding response
+
+**22 December 2026, Nepal time. GO for local L5.13 owner acceptance.** Intake first stopped at the database authorization boundary. The owner subsequently authorized migration 050, anonymous comparison and nonbinding response handling. Implementation resumed from the accepted L5.12 commit with this tracker as the sole uncommitted change.
+
+| Checkpoint | Branch and HEAD | Git tree | Status |
+| --- | --- | --- | --- |
+| Opening | `main` at `c8d663ff429bcb395d09dea4437fb61c6b347ee2` | `8e463114efa7b0742cf9a6b41e9f38e71825730a` | Clean working tree and empty index |
+| Resumption | `main` at `c8d663ff429bcb395d09dea4437fb61c6b347ee2` | `8e463114efa7b0742cf9a6b41e9f38e71825730a` | Empty index. Only `docs/RECOVERY_PROGRESS.md` was modified |
+| Final | `main` at `c8d663ff429bcb395d09dea4437fb61c6b347ee2` | `8e463114efa7b0742cf9a6b41e9f38e71825730a` | Empty index. The 16 paths below are uncommitted |
+
+The source migration tip advanced from `049_hosted_tours_package_quotation.sql` to `050_hosted_tours_traveller_quotation_response.sql`. The opening commit contains the accepted L5.12 implementation and evidence on the L5.8–L5.11 chain.
+
+### Route and contract at intake
+
+| Route suffix under `/account/travel-requests/[id]` | Current implementation and boundary |
+| --- | --- |
+| Request detail | `readTravelRequest` and `readOpportunityConsent` supply the owner view. The package comparison link is gated by `packageQuotationEnabled()`, which requires the isolated fixture profile. The nonfixture package progress panel can display the existing unavailable message. |
+| `/quotations` | `readCustomerComparison` compares anonymous offers by service line and rejects the package consent policy. |
+| `/quotations/[offerId]/[version]` | Under the controlled quotation and publication switches, `readHostedToursPackageOffer` authorizes the exact reference and version and parses the allowlisted projection. It renders read-only terms. The ordinary exact-detail path has its separate fixture selection workflow. |
+| `/package-quotations` | `readPackageComparison` and `customerPackageDecision` implement isolated fixture package comparison, selection, availability and acceptance. |
+
+Migration 049 preserves the [048 opportunity RLS fence](../db/migrations/048_hosted_tours_opportunity_issuance.sql#L75) on quotation headers, versions and withdrawals through its own [RLS policies](../db/migrations/049_hosted_tours_package_quotation.sql#L1). [Runtime grants](../db/runtime-grants.sql#L366) deny access to publication events and expose an [exact-offer function](../db/migrations/049_hosted_tours_package_quotation.sql#L522) requiring the opaque offer reference and immutable version in advance. The recipient workspace requires supplier membership. The exception queue requires separate operator authority and recent TOTP and is scoped to held offers. Neither serves as an owner-scoped discovery interface. Runtime 049 therefore cannot distinguish an eligible request with zero current offers from one with eligible offers for a comparison page. Publishing an empty comparison or a link to the fixture page would give travellers inaccurate results.
+
+The [fixture package decision service](../src/server/quotations/package-acceptance.ts) requires the fixture gate and selects quotation keys through runtime queries that cannot see hosted rows. The [026 decision guard](../db/migrations/026_consumer_package_acceptance.sql#L107) requires an isolated database, a fixture live grant and, for reconfirmation, an existing exact selection. Its validation of future Nepal-local dates, fixed duration and frozen itinerary bounds can inform a controlled path. Existing hosted supplier quotation reads return no traveller response. Selection is private, the fixture reconfirmation storage is conditional-only, acceptance is commercial, and the hosted fences close the legacy notice and delivery paths. Intake found no authorized durable record and handler for a hosted nonbinding follow-up or hosted exact-date reconfirmation. The initial checkpoint contained no controlled traveller entry, comparison, response action or handler. Owner exact-version detail, supplier authoring, independent exception review and fixture behavior had accepted L5.12 evidence.
+
+### Owner-approved implementation
+
+The request detail links eligible owners to `/package-quotations?revision=…`. The comparison uses the frozen revision’s allowlisted itinerary and the 049 structured package projection for prices, included services, availability, optional allocations, exact version and validity. The accepted 049 projection defines the available commercial terms. Ranking uses integer NPR minor units. Closed scope shows a generic unavailable state. Live scope with no current offers shows an empty comparison. Each offer links to the existing canonical exact-version detail.
+
+A traveller with an eligible exact version can request a nonbinding follow-up for confirmed terms or exact-date reconfirmation for conditional terms. The response shows the recorded pending or resolved state. The eligible supplier’s owner or admin handles the request from the existing quotation workspace. Fixed dates come from the frozen revision. Confirmed flexible dates use the established future Nepal-local date, duration and itinerary validation. The outcome snapshots the applicable dates. Changes to original quotation terms require a new supplier-authored immutable version.
+
+Migration 050 retains the 049 authoring and publication boundary and adds separately gated comparison and response capabilities on the existing generation-scoped capability table. Three session-bound functions use qualified schema references and a fixed search path. Runtime execution is limited to discovery, traveller response and exact supplier handling. Runtime roles have no direct response table access or access to internal helper functions. Composite foreign keys tie a response to the traveller, revision, eligible opportunity, organization, generation, opaque reference and immutable version. Append-only records, unique exact-version keys, and protected atomic audit events preserve replay and tenant boundaries. The functions reuse current grant and submission checks and authoritative clock checks after lock contention. The application revalidates the existing binding and strictly checks the anonymous offer before returning a read or committing a response. External delivery and fixture commercial paths retain their existing gates.
+
+### Original acceptance matrix
+
+Reused L5.12 evidence applies only to unchanged paths and prerequisites. New PostgreSQL checks run against synthetic accounts on disposable loopback databases. Verification logs and harnesses are under `.local-development/l513-evidence/`.
+
+| ID | Original criterion | Status and evidence |
+| --- | --- | --- |
+| 1 | Eligible owner enters comparison from request detail | Passed Chromium from owner request detail using keyboard and touch. PostgreSQL requires live exact-revision scope. |
+| 2 | Two eligible complete-package offers show correct terms | Passed PostgreSQL. Two complete offers, exact matching detail, distinct prices, NPR integer units and projected itinerary. Chromium displayed both whole-package totals and service lists. |
+| 3 | Canonical exact-version navigation | Passed PostgreSQL exact offer match and reused L5.12 exact-route evidence. Passed new Chromium navigation from both a desktop and mobile comparison to the exact-version route. |
+| 4 | Truthful empty and unavailable states | Passed PostgreSQL. Authorized empty, wrong owner, stale revision, closed flag, revoked consent and revoked generation cases. Chromium verified the empty state and generic unavailable state after capability revocation. |
+| 5 | Nonbinding follow-up records and exposes actual state | Passed PostgreSQL. Pending, supplier acknowledgement, replay and workspace state. Chromium exercised the request, acknowledgement and traveller refresh. |
+| 6 | Conditional exact-date reconfirmation | Passed PostgreSQL. Fixed dates, flexible dates, invalid spans, substitutions, exact version and supersession. Chromium exercised invalid and valid supplier date submissions and the traveller’s persisted date display. The final artifact shows supplier-confirmed availability with the recorded dates after reconfirmation. |
+| 7 | Authorized handling without commercial acceptance | Passed PostgreSQL. Exact tenant, active matching supplier, acknowledged or confirmed outcome, competing supplier denial and zero commercial writes. Chromium verified both paths through the existing exact supplier workspace. |
+| 8 | Wrong traveller and wrong request denied | Passed PostgreSQL owner, wrong request and wrong revision checks, including direct restricted function discovery. Chromium denied the outsider’s direct comparison and exact-version navigation. |
+| 9 | Invalid contacts, consent, pilot or supplier authority denied | Passed PostgreSQL missing traveller or supplier mobile proof, withdrawn consent, closed pilot flag and wrong supplier tenant. Reused L5.12 exact detail, supplier contact and operating-branch provenance denials. |
+| 10 | Expired, withdrawn and superseded versions cannot be acted on | Passed PostgreSQL. Two observed deadline races, superseded version and withdrawn successor excluded or denied. |
+| 11 | Revoked grants and generation changes close access | Passed PostgreSQL. Opportunity revoked before response and pilot revoked after response. Replay, list and handling closed under revoked authority. |
+| 12 | Unpublished and exception-held offers excluded | Passed PostgreSQL. Held offer excluded, source projection corruption excluded. Independent exception review passes in L5.12 regression. |
+| 13 | Unauthorized identity, contacts and private budget stay private | Passed PostgreSQL serialization check and least-privilege tests. L5.12 exact-detail browser evidence reused. Chromium verified fresh HTML, RSC, no-store, visible output and action payloads against protected synthetic values. |
+| 14 | Replay produces one effective record | Passed PostgreSQL. App-level simultaneous calls and later replay produced one request and one outcome with paired audits. A direct restricted-SQL replay was observed blocking on the first transaction and returned the same single effective record. A different handling outcome was denied. |
+| 15 | Expiry and revocation preserve transaction ordering | Passed PostgreSQL. `pg_blocking_pids` observed both expiry waits, opportunity revocation winning one order and recorded response winning before generation revocation in the other. |
+| 16 | Projection and persistence failures fail closed | Passed PostgreSQL. Corrupt projection excluded and rejected for response. Forced audit failure rolled back state and audit, then one clean retry succeeded. Unchanged L5.12 publication rollback and uncertain-commit evidence reused. |
+| 17 | No booking, acceptance, payment, fulfilment or disclosure records from a response | Passed PostgreSQL. Zero fixture commercial, checkout and delivery records. The authorized functions write only scoped response and audit state. |
+| 18 | Zero request-derived email and SMS adapter calls | Passed PostgreSQL. Simulated email, SMS, notification intent, job, attempt and ledger checks all recorded zero. |
+| 19 | Chromium request-to-comparison, exact detail and response journey | Passed full Chromium journey, including invalid date feedback. The final artifact shows supplier-confirmed availability with the recorded dates after reconfirmation. |
+| 20 | Responsive desktop, tablet and phone coverage | Passed at 1440×900, 820×1180 and 390×844. Keyboard focus and activation, mobile tap, horizontal overflow and axe WCAG 2.1 AA checks passed. The final confirmation, empty and unavailable states were captured. |
+| 21 | Affected fixture and supplier regressions | All ten L5.12 supplier tests passed on the restricted ledger upgraded through 050. All 26 fixture and migration tests and both fixture Chromium journeys passed. Both retained browser artifacts ran against a live migration-050 offer. |
+| 22 | TypeScript, scoped ESLint, Git validation and production build | Route types, TypeScript, Git validation and scoped ESLint with zero warnings passed. The final production-mode webpack build passed with build ID `AcrApr8DWr0cpZ4AsQeml`. |
+
+### Added migration and privilege acceptance checks
+
+- Fresh restricted 050 and restricted 049→050 passed. The restricted ledger has 48 entries with 041 and 042 absent. The fixture ledger has 50 entries. Reapplying migration and runtime grants completed successfully on both ledger shapes. See `final-migrate-*.log`.
+- Ten new controlled PostgreSQL tests and ten unchanged L5.12 supplier tests passed. Initial controlled runs exposed a SQL parameter ambiguity and synthetic setup errors involving revocation actor and phone verification generation. Those were corrected and the suites rerun. See `controlled-concurrency.log` and `supplier-regression.log`.
+- Type checks and startup use the checked-in Next.js version. An initial sandboxed webpack attempt failed at TypeScript subprocess capture. The final production webpack build passed outside sandboxing. Its output is recorded in `build-final-status.log` and `final-build.sha256`. Both L5.11 and L5.12 artifacts verified against their accepted manifests and were exercised in Chromium on the 050 ledger. L5.12 still renders the exact anonymous offer without response controls. L5.11 still resolves the request with quotation detail closed.
+- The first fixture integration launch used a directory without a build, then all 26 tests passed from the isolated artifact. Both existing fixture Chromium journeys passed. See `fixture-final.log` and `fixture-chromium.log`.
+- The controlled browser rehearsal corrected an accessibility mismatch between visible link text and its accessible name. The visual review caught the stale reconfirmation label after confirmation, which was corrected and retested in the final artifact. Earlier browser harness failures involved fixture image imports, route-transition timing and a validation selector that also matched Next.js’s route announcer. The completed run waited for the canonical comparison URL, checked the invalid-date alert and verified the confirmed summary. See `chromium-final-status-verified.log`.
+- The twelve final captures under `chromium/` cover comparison and exact detail on desktop, tablet and phone, plus empty, unavailable, pending, acknowledged and reconfirmed states. The visual review used the same-role fixture package comparison from the supplied local regression run. The controlled comparison retains the shared itinerary and card hierarchy with exact-version navigation. Comparison cards sit side by side at desktop and tablet widths and stack at phone width. The confirmed detail displays the effective availability and dates alongside the original exact-version price.
+- Final Chromium persistence counts were two requests and two outcomes for the active synthetic generation, with zero notification jobs, fixture acceptances and checkout records. PostgreSQL concurrency tests independently verified one request and audit per exact replay and zero simulated email or SMS invocations. The final connection census was zero and the disposable PostgreSQL server stopped. See `remaining-sessions.log` and `postgres-stop.log`.
+
+### Changed paths
+
+- `db/migrations/050_hosted_tours_traveller_quotation_response.sql`
+- `db/runtime-grants.sql`
+- `docs/RECOVERY_PROGRESS.md`
+- `src/app/(marketplace)/account/travel-requests/[id]/page.tsx`
+- `src/app/(marketplace)/account/travel-requests/[id]/package-quotations/page.tsx`
+- `src/app/(marketplace)/account/travel-requests/[id]/quotations/[offerId]/[version]/page.tsx`
+- `src/components/quotations/hosted-tours-response-status.tsx`
+- `src/components/quotations/package-supplier.tsx`
+- `src/server/database/environment-config.ts`
+- `src/server/quotations/hosted-tours-package.ts`
+- `src/server/quotations/hosted-tours-response-actions.ts`
+- `src/server/quotations/hosted-tours-traveller-response.ts`
+- `src/server/quotations/package-quotations.ts`
+- `tests/integration/hosted-tours-traveller-response.test.ts`
+- `tests/integration/release-migrations.test.ts`
+- `tests/support/hosted-tours-issuance.ts`
+
+All 22 local criteria and the added migration and privilege checks passed. The only outstanding L5 work relevant to release is the separately deferred external delivery invocation-ordering fix. Applicable L6 release prerequisites remain independent review, production key custody, approved hosted migration and fallback rehearsals, compatible serving and worker artifacts, genuine independently reviewed geographic and supplier evidence, verified participants, designated operators and staffed support. The deferred L5.6 invocation-ordering defect and independent provider qualification continue to gate external email and SMS. Hosted activation remains closed. The final source checksum inventory is `.local-development/l513-evidence/source-manifest.sha256`.

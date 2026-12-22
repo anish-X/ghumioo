@@ -45,7 +45,7 @@ test("fresh schema has the exact ordered migration ledger and restricted runtime
   const owner = new Pool({ connectionString: isolatedTestDatabase(process.env.TEST_MIGRATION_DATABASE_URL).href });
   const runtime = new Pool({ connectionString: isolatedTestDatabase(process.env.TEST_DATABASE_URL).href });
   try {
-    expect(migrationNames.map(name => name.slice(0, 3))).toEqual(Array.from({ length: 49 }, (_, index) =>
+    expect(migrationNames.map(name => name.slice(0, 3))).toEqual(Array.from({ length: 50 }, (_, index) =>
       String(index + 1).padStart(3, "0")));
     expect(await ledger(owner)).toEqual(migrationNames);
     await checkRuntime(runtime);

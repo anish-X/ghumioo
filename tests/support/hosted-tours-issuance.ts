@@ -16,9 +16,11 @@ import { seedOperatorTotpAssurance } from "./operator-totp-fixture";
 import { approveFixtureSupplier } from "./opportunities";
 import { isolatedTestDatabase } from "./test-database";
 
-function rehearsalUrl(value: string | undefined, quotation: boolean) {
+function rehearsalUrl(value: string | undefined, quotation: boolean, response: boolean) {
   const url = new URL(value ?? "");
-  if ((quotation && /^\/ghumioo_l512_(rehearsal|browser)(?:_[a-z]+)?$/.test(url.pathname)) || /^\/ghumioo_l511_issuance_(rehearsal|browser)(?:_[a-z]+)?$/.test(url.pathname)) {
+  if (((quotation || response) && /^\/ghumioo_l513_(rehearsal|browser|upgrade)(_final)?$/.test(url.pathname)) ||
+      (quotation && /^\/ghumioo_l512_(rehearsal|browser)(?:_[a-z]+)?$/.test(url.pathname)) ||
+      /^\/ghumioo_l511_issuance_(rehearsal|browser)(?:_[a-z]+)?$/.test(url.pathname)) {
     const isolated = new URL(url);
     isolated.pathname += "_test";
     isolatedTestDatabase(isolated.href);
@@ -38,9 +40,9 @@ export const draft = {
   ], step: 3,
 };
 
-export async function prepareHostedToursIssuance({ quotation = false } = {}) {
-  const ownerUrl = rehearsalUrl(process.env.TEST_MIGRATION_DATABASE_URL,quotation);
-  const runtimeUrl = rehearsalUrl(process.env.TEST_DATABASE_URL,quotation);
+export async function prepareHostedToursIssuance({ quotation = false, response = false } = {}) {
+  const ownerUrl = rehearsalUrl(process.env.TEST_MIGRATION_DATABASE_URL,quotation,response);
+  const runtimeUrl = rehearsalUrl(process.env.TEST_DATABASE_URL,quotation,response);
   if (ownerUrl.host !== runtimeUrl.host || ownerUrl.pathname !== runtimeUrl.pathname ||
       ownerUrl.username === runtimeUrl.username || /demo|prod/i.test(ownerUrl.pathname)) throw Error("Use distinct disposable loopback roles.");
   const admin = new Pool({ connectionString: ownerUrl.href, max: 8 });
@@ -67,8 +69,9 @@ export async function prepareHostedToursIssuance({ quotation = false } = {}) {
     if (!ownerUrl.pathname.endsWith("_test")) {
       const { rows: [ledger] } = await admin.query(`SELECT count(*)::int AS total,max(name) AS tip,
         count(*) FILTER (WHERE name~'^04[12]_')::int AS fixture_count FROM ghumioo_migrations`);
-      const tip = quotation ? "049_hosted_tours_package_quotation" : "048_hosted_tours_opportunity_issuance";
-      if (ledger?.total !== (quotation ? 47 : 46) || ledger.tip !== tip || ledger.fixture_count !== 0) {
+      const tip = response || ownerUrl.pathname.startsWith("/ghumioo_l513_") ? "050_hosted_tours_traveller_quotation_response"
+        : quotation ? "049_hosted_tours_package_quotation" : "048_hosted_tours_opportunity_issuance";
+      if (ledger?.total !== Number(tip.slice(0,3)) - 2 || ledger.tip !== tip || ledger.fixture_count !== 0) {
         throw Error("Use the exact restricted ledger for the non-fixture rehearsal.");
       }
     }

@@ -24,7 +24,7 @@ export function hostedToursQuotationPilot() {
   }
 }
 
-function quotationAuthority(client: PoolClient, actor: Actor, pilot: IssuancePilot) {
+export function quotationAuthority(client: PoolClient, actor: Actor, pilot: IssuancePilot) {
   const session = actorSessionMeta(client, actor);
   if (!session) throw unavailable();
   return [session.sessionId, ...hostedToursAuthorityParameters(pilot)];
@@ -132,13 +132,13 @@ const packageProjection = z.strictObject({
     allocation:z.number().int().min(0).max(maxQuotationMinor).optional(),
   })).min(1).max(4),
 });
-const offerSchema = packageProjection.extend({
+export const hostedToursOfferSchema = packageProjection.extend({
   reference:z.uuid(), version:z.number().int().min(1).max(maxQuotationVersions), validUntil:z.coerce.date(),
 });
-const exactOffer = z.strictObject({ request:z.uuid(), reference:z.uuid(), version:z.string().regex(/^[1-9]\d?$/).transform(Number).pipe(offerSchema.shape.version) });
+const exactOffer = z.strictObject({ request:z.uuid(), reference:z.uuid(), version:z.string().regex(/^[1-9]\d?$/).transform(Number).pipe(hostedToursOfferSchema.shape.version) });
 
-type ScopedRow = { binding: Omit<CandidateBinding,"expires_at"> & { expires_at:string; location_id:string }; tenant: string };
-async function verifyBinding(client: PoolClient, pilot: IssuancePilot, { binding,tenant }: ScopedRow) {
+export type ScopedRow = { binding: Omit<CandidateBinding,"expires_at"> & { expires_at:string; location_id:string }; tenant: string };
+export async function verifyHostedToursQuotationBinding(client: PoolClient, pilot: IssuancePilot, { binding,tenant }: ScopedRow) {
   const org = await lockOrganization(client,tenant,"read");
   const scope = await revalidateHostedToursCandidate(client,org,pilot,{ ...binding,expires_at:new Date(binding.expires_at) },binding.location_id);
   assertPilotCurrent(pilot);
@@ -156,17 +156,17 @@ export function readHostedToursPackageOffer(headers: Headers, request: unknown, 
       "SELECT * FROM public.read_hosted_tours_package_offer($1,$2,$3,$4,$5,$6,$7)",
       [key.request,key.reference,key.version,...quotationAuthority(client,actor,pilot)],
     );
-    if (!row || !await verifyBinding(client,pilot,row) || !hostedToursQuotationPublicationEnabled()) throw unavailable();
-    const offer = offerSchema.safeParse(row.offer);
+    if (!row || !await verifyHostedToursQuotationBinding(client,pilot,row) || !hostedToursQuotationPublicationEnabled()) throw unavailable();
+    const offer = hostedToursOfferSchema.safeParse(row.offer);
     if (!offer.success || offer.data.validUntil <= new Date()) throw unavailable();
     await assertSessionCurrent();
     return offer.data;
   });
 }
 
-const exceptionInput = z.strictObject({ reference:z.uuid(),version:offerSchema.shape.version,command:z.enum(["release","reject"]) });
+const exceptionInput = z.strictObject({ reference:z.uuid(),version:hostedToursOfferSchema.shape.version,command:z.enum(["release","reject"]) });
 const exceptionResult = z.strictObject({
-  reference:z.uuid(),version:offerSchema.shape.version,validUntil:z.coerce.date(),terms:packageProjection.nullable(),state:z.literal("held"),
+  reference:z.uuid(),version:hostedToursOfferSchema.shape.version,validUntil:z.coerce.date(),terms:packageProjection.nullable(),state:z.literal("held"),
 });
 
 export async function canReviewHostedToursPackages(client: PoolClient, actor: Actor) {
@@ -199,7 +199,7 @@ export function hostedToursPackageExceptions(headers: Headers, input?: unknown) 
     const results = [];
     for (const row of rows) {
       const result = exceptionResult.safeParse(row.result);
-      if (result.success && await verifyBinding(client,pilot,row)) results.push(result.data);
+      if (result.success && await verifyHostedToursQuotationBinding(client,pilot,row)) results.push(result.data);
     }
     if (target && (!results.length || (target.command === "release" && !hostedToursQuotationPublicationEnabled()))) throw unavailable();
     await requirePlatformAccess(client,actor,{ assurance:"recent" });

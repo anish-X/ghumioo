@@ -4,6 +4,7 @@ import Link from "next/link";
 import { AccountPanel, accountRobots } from "@/components/accounts/account-layout";
 import { OpportunityTime } from "@/components/opportunities/details";
 import { MutationForm } from "@/components/accounts/mutation-form";
+import { PrivateLink } from "@/components/authenticated/private-link";
 import { TripReviewLink } from "@/components/quotations/trip-review";
 import { fixtureAcceptanceEnabled, readTripReview } from "@/server/quotations/acceptance";
 import { SelectionSummary } from "@/components/quotations/customer-selection";
@@ -18,6 +19,7 @@ import { placeLabel } from "@/features/travel-requests/draft";
 import { packageConsentNotice, packageOpportunityPolicy, serviceConsentNotice, serviceOpportunityPolicy, testConsentNotice } from "@/features/opportunities/contract";
 import { packageComparisonPath } from "@/features/quotations/package";
 import { hasAcceptedPackage } from "@/server/quotations/package-quotations";
+import { readHostedToursPackageComparison } from "@/server/quotations/hosted-tours-traveller-response";
 import { packageQuotationEnabled } from "@/server/quotations/publication-policy";
 import { comparisonStatusCopy, customerComparisonPath } from "@/features/quotations/customer-comparison";
 import { saveOpportunityConsent } from "@/server/opportunities/actions";
@@ -45,12 +47,14 @@ export default async function TravelRequestPage({ params }: PageProps<"/account/
   const sharing = recordedSharing?.revision === revision ? recordedSharing : null;
   const packageMatching = sharing?.policy === packageOpportunityPolicy;
   const packageQuotes = packageMatching && packageQuotationEnabled();
-  const [comparison, matching, selectionReview, packageAccepted] = await Promise.all([
+  const [comparison, matching, selectionReview, packageAccepted, hostedComparison] = await Promise.all([
     status === "submitted" && !packageMatching && anonymousOfferPilotEnabled()
       ? protectedPage(readCustomerComparison(requestHeaders, id), path) : null,
     status === "submitted" && geographic ? protectedPage(readMatchProgress(requestHeaders, id), path) : [],
     status !== "draft" && !packageMatching && fixtureAcceptanceEnabled() ? protectedPage(readTripReview(requestHeaders,id),path) : null,
     packageQuotes ? hasAcceptedPackage(requestHeaders,id) : false,
+    packageMatching && !packageQuotes && status === "submitted" && sharing?.status === "granted"
+      ? protectedPage(readHostedToursPackageComparison(requestHeaders,id,String(revision)),path) : null,
   ]);
   const sharingPanel = sharing && sharing.revision === revision && <section className="space-y-3 rounded-xl border p-4" aria-labelledby="matching-consent">
     <h2 id="matching-consent" className="text-card-title font-title">Share your travel requirements</h2>
@@ -102,18 +106,26 @@ export default async function TravelRequestPage({ params }: PageProps<"/account/
         </div>
       </section><SelectionSummary summary={comparison.summary} compact /></>}
       {selectionReview && (!comparison || comparison.revision !== revision) && <TripReviewLink request={id} />}
-      {packageMatching && (geographic || packageQuotes) && (sharing?.status === "granted" || (packageQuotes && sharing?.status)) && <section className="space-y-2 rounded-xl border bg-card p-4" aria-labelledby="package-progress">
-        <h2 id="package-progress" className="text-card-title font-title">Complete trip matching</h2>
-        <p className="text-label">{sharing.status === "withdrawn" ? "Sharing withdrawn" : ({
+      {packageMatching && (sharing?.status === "granted" || (packageQuotes && sharing?.status) ||
+        (!packageQuotes && status === "submitted")) && <section className="space-y-2 rounded-xl border bg-card p-4" aria-labelledby="package-progress">
+        <h2 id="package-progress" className="text-card-title font-title">{geographic || packageQuotes ? "Complete trip matching" : "Package quotations"}</h2>
+        {(geographic || packageQuotes) && <p className="text-label">{sharing.status === "withdrawn" ? "Sharing withdrawn" : ({
           queued: "Matching queued", matching: "Matching in progress", matched: "Test matching completed",
           shadow_complete: "Test coverage checked", location_required: "Update the trip start and service localities before matching.",
           no_match: "No qualified test provider covered the complete request.", expired: "Matching window closed",
           failed: "Matching needs review", suppressed: "Matching closed",
-        } as Record<string,string>)[matching[0]?.status ?? ""] ?? "Matching status unavailable"}</p>
+        } as Record<string,string>)[matching[0]?.status ?? ""] ?? "Matching status unavailable"}</p>}
         {packageQuotes ? <Button asChild variant="outline" className="min-h-touch">
           <a href={packageComparisonPath(id)}>{packageAccepted ? "View accepted terms" : sharing.status === "withdrawn" ? "View quotation history" : "Compare package quotations"}</a>
-        </Button> : <p className="text-label text-muted-foreground">Package quotations are unavailable.</p>}
-        <Link href={path} className="focus-ring inline-flex min-h-11 items-center text-label font-semibold text-link">Refresh progress</Link>
+        </Button> : hostedComparison ? <div className="space-y-2">
+          <p className="text-label">{hostedComparison.offers.length
+            ? `${hostedComparison.offers.length} current ${hostedComparison.offers.length === 1 ? "package offer" : "package offers"}`
+            : "No complete package offer is currently available."}</p>
+          <Button asChild variant="outline" className="min-h-touch">
+            <PrivateLink href={`${packageComparisonPath(id)}?revision=${hostedComparison.revision}`}>Compare package quotations</PrivateLink>
+          </Button>
+        </div> : <p className="text-label text-muted-foreground">Package quotations are unavailable.</p>}
+        {(geographic || packageQuotes) && <Link href={path} className="focus-ring inline-flex min-h-11 items-center text-label font-semibold text-link">Refresh progress</Link>}
       </section>}
       {!packageMatching && geographic && status !== "draft" && <MatchingProgress rows={matching} lines={comparison?.lines} services={draft.services} choices={selectionReview?.choices} path={path} cancelled={status === "cancelled"} />}
       {!packageAccepted && canReplace && <section className="space-y-2" aria-labelledby="request-revision">

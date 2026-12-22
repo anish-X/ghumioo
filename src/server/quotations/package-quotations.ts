@@ -17,6 +17,7 @@ import { submissionAuthority } from "./automatic-publication";
 import { packageAward, packageResponse, packageSelection } from "./package-decision-state";
 import { quotationStaff } from "./oversight";
 import { hostedToursPackageQuotation, hostedToursQuotationPilot, writeHostedToursPackageQuotation } from "./hosted-tours-package";
+import { readSupplierHostedToursResponse } from "./hosted-tours-traveller-response";
 import { packageQuotationEnabled } from "./publication-policy";
 
 const keys = { organizationId: z.uuid(), opportunityId: z.uuid() };
@@ -80,8 +81,12 @@ export function readPackageQuotation(headers: Headers, organizationId: string, o
       const org = await packageSupplier(client,actor.id,keysInput.organizationId);
       const result = await hostedToursPackageQuotation(client,actor,org,pilot,keysInput.opportunityId);
       if (!result) throw unavailable();
+      const latest = result.quote.versions[0];
+      const pilotResponse = latest?.published
+        ? await readSupplierHostedToursResponse(client,actor,pilot,org.id,keysInput.opportunityId,latest.version)
+        : null;
       await assertSessionCurrent();
-      return result.quote;
+      return { ...result.quote,pilotResponse };
     }
     const { rowCount } = await client.query(
       "SELECT 1 FROM supplier_opportunity WHERE (id,organization_id,policy_version)=($1,$2,$3)",

@@ -373,3 +373,11 @@ GRANT EXECUTE ON FUNCTION public.read_hosted_tours_package_quotation(uuid,uuid,t
   public.hosted_tours_quote_exception_actor(text,integer),
   public.hosted_tours_package_exception(uuid,integer,text,text,integer,text,text,boolean) TO :"runtime_role";
 \endif
+
+SELECT to_regclass('public.hosted_tours_package_response_request') IS NOT NULL AS hosted_tours_traveller_response_schema \gset
+\if :hosted_tours_traveller_response_schema
+REVOKE ALL ON public.hosted_tours_package_response_request, public.hosted_tours_package_response_outcome FROM :"runtime_role";
+GRANT EXECUTE ON FUNCTION public.discover_hosted_tours_package_offers(uuid,integer,text,text,integer,text),
+  public.traveller_hosted_tours_package_response(uuid,integer,uuid,integer,text,text,integer,text,text),
+  public.supplier_hosted_tours_package_response(uuid,uuid,integer,text,text,integer,text,text,jsonb) TO :"runtime_role";
+\endif
