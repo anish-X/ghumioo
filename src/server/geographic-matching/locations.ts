@@ -23,7 +23,7 @@ import { requireVerifiedContacts } from "@/server/auth/contact-authorization";
 import { audit } from "@/server/database/audit";
 import { requireOpportunityOrigin } from "@/server/opportunities/policy";
 import { unavailable } from "@/server/opportunities/requests";
-import { organizationContext, organizationId, parse } from "@/server/organizations/policy";
+import { lockOrganization, organizationContext, organizationId, parse } from "@/server/organizations/policy";
 import { geographicMode, geographicVerificationEnabled } from "./policy";
 
 const NON_GEOGRAPHIC_MAX_SHIFT_METRES = 100;
@@ -1007,6 +1007,9 @@ export async function reviewSupplierBranch(headers: Headers, rawInput: unknown) 
     if (!targetMeta) throw unavailable();
 
     await requireLocationVerificationOperator(client, actor, "recent", targetMeta.organization_id);
+    // Issuance and supplier reads hold a shared organization lock while
+    // selecting the current nearest branch, including pending approvals.
+    await lockOrganization(client, targetMeta.organization_id, "write");
 
     const { rows: siblings } = await client.query<{
       id: string;

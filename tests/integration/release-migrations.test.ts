@@ -43,7 +43,7 @@ test("fresh schema has the exact ordered migration ledger and restricted runtime
   const owner = new Pool({ connectionString: isolatedTestDatabase(process.env.TEST_MIGRATION_DATABASE_URL).href });
   const runtime = new Pool({ connectionString: isolatedTestDatabase(process.env.TEST_DATABASE_URL).href });
   try {
-    expect(migrationNames.map(name => name.slice(0, 3))).toEqual(Array.from({ length: 47 }, (_, index) =>
+    expect(migrationNames.map(name => name.slice(0, 3))).toEqual(Array.from({ length: 48 }, (_, index) =>
       String(index + 1).padStart(3, "0")));
     expect(await ledger(owner)).toEqual(migrationNames);
     await checkRuntime(runtime);
@@ -70,6 +70,14 @@ test("fresh schema has the exact ordered migration ledger and restricted runtime
       row_security_active('public.geographic_match_candidate') AS candidates_protected`);
     expect(matching.rows).toEqual([{ grants: false, provision: false, revoke: false, admit: true,
       claim: true, finish: true, jobs_protected: true, candidates_protected: true }]);
+    const issuance = await runtime.query(`SELECT
+      has_table_privilege(current_user,'hosted_tours_issuance_grant','SELECT') AS grants,
+      has_function_privilege(current_user,'public.provision_hosted_tours_issuance_grant(integer,text)','EXECUTE') AS provision,
+      has_function_privilege(current_user,'public.revoke_hosted_tours_issuance_grant(integer,text)','EXECUTE') AS revoke,
+      has_function_privilege(current_user,'public.issue_hosted_tours_opportunity(uuid,integer,uuid,uuid,uuid,uuid,integer,text,text,integer,text)','EXECUTE') AS issue,
+      has_function_privilege(current_user,'public.read_hosted_tours_opportunities(uuid,uuid,text,text,integer,text)','EXECUTE') AS recipient_read,
+      row_security_active('public.supplier_opportunity') AS opportunities_protected`);
+    expect(issuance.rows).toEqual([{ grants: false, provision: false, revoke: false, issue: true, recipient_read: true, opportunities_protected: true }]);
   } finally {
     await Promise.all([owner.end(), runtime.end()]);
   }

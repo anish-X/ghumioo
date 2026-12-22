@@ -6,17 +6,20 @@ import { opportunitiesPath } from "@/features/opportunities/contract";
 import { activeMatchingRuntime } from "@/server/geographic-matching/policy";
 import { protectedPage } from "@/server/auth/protected-page";
 import { readSupplierActivity } from "@/server/opportunities/supplier";
+import { hostedToursIssuancePilot } from "@/server/opportunities/hosted-tours-issuance";
 
 export const metadata: Metadata = { title: "Supplier opportunities · Ghumioo", robots: accountRobots };
 
 export default async function Opportunities({ params, searchParams }: PageProps<"/supplier/[id]/requests/customer">) {
   const [{ id }, query, requestHeaders] = await Promise.all([params, searchParams, headers()]);
   const path = opportunitiesPath(id);
-  const { rows, available, checkedAt } = await protectedPage(readSupplierActivity(requestHeaders, id), path);
+  const { rows, available, checkedAt } = await protectedPage(readSupplierActivity(requestHeaders, id, "opportunities"), path);
   return <section className="min-w-0 space-y-4">
     <header className="space-y-1">
       <h1 className="text-title font-bold tracking-tight">Opportunities</h1>
-      <p className="text-label text-muted-foreground">Review shared trip requests and prepare quotations for the services you can provide.</p>
+      <p className="text-label text-muted-foreground">{hostedToursIssuancePilot()
+        ? "Review trip requirements shared with your organization."
+        : "Review shared trip requests and prepare quotations for the services you can provide."}</p>
     </header>
     {available
       ? <SupplierActivityQueue organizationId={id} rows={rows} query={query} mode="opportunities" path={path} now={checkedAt} geographic={Boolean(activeMatchingRuntime())} />

@@ -119,7 +119,7 @@ export function SupplierActivityQueue({ organizationId, rows, query, mode, path,
             </tr>
           </thead>
           <tbody className="grid min-w-0 divide-y min-[720px]:table-row-group">
-            {pageRows.map(({ id, projection, matchingLocation, expiresAt, quotation, unread, automatic, isPackage, packageDecision }) => {
+            {pageRows.map(({ id, projection, matchingLocation, expiresAt, quotation, unread, automatic, isPackage, packageDecision, readOnly }) => {
               const service = isPackage ? "Complete trip package" : opportunityCategoryName(projection.category);
               const place = projection.destinations.map((destination) => destinationOption(destination).label).join(", ");
               const latest = quotation?.latest;
@@ -148,19 +148,19 @@ export function SupplierActivityQueue({ organizationId, rows, query, mode, path,
                     {latest && <OpportunityStatus status={latest.status} />}
                     {packageDecision && <p className="text-label font-semibold">{packageDecision}</p>}
                     {quotation?.hasDraft && <OpportunityStatus status={latest ? "Revision draft" : "Draft"} />}
-                    {!quotation && <span className="text-label text-muted-foreground">No quotation</span>}
+                    {!quotation && <span className="text-label text-muted-foreground">{readOnly ? "Quoting closed" : "No quotation"}</span>}
                   </div>
                 </td>
                 <td className="min-w-0 min-[720px]:p-3 min-[720px]:pr-4">
                   <div className="flex flex-wrap gap-2 min-[720px]:flex-col min-[720px]:items-start">
                     {!isQuotations && <Button asChild variant="outline" size="sm" className="min-h-touch px-3">
-                      <PrivateLink href={`${opportunitiesPath(organizationId)}/${id}`} aria-label={`View opportunity for ${service} in ${place}`}>View opportunity</PrivateLink>
+                      <PrivateLink fullPage={readOnly} href={`${opportunitiesPath(organizationId)}/${id}`} aria-label={`View opportunity for ${service} in ${place}`}>View opportunity</PrivateLink>
                     </Button>}
-                    <Button asChild variant={isQuotations ? "outline" : "secondary"} size="sm" className="min-h-touch px-3">
+                    {!readOnly && <Button asChild variant={isQuotations ? "outline" : "secondary"} size="sm" className="min-h-touch px-3">
                       <PrivateLink href={quotationPath(organizationId, id)}>
                         {isQuotations ? quotation?.hasDraft ? "Edit draft" : "View quotation and history" : isPackage ? "Open package quotation" : "Open quotation"}
                       </PrivateLink>
-                    </Button>
+                    </Button>}
                   </div>
                 </td>
               </tr>;

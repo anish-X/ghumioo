@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { AccountPanel, accountRobots } from "@/components/accounts/account-layout";
+import { PrivateLink } from "@/components/authenticated/private-link";
 import { OpportunityTime, ProjectedService, opportunityCategoryName } from "@/components/opportunities/details";
 import { PackageRequirements } from "@/components/quotations/package-terms";
 import { readPackageQuotation } from "@/server/quotations/package-quotations";
@@ -10,6 +11,7 @@ import { quotationPath } from "@/features/quotations/contract";
 import { opportunitiesPath } from "@/features/opportunities/contract";
 import { protectedPage } from "@/server/auth/protected-page";
 import { readSupplierOpportunity } from "@/server/opportunities/supplier";
+import { readHostedToursSupplierOpportunity } from "@/server/opportunities/hosted-tours-issuance";
 
 export const metadata: Metadata = { title: "Travel opportunity · Ghumioo", robots: accountRobots };
 
@@ -17,6 +19,15 @@ export default async function Opportunity({ params }: PageProps<"/supplier/[id]/
   const { id, opportunityId } = await params;
   const path = opportunitiesPath(id);
   const request = await headers();
+  const issued = await protectedPage(readHostedToursSupplierOpportunity(request,id,opportunityId), `${path}/${opportunityId}`);
+  if (issued) return <AccountPanel title="Complete trip opportunity" intro="Quotation submission is closed for this opportunity.">
+    <PrivateLink fullPage href={path} className="focus-ring inline-flex min-h-11 items-center text-label font-semibold text-link">Back to opportunities</PrivateLink>
+    <section className="space-y-4 rounded-xl border bg-card p-4 sm:p-5" aria-labelledby="package-itinerary">
+      <h2 id="package-itinerary" className="text-card-title font-title">Requested itinerary</h2>
+      <PackageRequirements trip={issued.package} />
+      <p className="text-label text-muted-foreground">Opportunity closes <OpportunityTime date={issued.expiresAt} /></p>
+    </section>
+  </AccountPanel>;
   const packageQuote = await protectedPage(Promise.resolve(readPackageQuotation(request,id,opportunityId)),`${path}/${opportunityId}`);
   if (packageQuote) return <AccountPanel title="Complete trip opportunity" intro="Isolated test opportunity">
     <Link href={path} prefetch={false} className="focus-ring inline-flex min-h-11 items-center text-label font-semibold text-link">Back to opportunities</Link>

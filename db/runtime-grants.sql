@@ -352,3 +352,13 @@ GRANT EXECUTE ON FUNCTION public.admit_hosted_tours_match(uuid,integer,text,text
   public.finish_hosted_tours_match(uuid,uuid,text,integer,text,jsonb),
   public.fail_hosted_tours_match(uuid,uuid) TO :"runtime_role";
 \endif
+
+SELECT to_regclass('public.hosted_tours_issuance_grant') IS NOT NULL AS hosted_tours_issuance_schema \gset
+\if :hosted_tours_issuance_schema
+REVOKE ALL ON public.hosted_tours_issuance_grant FROM :"runtime_role";
+REVOKE EXECUTE ON FUNCTION public.provision_hosted_tours_issuance_grant(integer,text),
+  public.revoke_hosted_tours_issuance_grant(integer,text) FROM :"runtime_role";
+GRANT EXECUTE ON FUNCTION public.inspect_hosted_tours_issuance(uuid,uuid,uuid,text,text,integer,text),
+  public.issue_hosted_tours_opportunity(uuid,integer,uuid,uuid,uuid,uuid,integer,text,text,integer,text),
+  public.read_hosted_tours_opportunities(uuid,uuid,text,text,integer,text) TO :"runtime_role";
+\endif
