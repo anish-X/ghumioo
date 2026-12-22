@@ -1512,3 +1512,191 @@ Reused L5.12 evidence applies only to unchanged paths and prerequisites. New Pos
 - `tests/support/hosted-tours-issuance.ts`
 
 All 22 local criteria and the added migration and privilege checks passed. The only outstanding L5 work relevant to release is the separately deferred external delivery invocation-ordering fix. Applicable L6 release prerequisites remain independent review, production key custody, approved hosted migration and fallback rehearsals, compatible serving and worker artifacts, genuine independently reviewed geographic and supplier evidence, verified participants, designated operators and staffed support. The deferred L5.6 invocation-ordering defect and independent provider qualification continue to gate external email and SMS. Hosted activation remains closed. The final source checksum inventory is `.local-development/l513-evidence/source-manifest.sha256`.
+## Phase L6 · Regression and launch hardening
+
+**22 December 2026, Nepal time. GO for L6 local owner acceptance after the authorized CI schema assertion reconciliation.** The public informational marketplace, account and operator gates, synthetic catalogue workflow and controlled nonbinding Tours journey passed the targeted functional regression. The initial NO-GO arose from the stale CI assertion against the approved migration-049 quotation exception grant. Owner-authorized test reconciliation and the affected regression reruns have resolved that local requirement.
+
+### Candidate and opening checkpoint
+
+| Checkpoint | Branch and HEAD | Git tree | Worktree and index |
+| --- | --- | --- | --- |
+| Opening | `main` at `38085c4b8102c1f0d8849c09be1e03a7929ba6e2` | `095259c3dda2903d29fadfafa4de5d1a4855b230` | Clean worktree and empty index |
+| Initial regression close and reconciliation intake | `main` at `38085c4b8102c1f0d8849c09be1e03a7929ba6e2` | `095259c3dda2903d29fadfafa4de5d1a4855b230` | This recovery tracker was the sole uncommitted tracked path. Empty index |
+| Final reconciled candidate | `main` at `38085c4b8102c1f0d8849c09be1e03a7929ba6e2` | `095259c3dda2903d29fadfafa4de5d1a4855b230` | Recovery tracker and the reconciled foundation test are uncommitted. Empty index |
+
+Migration tip at both checkpoints is `050_hosted_tours_traveller_quotation_response.sql`. The opening checkpoint matches the supplied Phase L6 brief and the accepted L5.13 predecessor chain. The supplied brief provides the Phase L6 roadmap scope. The repository's root constitution, product requirements, route map, recovery dispositions and applicable operator, migration, quotation and notification contracts govern this verification. No separately titled L6 roadmap was located in the repository.
+
+The frozen acceptance plan is in `.local-development/l6-evidence/acceptance-plan.md`. It was recorded before executing the matrix. All evidence below is relative to that ignored local directory unless otherwise indicated. The integrated rehearsal uses synthetic accounts, independently seeded review and geography records, distinct disposable runtime and migration roles, local non-sending profiles and the existing canonical-host loopback proxy.
+
+### Production artifact identity
+
+| Item | Verified result |
+| --- | --- |
+| Retained production build | `AcrApr8DWr0cpZ4AsQeml`, Next.js 16.4.6 production-mode Webpack |
+| Artifact checksums | All 722 verified in `build-verification.log` against the accepted L5.13 manifest. Manifest SHA-256 `8c7b83b75cd176b35803bb7b15a6dc8bcb4224861c649e357ec260e83f1b5df8` |
+| Source parity | All 767 tracked application, public asset, database, script, test and copied build configuration paths matched the retained isolated candidate byte for byte at intake. Final reconciliation compared all 767 again and identified exactly one test-file difference. All 16 accepted L5.13 source digests matched at intake. See `source-build-parity.log`, `l513-source-reuse.log` and `candidate-source.sha256` |
+| Build location | `/tmp/ghumioo-l513-local/candidate/.next`. Serving and browser tests used this production artifact and its linked installed dependencies. All category landings and category results are dynamically rendered by the existing category route. |
+| Historical fallback builds | L5.11 `IZKWd_ztyBIn6UhOSOrxQ` verified all 636 checksums, and L5.12 `pxncPylTL3wdrSIHYUyTv` verified all 552 checksums. See `fallback-l511.log` and `fallback-l512.log`. Accepted L5.13 live migration-050 fallback behavior remains applicable. |
+
+The production inputs have no L6 changes. The exact existing build and its accepted production build log are reused. The local Node version is 26.8.2. The installed pnpm executable reported 12.15.0 because its engine-store lock could not be opened in the sandbox. The package manifest pins pnpm 12.29.0. New verification invoked the existing installed Next.js, TypeScript, ESLint, Vitest and Playwright directly. CI's pinned dependency installation and network-dependent scans remain release prerequisites.
+
+### Complete local acceptance matrix
+
+| ID | Acceptance criterion | Status and evidence |
+| --- | --- | --- |
+| A1 | Homepage, approved navigation and all fourteen canonical category landings | **Passed.** New production-mode Chromium smoke covers all 14 category landing and results URLs, the desktop keyboard navigation and phone touchscreen navigation. All 28 public browser cases passed. `public.log` |
+| A2 | Search, destinations and representative canonical detail journeys | **Passed.** New browser checks cover search suggestions and free text, destination cards and directory, history and filtering, canonical listing links, stale slug redirect and invalid listing 404. The supplier stay and ticket scenario follows new supplier cards to the canonical detail from category, search and destination. `public.log`, `foundation.log` |
+| A3 | Sample/genuine boundaries, inactive and unavailable inventory, truthful rates, booking and support claims | **Passed for the informational and synthetic catalogue scope.** The public homepage labels example inventory, the Tour estimate uses the selected participant quantity with invalid-date feedback, and the planner states live availability and booking are unavailable. Supplier details state that online booking is unavailable, sample collections remain separately labelled, and unavailable queries, suspension, withdrawal and publication closure remove the supplier inventory. Help describes browsing, sample rates and future booking. Across 57 public route/viewport checks there were zero matching immediate commercial action controls. Genuine inventory and staffed support evidence remain hosted prerequisites. `public-layout.log`, `public.log`, `foundation.log` |
+| B1 | Sign-in, safe returns, independent email/mobile gates and limited accounts | **Passed for functional security.** Six contact Chromium scenarios and 11 PostgreSQL contact cases passed, including email/mobile separation, legacy drafts, blocked submission, number correction, OTP replay and abuse controls. The 41 auth-return unit cases and 12 foundation authentication/tenant cases also passed. The complete 13-case foundation suite passed after reconciliation, including the original safe return-path assertions. `unit.log`, `foundation.log`, `integration.log`, `ci-reconciliation/foundation-suite.log` |
+| B2 | Operator TOTP-only, current/recent assurance, recovery and insufficient assurance | **Passed.** Six PostgreSQL operator-security cases and the Chromium authenticator enrollment/suspension/reinstatement journey passed. The contact-browser operator test verifies SMS cannot replace TOTP. Recovery, replay, WebAuthn denial, freshness and tenant controls have new service-level coverage. Accepted L2.3 recovery and historical fallback evidence reused for key rotation and custody behavior. `integration.log`, `foundation.log` |
+| C1 | Eligible supplier through independent review to correct catalogue visibility | **Passed using synthetic supplier records.** All eight onboarding cases passed, including independent approval and denied self-review. The browser exercised supplier draft, revision submission, correction, independent operator approval, public discovery and withdrawal. Three catalogue tests covered publication across all 14 categories, lifecycle and bounded results. `integration.log`, `foundation.log` |
+| C2 | Tenant isolation, current approved revision, suspension, withdrawal and expiry | **Passed.** New catalogue, onboarding, contact-verification and operator tests cover exact revision, lost eligibility and expired/suspended/withdrawn inventory, operator and tenant restrictions. Supplier Chromium verifies hidden cards across discovery and direct 404 during closure, suspension and withdrawal. `integration.log`, `foundation.log` |
+| D1 | Verified traveller, trip-start anchor, current revision and sharing consent | **Passed.** One synthetic dual-verified traveller signed in through Better Auth. The existing request create, save, submit and operator scope services materialized a fixed-date Tours plus Transport request with the reviewed Kathmandu trip-start reference and exact consent revision. The separate empty comparison control used the same intake boundary. The closed-planner Chromium run exercised draft creation, required start, keyboard/touch and absence of submission/consent controls. Accepted L5.1–L5.10 browser and authorization evidence reused for active intake and geographic review details. `tours.log`, `tours-persistence.log`, `foundation.log` |
+| D2 | Complete-itinerary candidate matching and explicit eligible supplier issuance | **Passed.** On the same request, the existing designated-operator admission and candidate worker completed a shadow candidate job, then explicit issuance created two opportunities for independently qualified synthetic suppliers. The database census joins both outcomes through the exact job, operating branch candidate, opportunity, consent and owner bindings. Accepted L5.10 and L5.11 negative and genuine overlapping transaction evidence reused for candidate-only behavior, ineligible suppliers, retry and revocation ordering. `tours.log`, `tours-persistence.log` |
+| D3 | Supplier authoring, immutable publication, anonymous comparison and exact version | **Passed.** Each supplier entered their own opportunity list, opened the package composer, authored total and availability for both requested services, reviewed and submitted through Chromium. The traveller opened comparison from request detail, saw two offers, and followed canonical exact version 1 from desktop, tablet and phone. Fresh HTML, RSC and action responses were checked for protected synthetic values. Accepted L5.12/13 PostgreSQL evidence reused for publication immutability, held offers, exact version and corruption denial. `tours.log`, `tours-chromium/` |
+| D4 | Nonbinding follow-up, conditional date reconfirmation and authorized outcome visibility | **Passed.** One fixed-date request had a conditional offer and a confirmed offer. The owner requested reconfirmation of the first and follow-up on the second. The correct supplier confirmed the frozen dates for both service lines and the second supplier acknowledged follow-up. The other supplier's direct route exposed no acknowledgement control. The traveller saw both outcomes on refresh. Four displayed date endpoints matched the fixed departure date. Accepted L5.13 flexible-date invalid/valid browser and PostgreSQL evidence reused for that separate scheduling case. `tours.log`, `tours-persistence.log` |
+| D5 | No binding acceptance, reservation, payment, fulfilment or identity release | **Passed in the synthetic pilot.** Exactly two response requests, two outcomes, two request audits and two outcome audits bound one request, two suppliers and two published immutable versions. Fixture selection, reconfirmation, acceptance and checkout tables remained empty. Protected identities, contacts, budget, private notes and pickup were absent from tested anonymous HTML/RSC/action payloads. No acceptance, booking or payment control appeared on the response page. Existing L5.13 projection and privilege evidence applies. `tours.log`, `tours-persistence.log` |
+| E1 | Default closure, direct-route and mutation denial, invalid capability combinations | **Passed.** New closed-planner Chromium, a second local runtime of the same build with the pilot and downstream switches closed, owner history access, direct comparison/detail denial and direct response mutation denial. Thirty hosted-pilot unit cases and 54 foundation-configuration cases passed, including invalid profiles/combinations. The live comparison grant was revoked and the next access showed generic unavailable state. `foundation.log`, `tours.log`, `unit.log` |
+| E2 | Expiry, withdrawal, supersession, revoked grant/generation and stale-state behavior | **Passed within the accepted scope.** New catalogue denial and comparison revocation checks passed. Reused L5.11–L5.13 overlapping transaction evidence covers issuance versus withdrawal/replacement, opportunity/pilot revocation, superseded/withdrawn/expired offers, direct restricted SQL replay, observed lock waits, audit rollback and exact response ordering. The underlying source matches the previously accepted checks. No additional concurrency guarantee is asserted. |
+| E3 | Non-sending worker failure, retry, recovery, zero external delivery | **Passed for the closed/in-app-only pilot.** Four new focused PostgreSQL cases cover simulated retry/backoff/exhaustion, ambiguous quarantine, overlapping workers, pre/post-dispatch recovery and both modern and legacy L5.7 closure. The integrated run independently denied the worker before adapter dispatch with zero email and SMS calls. All tested notification intent, job, attempt, simulated ledger and legacy delivery tables remained empty. Independent account mail and OTP used the loopback catcher and simulated provider in the fixture tests. External invocation remains blocked under L5.6. `worker.log`, `tours.log`, `tours-persistence.log` |
+| F1 | Migrations 001–050, least privilege, restricted/fixture ledgers and historical fallback | **Passed.** Fresh fixture databases migrated through 050 and used runtime grants. Four new migration tests passed, including 040 restricted upgrade and absent fixture migrations, historical account preservation, foreign-key and runtime grant denial. The integrated ledger had 48 migrations ending in 050 and zero 041/042 entries. Accepted L5.13 fresh and 049→050 restricted upgrade/replay, fixture ledger and live old-build compatibility evidence reused. Both fallback manifests reverified. `integration.log`, `migrate-*.log`, `tours-persistence.log`, `fallback-l51*.log` |
+| F2 | Responsive and accessible layouts, keyboard and touch | **Passed in representative states.** New checks at 1440×900, 768×1024 and 390×844 include 57 public route/viewport checks with zero horizontal overflow, 21 public WCAG 2.1 AA axe scans with zero findings, and 12 controlled quotation state captures with axe and width checks. Account, operator, closed planner and supplier journeys include their existing axe and interaction assertions. Visual review details below. `public-layout.log`, `foundation.log`, `tours.log` |
+| F3 | TypeScript, applicable ESLint, Git validation and production build | **Passed.** New route type generation, TypeScript without emit, whole-repository ESLint, Git connectivity and whitespace validation passed. The exact retained build was verified and exercised. `types.log`, `eslint.log`, `git-fsck.log`, `build-verification.log` |
+| F4 | Local CI contract and applicable selectors | **Passed after reconciliation.** The workflow parsed, checkout/setup actions are pinned, all eight unit and six integration selectors exist and the shell harness passes syntax validation. All selected units passed. The initial CI-selected integration result was 41/42, and the combined regression was 55/56. A fresh focused assertion run and the complete foundation suite passed after the owner-approved strict schema and privilege reconciliation. All 42 CI-selected integration cases and all 56 cases in the combined scope now have passing evidence across the retained and new runs. The local runner used PostgreSQL 18.6, and CI specifies 16. Remote advisory/secret scans and remote branch enforcement remain unverified. `ci-contract.log`, `unit.log`, `integration.log`, `ci-reconciliation/assertion.log`, `ci-reconciliation/foundation-suite.log`, `ci-reconciliation/release-privileges.log` |
+| R | Final checkpoint, evidence, disposition and release boundaries | **Recorded and passed.** Two tracked review paths, verified source/build identities, resolved local CI requirement, exact test diff and outstanding hosted prerequisites are recorded for owner review. |
+
+### Reused and new verification totals
+
+The new unit run passed 196 tests in 11 files. The initial combined integration run passed 55 of 56 tests in eight files. The authorized final reconciliation resolved the sole failure with a passing isolated assertion and a 13/13 foundation rerun. Reconciled evidence covers 56/56 cases across the original and new runs. A separate focused notification/worker run passed four cases with 31 unrelated cases skipped by the selected filter. The public smoke passed 28 browser tests and the foundation browser run passed nine. The added integrated controlled Tours rehearsal passed on the restricted ledger. No historical full-suite rerun or redundant production build was necessary.
+
+The accepted L5.13 matrix, including restricted and fixture migrations, 10 response tests, 10 supplier tests, 26 fixture/migration tests, two fixture browser journeys, the live historical fallback exercise and concurrency observations, remains applicable under the verified source and build identities. L5.7 worker boundary evidence was reinforced by the new focused tests. L2.3 key recovery and L5.8–L5.11 admission, geographic scope and candidate/issuance evidence were reused for their unchanged contracts.
+
+### Visual and interaction review
+
+The new public captures and historical Ghumioo same-role captures were compared at corresponding 1440, 768 and 390 widths. The archived audit images record an earlier presentation milestone. Inherited differences include the current compact category navigation, revised illustrated travel-idea cards, current search controls and category-specific mobile layouts. These already exist in the verified opening source. The current homepage, Attractions, Tours, destination, search, example detail and Help captures show the established white-first photography-led hierarchy, with cards and controls adapting to narrower widths. No new visual adaptation was introduced.
+
+The new private quotation captures were compared with the accepted L5.13 comparison and exact-detail captures. The desktop and phone viewport sizes match. The earlier tablet reference uses 820 CSS pixels and the new tablet run uses 768. Card hierarchy, whole-package pricing, stacked mobile layout, exact-version controls and visible outcome states are consistent. The new fixed-date terms account for differences in date text. The reviewing operator, supplier listing details and closed planner use the existing account layout. Representative captured supplier details and closed planner were visually inspected. The browser scripts verified navigation through normal user links, focus, touch, denied states and overflow. Relevant captures and inspection sheets are `public-captures/`, `public-visual-review.jpg`, `secondary-visual-review.jpg`, `foundation-browser/`, `foundation-visual-review.jpg`, `tours-chromium/`, `quotation-baseline-review.jpg` and `outcome-visual-review.jpg`. The public visual comparison is based on saved Ghumioo evidence, and the quotation comparison uses the accepted local L5.13 baseline.
+
+### Demonstrated defect and correction boundary
+
+The exact mandatory CI failure is `tests/integration/marketplace-foundation.test.ts`, test **revalidates travel return context and limits the commercial schema to synthetic checkout**. The final assertion queries any table whose name matches `quote|payment|booking|checkout|settlement|refund`. It expects the six pre-existing checkout-related tables. Migration 049 added the separately approved `hosted_tours_quote_exception_grant` table, so the exact observed list contains seven tables. The independent catalogue query reproduced that list. The extra table stores generation-bound operator exception authority, with no commercial transaction columns. All seven checked effective runtime table privileges were denied. The new controlled pilot census also confirms zero commercial writes. See `integration.log` and `ci-schema-diagnosis.log`.
+
+This is a demonstrated incompatibility between the committed CI assertion and the accepted 049 schema. The owner brief explicitly forbids altering assertions to obtain passing results. The failing assertion and production implementation were preserved at the initial NO-GO. The owner subsequently authorized the test-only reconciliation recorded below. The corrected exact inventory and additional privilege assertions passed. The production implementation and its existing authorization contract remain the accepted candidate.
+
+During new evidence generation, the sandbox initially denied the PostgreSQL loopback listener. Scoped local execution recovered successfully. The first two versions of the new Tours harness incorrectly expected a three-day endpoint and then two matching time elements on a fixed-date itinerary. The existing contract renders the same fixed start/end date for each of its two services, giving four elements. A third run exposed a synchronous closed-capability exception in the harness's asynchronous rejection check. Those local evidence-harness observations were corrected and the complete fresh run passed. The earlier logs remain available. No existing tracked test assertion, application source, migration or configuration was changed.
+
+### Outstanding local requirement and owner disposition
+
+All applicable mandatory L6 local criteria have passing evidence after the authorized test reconciliation. No new critical runtime security, privacy or integrity defect was demonstrated in the authorized scope. **GO for L6 local owner acceptance.** The verified build qualifies for subsequent owner-authorized L7 release rehearsal of the informational marketplace fallback and the controlled in-app nonbinding Tours pilot. Hosted release prerequisites and the L5.6 external-delivery limitation below remain mandatory for their applicable release scopes. L7 awaits separate owner authorization.
+
+### Separate hosted release prerequisites
+
+- Independent GitHub review, applicable CI enforcement and verified branch protection, including disposition of the previously recorded ruleset 29991046 issue. Complete the pinned Node/pnpm clean install, advisory and secret scans on the authorized release environment.
+- Production database owner credential recovery, verified real ledger and least-privilege grants, independent TOTP key custody and restore, authorized hosted migration, recovery-point and fallback rehearsals.
+- Identify the compatible serving and worker artifacts, exclude incompatible active processes, and retain the restricted fallback and closed commercial capabilities throughout the release procedure.
+- Genuine independently reviewed supplier businesses, operating branches and exact trip-start geographic references, complete eligible itinerary coverage, verified genuine participants, designated operators, approved pilot generation and staffed support.
+- Explicit owner authorization for each hosted action and capability activation. Reservations, payments, fulfilment, disclosure and agency procurement remain outside the L6 launch scope.
+
+### Separate external-delivery limitation
+
+The accepted L5.6 unobserved PostgreSQL lock-loss invocation-ordering defect remains unresolved. L5.7 in-app-only closure and the new zero-invocation results support the controlled pilot boundary with external request-derived email and SMS closed. A separate owner-authorized durable invocation-fencing correction and independent provider qualification are required before any external delivery scope can qualify. The local non-sending profile performed no external provider call.
+
+### Changed-path inventory and closeout
+
+The exact tracked review paths are `docs/RECOVERY_PROGRESS.md` and `tests/integration/marketplace-foundation.test.ts`. The original regression run and final reconciliation evidence are retained under the ignored `.local-development/l6-evidence/` directory. Production source, migration ledger 001–050 and the CI workflow retain the opening Git tree. The initial and reconciliation disposable PostgreSQL servers both recorded zero active test sessions and stopped successfully. No commit, push, merge, deployment or hosted activation was performed.
+
+### Final CI schema assertion reconciliation
+
+The owner authorized a test-only correction following the initial L6 NO-GO. Intake confirmed the same HEAD and tree, migration 050, an empty index and only the recovery tracker modified. The failed test was the original `marketplace-foundation.test.ts` schema inventory assertion. Its safe-return checks had already passed.
+
+Migration 049 defines the grant table with seven columns, a composite generation/operator primary key, foreign keys to pilot authority and user, and a nonnegative authorization generation. It revokes PUBLIC access. The runtime grants script independently revokes direct access and permits the two designated exception functions to execute. The accepted authorization contract requires a current session, exact generation and operator grant, verified active account, independent recent TOTP, no recovery assurance, no active supplier affiliation, and the exact held, live quotation version. Release also rechecks publication authority, expiry and the immutable source. See [migration 049](../db/migrations/049_hosted_tours_package_quotation.sql#L165), [exception authorization](../db/migrations/049_hosted_tours_package_quotation.sql#L564) and [runtime grants](../db/runtime-grants.sql#L366).
+
+Fresh preflight queries verified both the 50-entry fixture ledger and 48-entry restricted ledger through migration 050. Both tables have the approved shape and owner, and no nonowner table or column ACL entries. Every effective runtime table privilege was false, including PostgreSQL 18's MAINTAIN privilege. The runtime had no effective column privilege or owner-role membership. Only the migration owner and runtime had EXECUTE on the two exact security-definer functions, and the runtime lacked grant option. No unauthorized privilege was found. See `ci-reconciliation/preflight-l6_ci_privilege_test.log` and `ci-reconciliation/preflight-ghumioo_l513_browser_final.log`.
+
+The correction preserves the original table-name query, strict equality and all six synthetic checkout expectations. It adds the exact approved grant-table name, then verifies the precise column inventory, migration-owner ownership, absence of nonowner table/column grants, effective runtime access and owner membership, and the exact two exception function signatures with restricted execution. The runtime table privilege query enumerates the server's supported privileges through PostgreSQL's default owner ACL, covering PostgreSQL 16 and later privilege sets without a version-dependent omission. All original return-path assertions remain intact.
+
+| Final reconciliation verification | Result |
+| --- | --- |
+| Exact failed assertion in isolation | 1 passed, 12 unselected. `ci-reconciliation/assertion.log` |
+| Entire affected marketplace-foundation integration suite | 13 passed, zero failures. The 23514 diagnostic is the intentional audit rollback exercised by its existing passing tenant-integrity test. `ci-reconciliation/foundation-suite.log` |
+| Release-migration and privilege suite | 4 passed. `ci-reconciliation/release-privileges.log` |
+| Directly relevant restricted quotation/response tests | 5 passed, 35 unselected. Private publication/RLS, independent designated recent-TOTP release, both actual grant-revocation transaction orders and restricted response privileges. Zero simulated delivery calls and downstream commercial writes. `ci-reconciliation/quotation-privileges.log` |
+| Static and Git | TypeScript, ESLint on the changed test, Git whitespace and connectivity checks passed. `ci-reconciliation/types.log`, `ci-reconciliation/eslint.log`, `ci-reconciliation/git-fsck.log` |
+| Production inputs and artifact | 767 source paths compared, with the one authorized test difference. All 722 artifact checksums verified before and after running against retained build `AcrApr8DWr0cpZ4AsQeml`. `ci-reconciliation/source-parity.log`, `ci-reconciliation/final-build-verification.log` |
+| Local verification close | No remaining client sessions and disposable PostgreSQL stopped. `ci-reconciliation/remaining-sessions.log`, `ci-reconciliation/postgres-stop.log` |
+
+The final matrix retains the passed A1–A3, B1–B2, C1–C2, D1–D5, E1–E3 and F1–F3 evidence, with additional supporting B1, D3, E2, E3 and F1 regression results above. F4 is now passed and R is complete. The reconciled tally of 56/56 original integration cases uses the 43 applicable unaffected prior results and the 13 fresh foundation results. The release-privilege and selected quotation reruns supplement this tally. It is a consolidated local evidence result across runs. There is no outstanding mandatory local L6 requirement.
+
+The only test change adds 59 lines to the original assertion. SHA-256 of the final test is `27f494b060cfd843779cd870fd596f92e5e78f1931764494353434def5c69a63`. The complete unified patch is retained as `ci-reconciliation/test-diff.patch`, SHA-256 `0e1449312a9790295411b914a90559762c13eded0b7ed15aea9eb616758a8b8e`, and reproduced here.
+
+```diff
+diff --git i/tests/integration/marketplace-foundation.test.ts w/tests/integration/marketplace-foundation.test.ts
+index aa1ad41..8851bb9 100644
+--- i/tests/integration/marketplace-foundation.test.ts
++++ w/tests/integration/marketplace-foundation.test.ts
+@@ -360,5 +360,64 @@ test("revalidates travel return context and limits the commercial schema to synt
+   );
+   expect(rows.map(row => row.table_name)).toEqual([
+     "consumer_checkout_claim","consumer_checkout_closure","consumer_checkout_item","consumer_checkout_order","consumer_checkout_staff","consumer_demo_payment_policy",
++    "hosted_tours_quote_exception_grant",
++  ]);
++
++  const { rows: exceptionColumns } = await app.admin.query(
++    `SELECT column_name,data_type,is_nullable FROM information_schema.columns
++      WHERE table_schema='public' AND table_name='hosted_tours_quote_exception_grant'
++      ORDER BY ordinal_position`,
++  );
++  expect(exceptionColumns).toEqual([
++    { column_name: "generation", data_type: "integer", is_nullable: "NO" },
++    { column_name: "operator_id", data_type: "text", is_nullable: "NO" },
++    { column_name: "grant_id", data_type: "uuid", is_nullable: "NO" },
++    { column_name: "auth_generation", data_type: "integer", is_nullable: "NO" },
++    { column_name: "provisioned_at", data_type: "timestamp with time zone", is_nullable: "NO" },
++    { column_name: "provisioned_by", data_type: "name", is_nullable: "NO" },
++    { column_name: "revoked_at", data_type: "timestamp with time zone", is_nullable: "YES" },
++  ]);
++
++  const { rows: relation } = await app.admin.query(
++    `SELECT c.relkind, pg_get_userbyid(c.relowner)=current_user AS owned_by_migrator
++      FROM pg_class c WHERE c.oid='public.hosted_tours_quote_exception_grant'::regclass`,
++  );
++  expect(relation).toEqual([{ relkind: "r", owned_by_migrator: true }]);
++  const { rows: directGrants } = await app.admin.query(
++    `SELECT a.grantee,a.privilege_type FROM pg_class c
++      CROSS JOIN LATERAL aclexplode(c.relacl) a
++      WHERE c.oid='public.hosted_tours_quote_exception_grant'::regclass AND a.grantee<>c.relowner
++      UNION ALL
++      SELECT a.grantee,a.privilege_type FROM pg_attribute t JOIN pg_class c ON c.oid=t.attrelid
++      CROSS JOIN LATERAL aclexplode(t.attacl) a
++      WHERE c.oid='public.hosted_tours_quote_exception_grant'::regclass
++        AND t.attnum>0 AND NOT t.attisdropped AND a.grantee<>c.relowner`,
++  );
++  expect(directGrants).toEqual([]);
++
++  const { rows: runtimeAccess } = await app.app.query(
++    `SELECT pg_has_role(current_user,c.relowner,'MEMBER') AS owner_member,
++      has_any_column_privilege(current_user,c.oid,'SELECT, INSERT, UPDATE, REFERENCES') AS column_access,
++      ARRAY(SELECT a.privilege_type FROM aclexplode(acldefault('r',c.relowner)) a
++        WHERE has_table_privilege(current_user,c.oid,a.privilege_type)
++        ORDER BY a.privilege_type) AS table_privileges
++      FROM pg_class c WHERE c.oid='public.hosted_tours_quote_exception_grant'::regclass`,
++  );
++  expect(runtimeAccess).toEqual([{ owner_member: false, column_access: false, table_privileges: [] }]);
++
++  const { rows: exceptionFunctions } = await app.app.query(
++    `SELECT p.proname,p.prosecdef AS security_definer,
++      has_function_privilege(current_user,p.oid,'EXECUTE') AS can_execute,
++      has_function_privilege(current_user,p.oid,'EXECUTE WITH GRANT OPTION') AS can_grant,
++      EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
++        WHERE a.grantee<>p.proowner AND a.grantee<>current_user::regrole) AS other_grantees
++      FROM pg_proc p WHERE p.oid IN (
++        'public.hosted_tours_package_exception(uuid,integer,text,text,integer,text,text,boolean)'::regprocedure,
++        'public.hosted_tours_quote_exception_actor(text,integer)'::regprocedure)
++      ORDER BY p.proname`,
++  );
++  expect(exceptionFunctions).toEqual([
++    { proname: "hosted_tours_package_exception", security_definer: true, can_execute: true, can_grant: false, other_grantees: false },
++    { proname: "hosted_tours_quote_exception_actor", security_definer: true, can_execute: true, can_grant: false, other_grantees: false },
+   ]);
+ });
+```
