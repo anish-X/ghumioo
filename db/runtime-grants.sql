@@ -340,3 +340,15 @@ GRANT EXECUTE ON FUNCTION public.record_hosted_tours_package_consent(uuid,intege
   public.lock_hosted_tours_package_scope_grant(integer,text,uuid,integer),
   public.materialize_hosted_tours_package_scope(uuid,integer,text,text,integer,text,text,integer) TO :"runtime_role";
 \endif
+
+SELECT to_regclass('public.hosted_tours_matching_grant') IS NOT NULL AS hosted_tours_matching_schema \gset
+\if :hosted_tours_matching_schema
+REVOKE ALL ON public.hosted_tours_matching_grant FROM :"runtime_role";
+REVOKE EXECUTE ON FUNCTION public.provision_hosted_tours_matching_grant(integer,text),
+  public.revoke_hosted_tours_matching_grant(integer,text) FROM :"runtime_role";
+GRANT EXECUTE ON FUNCTION public.admit_hosted_tours_match(uuid,integer,text,text,integer,text),
+  public.claim_hosted_tours_match(text,integer,text),
+  public.lock_hosted_tours_match_execution(uuid,uuid,text,integer,text),
+  public.finish_hosted_tours_match(uuid,uuid,text,integer,text,jsonb),
+  public.fail_hosted_tours_match(uuid,uuid) TO :"runtime_role";
+\endif

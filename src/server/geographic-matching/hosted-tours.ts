@@ -10,10 +10,10 @@ import { requireVerifiedContacts } from "@/server/auth/contact-authorization";
 import { packageItinerary, packageProviderMatch } from "@/server/opportunities/packages";
 import { requireOpportunityOrigin } from "@/server/opportunities/policy";
 import { opportunityRevision, requestScope, unavailable } from "@/server/opportunities/requests";
-import { lockOrganization, parse } from "@/server/organizations/policy";
+import { lockOrganization, parse, type Organization } from "@/server/organizations/policy";
 import { requireHostedToursAuthority } from "@/server/travel-requests/hosted-tours-pilot";
 import { resolveAndLockRealWorldRequestAnchors } from "./anchors";
-import { lockCurrentBranch, nearbyBranches, verifiedPlace } from "./geography";
+import { lockCurrentBranch, nearbyBranches, verifiedPlace, type Place, type RankedBranch } from "./geography";
 import { hostedToursGeography } from "./hosted-tours-policy";
 
 const qualificationInput = z.strictObject({
@@ -68,6 +68,39 @@ async function independentPackageReview(client: PoolClient, organizationId: stri
   return Boolean(rowCount);
 }
 
+export async function qualifyReviewedToursBranches(
+  client: PoolClient,
+  scope: NonNullable<Awaited<ReturnType<typeof packageItinerary>>>,
+  org: Organization,
+  anchor: Place,
+  cutoff: Date,
+  candidates: RankedBranch[],
+) {
+  // The caller holds the organization lock. Lock the verified business and an
+  // authorized recipient through the decision, including account suspension.
+  if (org.type !== "supplier" || org.status !== "active" || !(await client.query(
+    `SELECT 1 FROM supplier_profile p JOIN organization_membership m ON m.organization_id=p.organization_id
+      JOIN "user" u ON u.id=m.user_id
+     WHERE p.organization_id=$1 AND p.verification_status='verified' AND p.eligibility_status='eligible'
+       AND m.status='active' AND m.role IN ('owner','admin') AND u.status='active' AND u."emailVerified"
+     ORDER BY m.user_id LIMIT 1 FOR SHARE OF p,m,u`, [org.id],
+  )).rowCount) return [];
+
+  const qualified = [];
+  for (const candidate of candidates) {
+    const branch = await lockCurrentBranch(client, candidate.locationId, "tours-experiences", { provenanceMode: "real_world" });
+    if (!branch || branch.organizationId !== org.id) continue;
+    const distance = distanceWithinRadius(geodesicMetres(anchor, branch));
+    if (distance === undefined) continue;
+    const review = await packageProviderMatch(client, scope, branch, anchor, cutoff, true, "real_world");
+    if (!review || !await independentPackageReview(client, org.id, review.applicationId, review.applicationRevision)) continue;
+    const branchRevision = await independentBranchRevision(client, branch.locationId, org.id);
+    if (!branchRevision) continue;
+    qualified.push({ organizationId: org.id, locationId: branch.locationId, branchRevision, distance, ...review });
+  }
+  return rankNearestOrganizationBranches(qualified);
+}
+
 /**
  * Server-only operator evaluation of one admitted revision against one supplier.
  * A result is a transaction-time observation; future matching must reauthorize
@@ -120,31 +153,10 @@ export async function qualifyHostedToursGeography(headers: Headers, rawInput: un
     const scope = await packageItinerary(client, requestId, request, bound.tourLineId);
     if (!anchor || !scope || scope.start !== anchor.key || scope.tourLineId !== bound.tourLineId) throw unavailable();
 
-    const qualified = [];
-    // Hold the verified business and an authorized recipient through the
-    // decision, including an independent account-status change.
-    if (org.type === "supplier" && org.status === "active" && (await client.query(
-      `SELECT 1 FROM supplier_profile p JOIN organization_membership m ON m.organization_id=p.organization_id
-        JOIN "user" u ON u.id=m.user_id
-       WHERE p.organization_id=$1 AND p.verification_status='verified' AND p.eligibility_status='eligible'
-         AND m.status='active' AND m.role IN ('owner','admin') AND u.status='active' AND u."emailVerified"
-       ORDER BY m.user_id LIMIT 1 FOR SHARE OF p,m,u`, [organizationId],
-    )).rowCount) {
-      const candidates = await nearbyBranches(client, anchor, "tours-experiences", clock.cutoff, {
-        provenanceMode: "real_world", organizationId,
-      });
-      for (const candidate of candidates) {
-        const branch = await lockCurrentBranch(client, candidate.locationId, "tours-experiences", { provenanceMode: "real_world" });
-        if (!branch || branch.organizationId !== organizationId) continue;
-        const distance = distanceWithinRadius(geodesicMetres(anchor, branch));
-        if (distance === undefined) continue;
-        const review = await packageProviderMatch(client, scope, branch, anchor, clock.cutoff, true, "real_world");
-        if (!review || !await independentPackageReview(client, organizationId, review.applicationId, review.applicationRevision)) continue;
-        const branchRevision = await independentBranchRevision(client, branch.locationId, organizationId);
-        if (!branchRevision) continue;
-        qualified.push({ organizationId, locationId: branch.locationId, branchRevision, distance, ...review });
-      }
-    }
+    const candidates = await nearbyBranches(client, anchor, "tours-experiences", clock.cutoff, {
+      provenanceMode: "real_world", organizationId,
+    });
+    const [selected] = await qualifyReviewedToursBranches(client, scope, org, anchor, clock.cutoff, candidates);
 
     // Recheck clock-sensitive authorization after all potentially blocking reads.
     await evidence();
@@ -153,7 +165,6 @@ export async function qualifyHostedToursGeography(headers: Headers, rawInput: un
     await assertSessionCurrent();
     if (!current.open || current.consent !== "granted" || current.revision !== revision ||
         hostedToursGeography()?.fingerprint !== pilot.fingerprint) throw unavailable();
-    const [selected] = rankNearestOrganizationBranches(qualified);
     return selected ? {
       eligible: true as const, requestId, revision, policy: realWorldPackageMatchingPolicy,
       anchor: bound.anchor, ...selected,

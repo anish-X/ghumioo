@@ -43,7 +43,7 @@ test("fresh schema has the exact ordered migration ledger and restricted runtime
   const owner = new Pool({ connectionString: isolatedTestDatabase(process.env.TEST_MIGRATION_DATABASE_URL).href });
   const runtime = new Pool({ connectionString: isolatedTestDatabase(process.env.TEST_DATABASE_URL).href });
   try {
-    expect(migrationNames.map(name => name.slice(0, 3))).toEqual(Array.from({ length: 46 }, (_, index) =>
+    expect(migrationNames.map(name => name.slice(0, 3))).toEqual(Array.from({ length: 47 }, (_, index) =>
       String(index + 1).padStart(3, "0")));
     expect(await ledger(owner)).toEqual(migrationNames);
     await checkRuntime(runtime);
@@ -59,6 +59,17 @@ test("fresh schema has the exact ordered migration ledger and restricted runtime
       has_function_privilege(current_user,'public.revoke_hosted_tours_package_scope_grant(integer,text)','EXECUTE') AS revoke,
       has_function_privilege(current_user,'public.materialize_hosted_tours_package_scope(uuid,integer,text,text,integer,text,text,integer)','EXECUTE') AS materialize`);
     expect(rows).toEqual([{ binding: false, scope: false, grants: false, provision: false, revoke: false, materialize: true }]);
+    const matching = await runtime.query(`SELECT
+      has_table_privilege(current_user,'hosted_tours_matching_grant','SELECT') AS grants,
+      has_function_privilege(current_user,'public.provision_hosted_tours_matching_grant(integer,text)','EXECUTE') AS provision,
+      has_function_privilege(current_user,'public.revoke_hosted_tours_matching_grant(integer,text)','EXECUTE') AS revoke,
+      has_function_privilege(current_user,'public.admit_hosted_tours_match(uuid,integer,text,text,integer,text)','EXECUTE') AS admit,
+      has_function_privilege(current_user,'public.claim_hosted_tours_match(text,integer,text)','EXECUTE') AS claim,
+      has_function_privilege(current_user,'public.finish_hosted_tours_match(uuid,uuid,text,integer,text,jsonb)','EXECUTE') AS finish,
+      row_security_active('public.geographic_match_job') AS jobs_protected,
+      row_security_active('public.geographic_match_candidate') AS candidates_protected`);
+    expect(matching.rows).toEqual([{ grants: false, provision: false, revoke: false, admit: true,
+      claim: true, finish: true, jobs_protected: true, candidates_protected: true }]);
   } finally {
     await Promise.all([owner.end(), runtime.end()]);
   }
