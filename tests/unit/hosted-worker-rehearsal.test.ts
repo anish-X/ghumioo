@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { expect, test, vi } from "vitest";
-import { authorizeHostedWorkerRequest } from "@/server/database/hosted-worker-simulation";
+import { authorizeHostedWorkerRequest, runHostedWorkerRequest } from "@/server/database/hosted-worker-simulation";
 import { stagingAlert } from "@/server/operations/staging-alert";
 
 vi.mock("server-only", () => ({}));
@@ -31,6 +31,18 @@ test("binds the rehearsal to the exact protected staging origin, explicit lease 
   expect(authorizeHostedWorkerRequest(request("b".repeat(64)), env, now)).toBeNull();
   expect(authorizeHostedWorkerRequest(request(token, "alias.vercel.app"), env, now)).toBeNull();
   expect(authorizeHostedWorkerRequest(request(token, "staging.ghumioo.com", "raw-id"), env, now)).toBeNull();
+});
+
+test("L5.7 rejects even an otherwise authorized staging worker when a pilot profile is retained", async () => {
+  for (const [key,value] of Object.entries(env)) vi.stubEnv(key,value);
+  vi.stubEnv("GHUMIOO_STAGING_REHEARSAL_EXPIRES_MS",String(Date.now()+60_000));
+  vi.stubEnv("GHUMIOO_HOSTED_TOURS_PILOT_PROFILE","synthetic-retained-profile");
+  const work = vi.fn(async () => "simulated worker");
+  try {
+    expect(authorizeHostedWorkerRequest(request())).toBeTruthy();
+    expect(await runHostedWorkerRequest(request(),true,work)).toEqual({status:"closed"});
+    expect(work).not.toHaveBeenCalled();
+  } finally { vi.unstubAllEnvs(); }
 });
 
 test("renders fixed operational alert fields without serializing caller details", () => {

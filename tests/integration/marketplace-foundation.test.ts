@@ -360,5 +360,64 @@ test("revalidates travel return context and limits the commercial schema to synt
   );
   expect(rows.map(row => row.table_name)).toEqual([
     "consumer_checkout_claim","consumer_checkout_closure","consumer_checkout_item","consumer_checkout_order","consumer_checkout_staff","consumer_demo_payment_policy",
+    "hosted_tours_quote_exception_grant",
+  ]);
+
+  const { rows: exceptionColumns } = await app.admin.query(
+    `SELECT column_name,data_type,is_nullable FROM information_schema.columns
+      WHERE table_schema='public' AND table_name='hosted_tours_quote_exception_grant'
+      ORDER BY ordinal_position`,
+  );
+  expect(exceptionColumns).toEqual([
+    { column_name: "generation", data_type: "integer", is_nullable: "NO" },
+    { column_name: "operator_id", data_type: "text", is_nullable: "NO" },
+    { column_name: "grant_id", data_type: "uuid", is_nullable: "NO" },
+    { column_name: "auth_generation", data_type: "integer", is_nullable: "NO" },
+    { column_name: "provisioned_at", data_type: "timestamp with time zone", is_nullable: "NO" },
+    { column_name: "provisioned_by", data_type: "name", is_nullable: "NO" },
+    { column_name: "revoked_at", data_type: "timestamp with time zone", is_nullable: "YES" },
+  ]);
+
+  const { rows: relation } = await app.admin.query(
+    `SELECT c.relkind, pg_get_userbyid(c.relowner)=current_user AS owned_by_migrator
+      FROM pg_class c WHERE c.oid='public.hosted_tours_quote_exception_grant'::regclass`,
+  );
+  expect(relation).toEqual([{ relkind: "r", owned_by_migrator: true }]);
+  const { rows: directGrants } = await app.admin.query(
+    `SELECT a.grantee,a.privilege_type FROM pg_class c
+      CROSS JOIN LATERAL aclexplode(c.relacl) a
+      WHERE c.oid='public.hosted_tours_quote_exception_grant'::regclass AND a.grantee<>c.relowner
+      UNION ALL
+      SELECT a.grantee,a.privilege_type FROM pg_attribute t JOIN pg_class c ON c.oid=t.attrelid
+      CROSS JOIN LATERAL aclexplode(t.attacl) a
+      WHERE c.oid='public.hosted_tours_quote_exception_grant'::regclass
+        AND t.attnum>0 AND NOT t.attisdropped AND a.grantee<>c.relowner`,
+  );
+  expect(directGrants).toEqual([]);
+
+  const { rows: runtimeAccess } = await app.app.query(
+    `SELECT pg_has_role(current_user,c.relowner,'MEMBER') AS owner_member,
+      has_any_column_privilege(current_user,c.oid,'SELECT, INSERT, UPDATE, REFERENCES') AS column_access,
+      ARRAY(SELECT a.privilege_type FROM aclexplode(acldefault('r',c.relowner)) a
+        WHERE has_table_privilege(current_user,c.oid,a.privilege_type)
+        ORDER BY a.privilege_type) AS table_privileges
+      FROM pg_class c WHERE c.oid='public.hosted_tours_quote_exception_grant'::regclass`,
+  );
+  expect(runtimeAccess).toEqual([{ owner_member: false, column_access: false, table_privileges: [] }]);
+
+  const { rows: exceptionFunctions } = await app.app.query(
+    `SELECT p.proname,p.prosecdef AS security_definer,
+      has_function_privilege(current_user,p.oid,'EXECUTE') AS can_execute,
+      has_function_privilege(current_user,p.oid,'EXECUTE WITH GRANT OPTION') AS can_grant,
+      EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+        WHERE a.grantee<>p.proowner AND a.grantee<>current_user::regrole) AS other_grantees
+      FROM pg_proc p WHERE p.oid IN (
+        'public.hosted_tours_package_exception(uuid,integer,text,text,integer,text,text,boolean)'::regprocedure,
+        'public.hosted_tours_quote_exception_actor(text,integer)'::regprocedure)
+      ORDER BY p.proname`,
+  );
+  expect(exceptionFunctions).toEqual([
+    { proname: "hosted_tours_package_exception", security_definer: true, can_execute: true, can_grant: false, other_grantees: false },
+    { proname: "hosted_tours_quote_exception_actor", security_definer: true, can_execute: true, can_grant: false, other_grantees: false },
   ]);
 });

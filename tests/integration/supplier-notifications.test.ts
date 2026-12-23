@@ -1,7 +1,9 @@
 import { seedOperatorTotpAssurance } from "../support/operator-totp-fixture";
 import { nextNotificationDay } from "../support/notification-clock";
-import { execFile } from "node:child_process";
+import { execFile, fork } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import type { ConsumerQuotationCategory } from "@/config/category-capabilities";
@@ -370,6 +372,12 @@ beforeAll(async () => {
   vi.stubEnv("GHUMIOO_NOTIFICATION_PROVIDER", "simulated");
   vi.stubEnv("GHUMIOO_NOTIFICATION_QUIET_HOURS_ENABLED", "false");
   vi.stubEnv("GHUMIOO_GEO_BATCH_SIZE", "12");
+
+  // Retained synthetic contacts may already occupy the fixture range in a disposable clone.
+  const { rows: [phones] } = await app.admin.query<{ latest: number }>(
+    "SELECT COALESCE(max(right(phone_e164, 4)::int), 3000) AS latest FROM user_contact WHERE phone_e164 LIKE '+9779800003___'",
+  );
+  smsCounter = phones!.latest;
 
   // Clean prior pending jobs so suites don't contend with leftovers.
   await app.admin.query(`DELETE FROM supplier_notification_rate_window`);
@@ -1807,3 +1815,702 @@ describe("Phase 6.3B.3A durable asynchronous supplier notifications", () => {
     }
   });
 });
+
+test("L5.4 Tours withdrawal fences pending and already prepared simulated notifications", async () => {
+  const [customer, supplier] = await Promise.all([
+    identity("Tours withdrawal traveller"),
+    createRealSupplier("Tours withdrawal provider", [{ category: "tours-experiences", destinations: ["kathmandu", "pokhara"] }]),
+  ]);
+  await createApprovedBranch({
+    supplier, placeKey: "kathmandu", branchName: "Tours withdrawal branch", lat: KATHMANDU.lat, lon: KATHMANDU.lon,
+    scopes: [{ category: "tours-experiences", localities: ["kathmandu", "pokhara"], unitCapacity: 8,
+      partyCapacity: 20, capabilities: ["subtype:Guided sightseeing"] }],
+  });
+  await approvePackageProvider(supplier, ["tours-experiences"]);
+  const { requestId, revision } = await submitRealRequest(customer, ["tours-experiences"]);
+  await drainMatching();
+  const { rows: [grant] } = await app.admin.query<{ id: string }>(
+    "SELECT id FROM supplier_opportunity WHERE request_id=$1 AND organization_id=$2", [requestId, supplier.organizationId],
+  );
+  expect(grant).toBeDefined();
+  await ingestPendingNotificationIntents();
+  const config = buildNotificationWorkerConfig(process.env, { workerId: "l54-consent" });
+  const claimed = (await claimDueNotificationJobs(config)).filter(job => job.opportunityId === grant!.id);
+  const emailJob = claimed.find(job => job.channel === "email")!;
+  const smsJob = claimed.find(job => job.channel === "sms")!;
+  expect(emailJob).toBeDefined();
+  expect(smsJob).toBeDefined();
+
+  const email = new SimulatedResendEmailAdapter();
+  const sms = new SimulatedSparrowSmsAdapter();
+  const prepared = await processClaimedNotificationJob(emailJob, config, { email, sms }, {
+    beforeInvokeAdapter: async () => {
+      expect((await inspectNotificationJobs({ opportunityId: grant!.id })).find(job => job.channel === "email")?.state)
+        .toBe("DISPATCHING");
+      await changeOpportunityConsent(mut(customer), { id: requestId, revision, decision: "withdraw", policy: packageOpportunityPolicy });
+    },
+  });
+  expect(prepared).toEqual({ outcome: "suppressed", jobId: emailJob.id, reason: "consent_withdrawn" });
+  expect(await processClaimedNotificationJob(smsJob, config, { email, sms }))
+    .toEqual({ outcome: "suppressed", jobId: smsJob.id, reason: "consent_withdrawn" });
+  expect(email.totalCalls + sms.totalCalls).toBe(0);
+  const jobs = await inspectNotificationJobs({ opportunityId: grant!.id });
+  expect(jobs).toHaveLength(2);
+  expect(jobs.every(job => job.state === "SUPPRESSED" && job.attempts.every(attempt => attempt.outcome === "SUPPRESSED"))).toBe(true);
+});
+
+test.skipIf(!process.env.GHUMIOO_L55_EVIDENCE)("L5.5 version cutover, stale work and the final adapter invocation boundary", async () => {
+  const { cutoverRuntime, closedRuntimeEnv } = await import("../support/tours-cutover");
+  const { readPackageQuotation, writePackageQuotation, readPackageComparison } = await import("@/server/quotations/package-quotations");
+  const { writeCustomerPackageDecision } = await import("@/server/quotations/package-acceptance");
+  const { database } = await import("@/server/database/connection");
+  const target = new URL(app.env.DATABASE_URL);
+  expect(target.host + target.pathname).toBe("127.0.0.1:55432/ghumioo_l55_worker_test");
+  const [customer,supplier] = await Promise.all([
+    identity("Synthetic cutover traveller"),
+    createRealSupplier("Synthetic cutover provider", [{category:"tours-experiences",destinations:["kathmandu","pokhara"]}]),
+  ]);
+  await createApprovedBranch({
+    supplier,placeKey:"kathmandu",branchName:"Synthetic cutover branch",lat:KATHMANDU.lat,lon:KATHMANDU.lon,
+    scopes:[{category:"tours-experiences",localities:["kathmandu","pokhara"],unitCapacity:10,partyCapacity:20,
+      capabilities:["subtype:Guided sightseeing"]}],
+  });
+  await approvePackageProvider(supplier,["tours-experiences"]);
+  const local = {
+    ...app.env, NODE_ENV:"production" as const, GHUMIOO_REAL_WORLD_MATCHING_TEST:"automatic",
+    GHUMIOO_NOTIFICATION_WORKER_LOCAL_SIMULATION:"true", GHUMIOO_NOTIFICATION_PROVIDER:"simulated",
+    GHUMIOO_NOTIFICATION_QUIET_HOURS_ENABLED:"false",
+  };
+  const workers: Awaited<ReturnType<typeof cutoverRuntime>>[] = [];
+  async function spawn(version: "current" | "prior" | "fallback", label: string, closed = false) {
+    const r = await cutoverRuntime(version,label,closed ? closedRuntimeEnv(local) : local);
+    workers.push(r);
+    return r;
+  }
+  const ownerCookie = customer.session.get("cookie")!;
+  const supplierCookie = supplier.actor.session.get("cookie")!;
+  const create = async () => {
+    await app.admin.query("DELETE FROM account_operation_limit WHERE user_id=$1",[customer.id]);
+    return submitRealRequest(customer,["tours-experiences"]);
+  };
+  type Request = Awaited<ReturnType<typeof create>>;
+  const withdraw = (request: Request) => changeOpportunityConsent(mut(customer),{
+    id:request.requestId,revision:request.revision,policy:packageOpportunityPolicy,decision:"withdraw",
+  });
+  const grantFor = async (request: Request) => (await app.admin.query<{id:string}>(
+    "SELECT id FROM supplier_opportunity WHERE request_id=$1 AND organization_id=$2",[request.requestId,supplier.organizationId],
+  )).rows[0]?.id;
+  const jobState = async (job: string) => (await app.admin.query(
+    "SELECT state,suppression_reason,attempt_count FROM supplier_notification_job WHERE id=$1",[job],
+  )).rows[0];
+  try {
+    const matcher = await spawn("current","matcher");
+    const pending = await create();
+    const issuing = await create();
+    const lock = await app.admin.connect();
+    let matching: Promise<unknown> | undefined;
+    let withdrawing: Promise<unknown> | undefined;
+    try {
+      await lock.query("BEGIN; LOCK TABLE supplier_opportunity IN SHARE MODE");
+      // First ensure the queued withdrawal is closed before executing its job.
+      await withdraw(pending);
+      expect(await matcher.call("match")).toEqual({value:true});
+      expect(await grantFor(pending)).toBeUndefined();
+      matching = matcher.call("match");
+      const { rows:[holder] } = await lock.query<{pid:number}>("SELECT pg_backend_pid() AS pid");
+      await expect.poll(async () => (await app.admin.query(
+        "SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND $2=ANY(pg_blocking_pids(pid))",
+        [matcher.name,holder!.pid],
+      )).rowCount,{timeout:3000}).toBe(1);
+      withdrawing = withdraw(issuing).then(()=>"committed",error=>error);
+      await expect.poll(async () => (await app.admin.query(
+        `SELECT 1 FROM pg_stat_activity w JOIN pg_stat_activity h ON h.pid=ANY(pg_blocking_pids(w.pid))
+         WHERE h.application_name=$1 AND w.datname=current_database()`,[matcher.name],
+      )).rowCount,{timeout:3000}).toBeGreaterThan(0);
+      await lock.query("COMMIT");
+    } finally {
+      await lock.query("ROLLBACK");
+      lock.release();
+    }
+    expect(await matching).toEqual({value:true});
+    expect(await withdrawing).toBe("committed");
+    const closedGrant = (await grantFor(issuing))!;
+    expect(closedGrant).toBeTruthy();
+    expect(await matcher.call("opportunity",{cookie:supplierCookie,organizationId:supplier.organizationId,opportunityId:closedGrant})).toEqual({code:"missing"});
+    await matcher.stop();
+    const restartedMatcher = await spawn("current","matcher-restarted");
+    await restartedMatcher.call("match");
+    expect(await grantFor(pending)).toBeUndefined();
+    expect(await grantFor(issuing)).toBe(closedGrant);
+
+    // Two actual quotation versions: keep one current and withdraw sharing for the other.
+    const quoteCases: {request:Request;keys:{organizationId:string;opportunityId:string};
+      offer:Awaited<ReturnType<typeof readPackageComparison>>["current"][number]}[] = [];
+    for (let i=0;i<2;i++) {
+      const request = await create();
+      await drainMatching();
+      const opportunityId = (await grantFor(request))!;
+      expect(opportunityId).toBeTruthy();
+      const keys = {organizationId:supplier.organizationId,opportunityId};
+      await writePackageQuotation(mut(supplier.actor),{...keys,intent:"start"});
+      const initial = (await readPackageQuotation(supplier.actor.session,keys.organizationId,opportunityId))!;
+      await writePackageQuotation(mut(supplier.actor),{...keys,intent:"review",editVersion:initial.editVersion,
+        draft:{...initial.draft,total:"6000",services:initial.draft!.services.map(line=>({...line,availability:"confirmed"}))}});
+      const review = (await readPackageQuotation(supplier.actor.session,keys.organizationId,opportunityId))!;
+      await writePackageQuotation(mut(supplier.actor),{...keys,intent:"submit",editVersion:review.editVersion,complete:true});
+      const offer = (await readPackageComparison(customer.session,request.requestId)).current[0]!;
+      expect(offer).toBeDefined();
+      if (i===0) await withdraw(request);
+      quoteCases.push({request,keys,offer});
+    }
+    const [withdrawn,current] = quoteCases;
+    expect((await readPackageComparison(customer.session,withdrawn!.request.requestId)).history[0]?.status).toBe("Unavailable");
+    expect((await readPackageComparison(customer.session,current!.request.requestId)).current).toHaveLength(1);
+    const selections = quoteCases.map(q => ({requestId:q.request.requestId,revision:q.request.revision,
+      reference:q.offer.reference,version:q.offer.version}));
+    const quotationHistory = async () => (await app.admin.query(
+      `SELECT ARRAY(SELECT to_jsonb(q) FROM consumer_package_quotation q WHERE opportunity_id=ANY($1::uuid[]) ORDER BY opportunity_id) AS headers,
+         ARRAY(SELECT to_jsonb(v) FROM consumer_package_quotation_version v WHERE opportunity_id=ANY($1::uuid[]) ORDER BY opportunity_id,version) AS versions,
+         ARRAY(SELECT to_jsonb(w) FROM consumer_package_quotation_withdrawal w WHERE opportunity_id=ANY($1::uuid[]) ORDER BY opportunity_id,version) AS withdrawals,
+         ARRAY(SELECT to_jsonb(c) FROM travel_opportunity_consent c WHERE request_id=ANY($2::uuid[]) ORDER BY request_id,revision) AS consents,
+         ARRAY(SELECT to_jsonb(a) FROM audit_event a WHERE resource_id=ANY($1::text[]) OR resource_id=ANY($2::text[]) ORDER BY id) AS audit`,
+      [quoteCases.map(q => q.keys.opportunityId),quoteCases.map(q => q.request.requestId)],
+    )).rows[0];
+    const retainedQuotes = await quotationHistory();
+    await restartedMatcher.stop();
+    // Active quotation services are synchronous in the application runtime. Closed
+    // prior/fallback services cannot read or mutate either active or withdrawn offers.
+    for (const version of ["prior","fallback"] as const) {
+      const restricted = await spawn(version,`${version}-worker-closed`,true);
+      expect(await restricted.call("match")).toEqual({value:false});
+      expect(await restricted.call("legacy-claim")).toEqual({value:false});
+      expect(await restricted.call("claim")).toEqual({code:"disabled"});
+      expect(await restricted.call("ingest")).toEqual({code:"disabled"});
+      for (const q of quoteCases) {
+        expect(await restricted.call("comparison",{cookie:ownerCookie,id:q.request.requestId})).toEqual({code:"missing"});
+        expect(await restricted.call("read-quote",{cookie:supplierCookie,...q.keys})).toEqual({value:false});
+        expect(await restricted.call("quote",{cookie:supplierCookie,input:{...q.keys,intent:"start"}})).toEqual({code:"missing"});
+      }
+      for (const selection of selections) {
+        expect(await restricted.call("select",{cookie:ownerCookie,input:{...selection,intent:"select"}})).toEqual({code:"missing"});
+        expect(await restricted.call("select",{cookie:ownerCookie,input:{...selection,intent:"accept",complete:true}})).toEqual({code:"missing"});
+      }
+      expect(await quotationHistory()).toEqual(retainedQuotes);
+      await restricted.stop();
+    }
+    const staleSelection = selections[0]!;
+    await expect(writeCustomerPackageDecision(mut(customer),{...staleSelection,intent:"select"})).rejects.toMatchObject({code:"conflict"});
+    await expect(writeCustomerPackageDecision(mut(customer),{...staleSelection,intent:"accept",complete:true})).rejects.toMatchObject({code:"conflict"});
+
+    // Prevent unrelated synthetic queue items from being claimed in the invocation probes.
+    await app.admin.query("UPDATE supplier_notification_intent SET ingested_at=coalesce(ingested_at,clock_timestamp()) WHERE ingested_at IS NULL");
+    type Jobs = {id:string;opportunityId:string;channel:string}[];
+    async function notification(r: Awaited<ReturnType<typeof spawn>>) {
+      const request = await create();
+      await drainMatching();
+      const opportunityId = (await grantFor(request))!;
+      await ingestPendingNotificationIntents();
+      const jobs = (await r.call("claim")).value as Jobs;
+      const selected = jobs.filter(j=>j.opportunityId===opportunityId);
+      expect(selected).toHaveLength(2);
+      return {request,email:selected.find(j=>j.channel==="email")!,sms:selected.find(j=>j.channel==="sms")!};
+    }
+    const prior = await spawn("prior","old-notification");
+    const oldWork = await notification(prior);
+    const oldCall = prior.begin("process",{job:oldWork.email,pause:"before-fence"});
+    expect(await oldCall.barrier()).toBe("before-fence");
+    await withdraw(oldWork.request);
+    oldCall.resume();
+    expect(await oldCall.result).toEqual({value:{outcome:"accepted",calls:1}});
+    console.log("Negative control: stale L5.3 worker dispatched one simulated notification after withdrawal.");
+    await prior.stop();
+    const freshWorker = await spawn("current","notification-current");
+    expect(await freshWorker.call("process",{job:oldWork.sms})).toEqual({value:{outcome:"suppressed",reason:"consent_withdrawn",calls:0}});
+
+    // Terminate an incompatible process while its prepared dispatch is held. Verify
+    // both the closed prior artifact and current lease recovery using the retained jobs.
+    const draining = await spawn("prior","old-notification-terminate");
+    const retained = await notification(draining);
+    const retainedCall = draining.begin("process",{job:retained.email,pause:"before-fence"});
+    expect(await retainedCall.barrier()).toBe("before-fence");
+    await withdraw(retained.request);
+    await draining.stop("SIGKILL");
+    expect(await retainedCall.result).toEqual({code:"stopped"});
+    await expect.poll(async () => (await app.admin.query("SELECT 1 FROM pg_stat_activity WHERE application_name=$1",[draining.name])).rowCount).toBe(0);
+    expect((await app.admin.query("SELECT 1 FROM supplier_notification_sim_ledger WHERE notification_id=$1",[retained.email.id])).rowCount).toBe(0);
+    const closedPrior = await spawn("prior","old-notification-restarted-closed",true);
+    expect(await closedPrior.call("claim")).toEqual({code:"disabled"});
+    expect(await closedPrior.call("process",{job:retained.email})).toEqual({code:"disabled"});
+    expect(await closedPrior.call("recover")).toEqual({code:"disabled"});
+    await closedPrior.stop();
+    await app.admin.query("UPDATE supplier_notification_job SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE id=ANY($1::uuid[])",
+      [[retained.email.id,retained.sms.id]]);
+    expect(await freshWorker.call("recover")).toMatchObject({value:{quarantinedDispatching:1,reclaimedPreDispatch:1}});
+    expect((await jobState(retained.email.id)).state).toBe("AMBIGUOUS");
+    expect(await freshWorker.call("process",{job:retained.email})).toEqual({value:{outcome:"fenced_out",calls:0}});
+    const reclaimed = (await freshWorker.call("claim")).value as Jobs;
+    expect(reclaimed.map(job=>job.id)).toEqual([retained.sms.id]);
+    expect(await freshWorker.call("process",{job:reclaimed[0]})).toEqual({value:{outcome:"suppressed",reason:"consent_withdrawn",calls:0}});
+    console.log("Terminated incompatible worker before invocation; closed prior worker refused retained claims and current recovery quarantined or suppressed them.");
+
+    const early = await notification(freshWorker);
+    const earlyCall = freshWorker.begin("process",{job:early.email,pause:"before-fence"});
+    expect(await earlyCall.barrier()).toBe("before-fence");
+    await withdraw(early.request);
+    earlyCall.resume();
+    expect(await earlyCall.result).toEqual({value:{outcome:"suppressed",reason:"consent_withdrawn",calls:0}});
+    expect(await freshWorker.call("process",{job:early.sms})).toEqual({value:{outcome:"suppressed",reason:"consent_withdrawn",calls:0}});
+
+    const late = await notification(freshWorker);
+    const lateCall = freshWorker.begin("process",{job:late.email,pause:"after-fence"});
+    expect(await lateCall.barrier()).toBe("after-fence");
+    await withdraw(late.request);
+    lateCall.resume();
+    expect(await lateCall.result).toEqual({value:{outcome:"accepted",calls:1}});
+    console.log("NO-GO: withdrawal committed after L5.4's final query but before invoking the simulated adapter. One call still occurred.");
+    expect(await freshWorker.call("process",{job:late.sms})).toEqual({value:{outcome:"suppressed",reason:"consent_withdrawn",calls:0}});
+
+    const uncertain = await notification(freshWorker);
+    const accepted = freshWorker.begin("process",{job:uncertain.email,pause:"after-provider"});
+    expect(await accepted.barrier()).toBe("after-provider");
+    expect((await jobState(uncertain.email.id)).state).toBe("DISPATCHING");
+    expect((await app.admin.query("SELECT 1 FROM supplier_notification_sim_ledger WHERE notification_id=$1",[uncertain.email.id])).rowCount).toBe(1);
+    const ambiguous = freshWorker.begin("process",{job:uncertain.sms,unknown:true});
+    // The first adapter already accepted before revocation; the simulated uncertain SMS
+    // result records ambiguity with no proven provider receipt.
+    expect(await ambiguous.result).toMatchObject({value:{outcome:"ambiguous",calls:1}});
+    await withdraw(uncertain.request);
+    await freshWorker.stop("SIGKILL");
+    expect(await accepted.result).toEqual({code:"stopped"});
+    await expect.poll(async () => (await app.admin.query("SELECT 1 FROM pg_stat_activity WHERE application_name=$1",[freshWorker.name])).rowCount).toBe(0);
+    // Simulate elapsed lease time in the disposable clone, then use normal recovery.
+    await app.admin.query("UPDATE supplier_notification_job SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",[uncertain.email.id]);
+    const recovered = await spawn("current","notification-restarted");
+    expect(await recovered.call("recover")).toMatchObject({value:{quarantinedDispatching:1}});
+    expect((await jobState(uncertain.email.id)).state).toBe("AMBIGUOUS");
+    expect((await jobState(uncertain.sms.id)).state).toBe("AMBIGUOUS");
+    expect(await recovered.call("process",{job:uncertain.email})).toEqual({value:{outcome:"fenced_out",calls:0}});
+    expect((await recovered.call("claim")).value).toEqual([]);
+    await recovered.stop();
+    console.log("Terminated worker's retained claim fenced; accepted-before-withdrawal retained in ledger and uncertain deliveries quarantined.");
+    // Existing available quotations survive a fresh accepted runtime, while withdrawn ones remain historical.
+    const restartedQuotes = await spawn("current","quotation-restarted");
+    expect((await restartedQuotes.call("comparison",{cookie:ownerCookie,id:withdrawn!.request.requestId})).value)
+      .toMatchObject({current:[],history:[{status:"Unavailable"}]});
+    expect((await restartedQuotes.call("comparison",{cookie:ownerCookie,id:current!.request.requestId})).value)
+      .toMatchObject({current:[{reference:current!.offer.reference,version:current!.offer.version}]});
+    expect(await restartedQuotes.call("select",{cookie:ownerCookie,input:{...staleSelection,intent:"select"}})).toEqual({code:"conflict"});
+    expect(await quotationHistory()).toEqual(retainedQuotes);
+  } finally {
+    for (const r of workers) await r.stop();
+    await database().end();
+  }
+}, 90_000);
+
+describe("L5.6 protected notification invocation", () => {
+  let customer: Actor;
+  let supplier: RealSupplier;
+  const workerId = "l56-invocation";
+  const wait = { timeout: 800, intervals: [10, 25, 50] };
+
+  beforeAll(async () => {
+    await app.admin.query(
+      "UPDATE supplier_operating_location SET revoked_at=coalesce(revoked_at,clock_timestamp()) WHERE organization_id=ANY($1::uuid[])",
+      [createdOrgs],
+    );
+    [customer,supplier] = await Promise.all([
+      identity("Synthetic invocation traveller"),
+      createRealSupplier("Synthetic invocation supplier",[{category:"tours-experiences",destinations:["kathmandu","pokhara"]}]),
+    ]);
+    await createApprovedBranch({supplier,placeKey:"kathmandu",branchName:"Synthetic invocation branch",lat:KATHMANDU.lat,lon:KATHMANDU.lon,
+      scopes:[{category:"tours-experiences",localities:["kathmandu","pokhara"],unitCapacity:10,partyCapacity:20,capabilities:["subtype:Guided sightseeing"]}]});
+    await approvePackageProvider(supplier,["tours-experiences"]);
+  });
+
+  async function fixture(recipientId = supplier.actor.id) {
+    await app.admin.query("DELETE FROM account_operation_limit WHERE user_id=$1",[customer.id]);
+    const request = await submitRealRequest(customer,["tours-experiences"]);
+    await drainMatching();
+    const { rows: [grant] } = await app.admin.query<{id:string}>(
+      "SELECT id FROM supplier_opportunity WHERE request_id=$1 AND organization_id=$2",[request.requestId,supplier.organizationId],
+    );
+    expect(grant).toBeDefined();
+    await ingestPendingNotificationIntents();
+    const config = buildNotificationWorkerConfig(process.env, {workerId});
+    const jobs = (await claimDueNotificationJobs(config)).filter(job=>job.opportunityId===grant!.id);
+    const email = jobs.find(job=>job.channel==="email" && job.recipientId===recipientId)!;
+    expect(email).toBeDefined();
+    return {request,grant:grant!.id,email,jobs,config};
+  }
+
+  type Fixture = Awaited<ReturnType<typeof fixture>>;
+  const withdraw = (f: Fixture) => changeOpportunityConsent(mut(customer),{
+    id:f.request.requestId,revision:f.request.revision,policy:packageOpportunityPolicy,decision:"withdraw",
+  });
+  const job = async (id: string) => (await inspectNotificationJobs({jobId:id}))[0]!;
+  const countReceipts = async (id: string) => (await app.admin.query(
+    "SELECT 1 FROM supplier_notification_sim_ledger WHERE notification_id=$1",[id],
+  )).rowCount;
+  async function expireAndRecover(id: string) {
+    await app.admin.query("UPDATE supplier_notification_job SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE id=$1 AND state='DISPATCHING'",[id]);
+    await recoverExpiredNotificationLeases("l56-recovery");
+    expect(await job(id)).toMatchObject({state:"AMBIGUOUS",attempts:expect.arrayContaining([
+      expect.objectContaining({outcome:"WORKER_CRASHED_DURING_DISPATCH"}),
+    ])});
+  }
+  async function finalBackend() {
+    // PostgreSQL hides other roles' SQL text and transaction state from the
+    // restricted maintenance role. Observe the worker using a separate runtime connection.
+    const { rows } = await app.app.query<{pid:number}>(
+      `SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND state='idle in transaction'
+        AND query LIKE '%AS eligibility_ms,%'`,
+    );
+    expect(rows).toHaveLength(1);
+    return rows[0]!.pid;
+  }
+  const blockedBy = (pid:number) => expect.poll(async () => (await app.admin.query(
+    "SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))",[pid],
+  )).rowCount,wait).toBeGreaterThan(0);
+
+  test("withdrawal wins while a prepared worker waits on the request row", async () => {
+    const f = await fixture();
+    const adapters = createStage1SimulatedAdapters();
+    const prepared = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const work = processClaimedNotificationJob(f.email,f.config,adapters,{
+      beforeInvokeAdapter:async()=>{prepared.resolve(); await release.promise;},
+    });
+    const auditLock = await app.admin.connect();
+    let withdrawing: Promise<void> | undefined;
+    try {
+      await Promise.race([prepared.promise,work.then(()=>{throw new Error("Worker ended before preparation.");})]);
+      expect(await job(f.email.id)).toMatchObject({state:"DISPATCHING",attempts:[expect.objectContaining({outcome:"DISPATCH_STARTED"})]});
+      await auditLock.query("BEGIN; LOCK TABLE audit_event IN SHARE MODE");
+      withdrawing = withdraw(f);
+      const { rows: [locker] } = await auditLock.query<{pid:number}>("SELECT pg_backend_pid() AS pid");
+      await blockedBy(locker!.pid);
+      const { rows: [withdrawer] } = await app.admin.query<{pid:number}>(
+        "SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))",[locker!.pid],
+      );
+      release.resolve();
+      await blockedBy(withdrawer!.pid);
+      expect(adapters.email.totalCalls).toBe(0);
+      await auditLock.query("COMMIT");
+      await withdrawing;
+      expect(await work).toEqual({outcome:"suppressed",jobId:f.email.id,reason:"consent_withdrawn"});
+      expect(adapters.email.totalCalls).toBe(0);
+      expect(await job(f.email.id)).toMatchObject({state:"SUPPRESSED",attempts:[expect.objectContaining({outcome:"SUPPRESSED",failureCode:"consent_withdrawn"})]});
+    } finally {
+      release.resolve();
+      await auditLock.query("ROLLBACK"); auditLock.release();
+      await Promise.allSettled([work,withdrawing]);
+    }
+  });
+
+  test("invocation wins under the final lock and withdrawal commits before the pending provider result", async () => {
+    const f = await fixture();
+    const adapters = createStage1SimulatedAdapters();
+    const checked = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const invoked = Promise.withResolvers<void>();
+    const finishProvider = Promise.withResolvers<void>();
+    const dispatch = adapters.email.dispatch.bind(adapters.email);
+    vi.spyOn(adapters.email,"dispatch").mockImplementation(async input=>{
+      const result = dispatch(input); // Enter the actual simulated adapter before yielding.
+      invoked.resolve();
+      const outcome = await result;
+      await finishProvider.promise;
+      return outcome;
+    });
+    const work = processClaimedNotificationJob(f.email,f.config,adapters,{
+      beforeProtectedInvocation:async()=>{checked.resolve(); await release.promise;},
+    });
+    let withdrawing: Promise<void> | undefined;
+    try {
+      await Promise.race([checked.promise,work.then(()=>{throw new Error("Worker ended before invocation.");})]);
+      const pid = await finalBackend();
+      expect(await job(f.email.id)).toMatchObject({state:"DISPATCHING",attempts:[expect.objectContaining({outcome:"DISPATCH_STARTED"})]});
+      withdrawing = withdraw(f);
+      await blockedBy(pid);
+      expect(adapters.email.totalCalls).toBe(0);
+      release.resolve();
+      await Promise.race([invoked.promise,work.then(()=>{throw new Error("Worker ended before invoking the adapter.");})]);
+      await withdrawing;
+      expect(adapters.email.totalCalls).toBe(1);
+      expect((await job(f.email.id)).state).toBe("DISPATCHING");
+      finishProvider.resolve();
+      expect(await work).toMatchObject({outcome:"accepted",jobId:f.email.id});
+      expect(await countReceipts(f.email.id)).toBe(1);
+      const duplicate = await processClaimedNotificationJob(f.email,f.config,adapters);
+      expect(duplicate).toEqual({outcome:"fenced_out",jobId:f.email.id});
+      const sms = f.jobs.find(j=>j.channel==="sms")!;
+      expect(await processClaimedNotificationJob(sms,f.config,adapters)).toMatchObject({outcome:"suppressed",reason:"consent_withdrawn"});
+      expect(adapters.email.totalCalls+adapters.sms.totalCalls).toBe(1);
+      expect(await job(f.email.id)).toMatchObject({state:"PROVIDER_ACCEPTED",attemptCount:1,attempts:[expect.objectContaining({outcome:"PROVIDER_ACCEPTED"})]});
+    } finally {
+      release.resolve(); finishProvider.resolve();
+      await Promise.allSettled([work,withdrawing]);
+    }
+  });
+
+  test.each(["superseded", "revoked", "preference"] as const)("revalidates a %s prepared opportunity before the adapter", async scenario=>{
+    const f = await fixture();
+    const adapters = createStage1SimulatedAdapters();
+    try {
+      const result = await processClaimedNotificationJob(f.email,f.config,adapters,{
+        beforeInvokeAdapter:async()=>{
+          if (scenario==="superseded") {
+            await changeReplacementDraft(mut(customer),f.request.requestId,{intent:"start",base:f.request.revision});
+            await changeReplacementDraft(mut(customer),f.request.requestId,{intent:"submit",base:f.request.revision,draft:f.request.revision+1,baseSharingWithdrawn:false});
+          } else if (scenario==="revoked") {
+            await app.admin.query("UPDATE supplier_opportunity SET revoked_at=clock_timestamp(),revoked_by=$2 WHERE id=$1",[f.grant,operator.id]);
+          } else {
+            await app.admin.query(`INSERT INTO marketplace_notice_preference(organization_id,recipient_id,email_enabled,sms_enabled)
+              VALUES($1,$2,false,true) ON CONFLICT(organization_id,recipient_id) DO UPDATE SET email_enabled=false`,[supplier.organizationId,supplier.actor.id]);
+          }
+        },
+      });
+      const reason = {superseded:"request_superseded",revoked:"opportunity_revoked",preference:"recipient_preference_disabled"}[scenario];
+      expect(result).toEqual({outcome:"suppressed",jobId:f.email.id,reason});
+      expect(adapters.email.totalCalls).toBe(0);
+      expect(await job(f.email.id)).toMatchObject({state:"SUPPRESSED",suppressionReason:reason,attempts:[expect.objectContaining({outcome:"SUPPRESSED"})]});
+    } finally {
+      if (scenario==="preference") await app.admin.query("UPDATE marketplace_notice_preference SET email_enabled=true WHERE organization_id=$1 AND recipient_id=$2",[supplier.organizationId,supplier.actor.id]);
+      if (scenario==="superseded") await drainMatching();
+    }
+  });
+
+  test("blocks altered claim identity and a recipient demoted after preparation", async()=>{
+    const admin = await identity("Synthetic dispatch recipient");
+    await app.admin.query("INSERT INTO organization_membership(organization_id,user_id,role,status) VALUES($1,$2,'admin','active')",[supplier.organizationId,admin.id]);
+    const f = await fixture(admin.id);
+    const adapters=createStage1SimulatedAdapters();
+    expect(await processClaimedNotificationJob({...f.email,recipientId:supplier.actor.id},f.config,adapters)).toEqual({outcome:"fenced_out",jobId:f.email.id});
+    expect(await processClaimedNotificationJob(f.email,f.config,adapters,{
+      beforeInvokeAdapter:async()=>{await app.admin.query("UPDATE organization_membership SET role='member' WHERE organization_id=$1 AND user_id=$2",[supplier.organizationId,admin.id]);},
+    })).toEqual({outcome:"suppressed",jobId:f.email.id,reason:"recipient_unauthorized_role"});
+    expect(adapters.email.totalCalls).toBe(0);
+  });
+
+  test("fails closed when the request lock times out after durable preparation", async()=>{
+    const f = await fixture();
+    const adapters = createStage1SimulatedAdapters();
+    const locker = await app.admin.connect();
+    try {
+      await expect(processClaimedNotificationJob(f.email,f.config,adapters,{
+        beforeInvokeAdapter:async()=>{
+          await locker.query("BEGIN");
+          await locker.query("SELECT 1 FROM travel_request WHERE id=$1 FOR UPDATE",[f.request.requestId]);
+        },
+      })).rejects.toMatchObject({code:"55P03"});
+      expect(adapters.email.totalCalls).toBe(0);
+      expect(await job(f.email.id)).toMatchObject({state:"DISPATCHING",attempts:[expect.objectContaining({outcome:"DISPATCH_STARTED"})]});
+    } finally {await locker.query("ROLLBACK"); locker.release();}
+    await withdraw(f);
+    await expireAndRecover(f.email.id);
+    expect(await processClaimedNotificationJob(f.email,f.config,adapters)).toMatchObject({outcome:"fenced_out"});
+    expect(await countReceipts(f.email.id)).toBe(0);
+  });
+
+  test("fails closed when PostgreSQL terminates the protected authorization connection", async()=>{
+    const f = await fixture();
+    const adapters = createStage1SimulatedAdapters();
+    const held = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const work = processClaimedNotificationJob(f.email,f.config,adapters,{
+      beforeProtectedInvocation:async()=>{held.resolve(); await release.promise;},
+    });
+    const settled = work.catch((error:unknown)=>error);
+    try {
+      await Promise.race([held.promise,work.then(()=>{throw new Error("Worker ended before authorization.");})]);
+      const pid = await finalBackend();
+      expect((await app.app.query("SELECT pg_terminate_backend($1,5000) AS terminated",[pid])).rows[0]?.terminated).toBe(true);
+      await withdraw(f);
+      release.resolve();
+      expect(await settled).toBeInstanceOf(Error);
+      expect(adapters.email.totalCalls).toBe(0);
+      expect(await countReceipts(f.email.id)).toBe(0);
+      expect(await job(f.email.id)).toMatchObject({state:"DISPATCHING",attempts:[expect.objectContaining({outcome:"DISPATCH_STARTED"})]});
+    } finally {release.resolve(); await settled;}
+    await expireAndRecover(f.email.id);
+  });
+
+  test.each(["before-invocation","after-provider"] as const)("worker termination %s preserves durable attempt and release ordering", async stage=>{
+    const f = await fixture();
+    const name = `ghumioo-l56-${stage}`;
+    const child = fork(resolve("tests/support/notification-invocation-runtime.mjs"),[],{
+      execArgv:["--import",resolve("scripts/register-ts-alias.mjs")],
+      env:{...app.env,NODE_ENV:"production",PGAPPNAME:name,GHUMIOO_REAL_WORLD_MATCHING_TEST:"automatic",
+        GHUMIOO_NOTIFICATION_WORKER_LOCAL_SIMULATION:"true",GHUMIOO_NOTIFICATION_PROVIDER:"simulated",
+        GHUMIOO_NOTIFICATION_QUIET_HOURS_ENABLED:"false"},
+      stdio:["ignore","ignore","inherit","ipc"],
+    });
+    const stopped = once(child,"exit");
+    try {
+      child.send({job:f.email,config:f.config,stage});
+      const response = await Promise.race([once(child,"message").then(([value])=>value),stopped.then(()=>{throw new Error("Worker exited early.");})]);
+      expect(response).toEqual({stage,calls:stage==="before-invocation"?0:1});
+      expect(await job(f.email.id)).toMatchObject({state:"DISPATCHING",attempts:[expect.objectContaining({outcome:"DISPATCH_STARTED"})]});
+      const receipts = stage==="before-invocation"?0:1;
+      expect(await countReceipts(f.email.id)).toBe(receipts);
+      if (stage==="after-provider") await withdraw(f); // No transaction held during provider completion.
+      child.kill("SIGKILL");
+      expect(await stopped).toEqual([null,"SIGKILL"]);
+      if (stage==="before-invocation") await withdraw(f); // Termination releases the protected request lock.
+      await expect.poll(async()=> (await app.admin.query("SELECT 1 FROM pg_stat_activity WHERE application_name=$1",[name])).rowCount).toBe(0);
+      await expireAndRecover(f.email.id);
+      const adapters = createStage1SimulatedAdapters();
+      expect(await processClaimedNotificationJob(f.email,f.config,adapters)).toMatchObject({outcome:"fenced_out"});
+      const reconciled=await reconcileAmbiguousNotification(f.email.id,adapters);
+      expect(reconciled.outcome).toBe(stage==="after-provider"?"reconciled_accepted":"reconciled_not_found_rescheduled");
+      if (stage==="before-invocation") {
+        await app.admin.query("UPDATE supplier_notification_job SET next_attempt_at=clock_timestamp()-interval '1 second' WHERE id=$1",[f.email.id]);
+        const retry=(await claimDueNotificationJobs(f.config)).find(j=>j.id===f.email.id)!;
+        expect(await processClaimedNotificationJob(retry,f.config,adapters)).toMatchObject({outcome:"suppressed",reason:"consent_withdrawn"});
+      }
+      expect(adapters.email.totalCalls).toBe(0);
+      expect(await countReceipts(f.email.id)).toBe(receipts);
+    } finally {
+      if (child.exitCode===null && child.signalCode===null) {child.kill("SIGKILL"); await stopped;}
+    }
+  });
+});
+
+test("L5.7 keeps request-derived dispatch closed while authorized in-app Tours access remains available", async () => {
+  const { readSupplierActivity } = await import("@/server/opportunities/supplier");
+  const { readPackageQuotation, writePackageQuotation, readPackageComparison } = await import("@/server/quotations/package-quotations");
+  const { writeCustomerPackageDecision } = await import("@/server/quotations/package-acceptance");
+  const { syntheticPilotProfile } = await import("../support/hosted-tours-pilot");
+  await app.admin.query("UPDATE supplier_operating_location SET revoked_at=coalesce(revoked_at,clock_timestamp()) WHERE organization_id=ANY($1::uuid[])",[createdOrgs]);
+  const [customer,supplier,unrelated] = await Promise.all([
+    identity("Synthetic in-app traveller"),
+    createRealSupplier("Synthetic in-app Tours supplier",[{category:"tours-experiences",destinations:["kathmandu","pokhara"]}]),
+    createRealSupplier("Synthetic unrelated supplier",[{category:"tours-experiences",destinations:["kathmandu","pokhara"]}]),
+  ]);
+  await createApprovedBranch({supplier,placeKey:"kathmandu",branchName:"Synthetic in-app branch",lat:KATHMANDU.lat,lon:KATHMANDU.lon,
+    scopes:[{category:"tours-experiences",localities:["kathmandu","pokhara"],unitCapacity:10,partyCapacity:20,capabilities:["subtype:Guided sightseeing"]}]});
+  await approvePackageProvider(supplier,["tours-experiences"]);
+  async function issue() {
+    await app.admin.query("DELETE FROM account_operation_limit WHERE user_id=$1",[customer.id]);
+    const request=await submitRealRequest(customer,["tours-experiences"]);
+    await drainMatching();
+    const {rows:[grant]}=await app.admin.query<{id:string}>(
+      "SELECT id FROM supplier_opportunity WHERE request_id=$1 AND organization_id=$2",[request.requestId,supplier.organizationId],
+    );
+    expect(grant).toBeDefined();
+    return {...request,opportunityId:grant!.id};
+  }
+  const email=new SimulatedResendEmailAdapter();
+  const sms=new SimulatedSparrowSmsAdapter();
+  const adapters={email,sms};
+  const staleEnv={...process.env};
+  const config=buildNotificationWorkerConfig(staleEnv,{workerId:"l57-retained"});
+  const priorMarker={enabled:process.env.GHUMIOO_HOSTED_TOURS_PILOT_ENABLED,profile:process.env.GHUMIOO_HOSTED_TOURS_PILOT_PROFILE};
+  const reserved=await issue();
+  await ingestPendingNotificationIntents();
+  const acquired=(await claimDueNotificationJobs(config)).filter(job=>job.opportunityId===reserved.opportunityId);
+  const emailJob=acquired.find(job=>job.channel==="email")!;
+  const smsJob=acquired.find(job=>job.channel==="sms")!;
+  expect(acquired).toHaveLength(2);
+  const queued=await issue();
+  await ingestPendingNotificationIntents();
+  const ids=[reserved.opportunityId,queued.opportunityId];
+  const notificationRecords=async()=> (await app.admin.query(
+    `SELECT ARRAY(SELECT to_jsonb(j) FROM supplier_notification_job j WHERE opportunity_id=ANY($1::uuid[]) ORDER BY id) AS jobs,
+       ARRAY(SELECT to_jsonb(a) FROM supplier_notification_attempt a JOIN supplier_notification_job j ON j.id=a.job_id
+         WHERE j.opportunity_id=ANY($1::uuid[]) ORDER BY a.id) AS attempts,
+       ARRAY(SELECT to_jsonb(i) FROM supplier_notification_intent i WHERE opportunity_id=ANY($1::uuid[]) ORDER BY opportunity_id) AS intents`,[ids],
+  )).rows[0];
+  const closed = /tours_pilot_in_app_only/;
+  try {
+    // Prepare a genuine job under the previously enabled local configuration.
+    // Hold after final SQL and close the runtime before actual adapter invocation.
+    await expect(processClaimedNotificationJob(emailJob,config,adapters,{
+      env:staleEnv,
+      beforeProtectedInvocation:async()=>{
+        vi.stubEnv("GHUMIOO_HOSTED_TOURS_PILOT_ENABLED","true");
+        vi.stubEnv("GHUMIOO_HOSTED_TOURS_PILOT_PROFILE",JSON.stringify(syntheticPilotProfile([customer.id],Date.now())));
+      },
+    })).rejects.toThrow(closed);
+    const retained=await notificationRecords();
+    // The local worker diagnostic entry point is also closed. Inspect the
+    // durable attempt through the separate disposable maintenance connection.
+    expect(retained.jobs).toContainEqual(expect.objectContaining({id:emailJob.id,state:"DISPATCHING"}));
+    expect(retained.attempts).toContainEqual(expect.objectContaining({job_id:emailJob.id,outcome:"DISPATCH_STARTED"}));
+    expect(retained.jobs.filter((j:{state:string})=>j.state==="PENDING")).toHaveLength(2);
+    expect(retained.jobs.filter((j:{state:string})=>j.state==="CLAIMED")).toHaveLength(1);
+    expect(()=>createStage1SimulatedAdapters({env:staleEnv})).toThrow(closed);
+    for (const work of [
+      ()=>claimDueNotificationJobs(config,{env:staleEnv}),
+      ()=>ingestPendingNotificationIntents({env:staleEnv}),
+      ()=>reconcileCommittedOpportunities({env:staleEnv}),
+      ()=>recoverExpiredNotificationLeases(config.workerId,{env:staleEnv}),
+      ()=>processClaimedNotificationJob(emailJob,config,adapters,{env:staleEnv}),
+      ()=>processClaimedNotificationJob(smsJob,config,adapters,{env:staleEnv}),
+      ()=>runNotificationWorkerPass({env:staleEnv,adapters}),
+      ()=>reconcileAmbiguousNotification(emailJob.id,adapters,{env:staleEnv}),
+    ]) await expect(work()).rejects.toThrow(closed);
+    expect(await notificationRecords()).toEqual(retained);
+
+    // Restriction precedes database acquisition, including invalid/missing config.
+    vi.stubEnv("DATABASE_URL","invalid-database-configuration");
+    try {
+      await expect(processClaimedNotificationJob(emailJob,config,adapters,{env:staleEnv})).rejects.toThrow(closed);
+      await expect(claimDueNotificationJobs(config,{env:staleEnv})).rejects.toThrow(closed);
+    } finally { vi.stubEnv("DATABASE_URL",staleEnv.DATABASE_URL); }
+    // Revoked/stale profile retention is a closure marker even with the enable flag off.
+    vi.stubEnv("GHUMIOO_HOSTED_TOURS_PILOT_ENABLED","false");
+    await expect(processClaimedNotificationJob(smsJob,config,adapters,{env:staleEnv})).rejects.toThrow(closed);
+    vi.stubEnv("GHUMIOO_HOSTED_TOURS_PILOT_ENABLED","true");
+    expect(await notificationRecords()).toEqual(retained);
+
+    // The existing local synthetic matching and in-application quotation policies
+    // remain independent of external delivery. No hosted matching is enabled here.
+    const inApp=await issue();
+    const keys={organizationId:supplier.organizationId,opportunityId:inApp.opportunityId};
+    expect((await readPackageOpportunity(supplier.actor.session,keys.organizationId,keys.opportunityId)).id).toBe(keys.opportunityId);
+    expect((await readSupplierActivity(supplier.actor.session,keys.organizationId)).rows).toEqual(expect.arrayContaining([expect.objectContaining({id:keys.opportunityId,isPackage:true})]));
+    await expect(readPackageOpportunity(unrelated.actor.session,unrelated.organizationId,keys.opportunityId)).rejects.toMatchObject({code:"missing"});
+    await expect(readPackageOpportunity(unrelated.actor.session,keys.organizationId,keys.opportunityId)).rejects.toMatchObject({code:"missing"});
+    const accountDeliveryCounts=async()=> (await app.admin.query(`SELECT
+      (SELECT count(*)::int FROM transactional_email) AS email,
+      (SELECT count(*)::int FROM phone_otp_dispatch_job) AS otp,
+      (SELECT count(*)::int FROM phone_otp_sim_outbox) AS simulated_otp`)).rows[0];
+    const accountBefore=await accountDeliveryCounts();
+    await writePackageQuotation(mut(supplier.actor),{...keys,intent:"start"});
+    const initial=(await readPackageQuotation(supplier.actor.session,keys.organizationId,keys.opportunityId))!;
+    await writePackageQuotation(mut(supplier.actor),{...keys,intent:"review",editVersion:initial.editVersion,
+      draft:{...initial.draft,total:"6200",services:initial.draft!.services.map(line=>({...line,availability:"confirmed"}))}});
+    const review=(await readPackageQuotation(supplier.actor.session,keys.organizationId,keys.opportunityId))!;
+    await writePackageQuotation(mut(supplier.actor),{...keys,intent:"submit",editVersion:review.editVersion,complete:true});
+    const comparison=await readPackageComparison(customer.session,inApp.requestId);
+    expect(comparison.current).toHaveLength(1);
+    expect(await accountDeliveryCounts()).toEqual(accountBefore);
+    for(const privateValue of [supplier.actor.email,supplier.actor.id,supplier.organizationId,inApp.opportunityId,"Synthetic in-app Tours supplier"]) {
+      expect(JSON.stringify(comparison)).not.toContain(privateValue);
+    }
+    await expect(readPackageComparison(outsider.session,inApp.requestId)).rejects.toMatchObject({code:"missing"});
+    await expect(ingestPendingNotificationIntents({env:staleEnv})).rejects.toThrow(closed);
+    expect((await app.admin.query("SELECT 1 FROM supplier_notification_job WHERE opportunity_id=$1",[inApp.opportunityId])).rowCount).toBe(0);
+    expect((await app.admin.query("SELECT ingested_at FROM supplier_notification_intent WHERE opportunity_id=$1",[inApp.opportunityId])).rows).toEqual([{ingested_at:null}]);
+
+    await changeOpportunityConsent(mut(customer),{id:inApp.requestId,revision:inApp.revision,policy:packageOpportunityPolicy,decision:"withdraw"});
+    await expect(readPackageOpportunity(supplier.actor.session,keys.organizationId,keys.opportunityId)).rejects.toMatchObject({code:"missing"});
+    expect((await readSupplierActivity(supplier.actor.session,keys.organizationId)).rows.some(row=>row.id===keys.opportunityId)).toBe(false);
+    expect(await readPackageComparison(customer.session,inApp.requestId)).toMatchObject({current:[],history:[{reference:comparison.current[0]!.reference,version:comparison.current[0]!.version,status:"Unavailable"}]});
+    await expect(writeCustomerPackageDecision(mut(customer),{requestId:inApp.requestId,revision:inApp.revision,reference:comparison.current[0]!.reference,version:comparison.current[0]!.version,intent:"select"})).rejects.toMatchObject({code:"conflict"});
+    await changeReplacementDraft(mut(customer),queued.requestId,{intent:"start",base:queued.revision});
+    await changeReplacementDraft(mut(customer),queued.requestId,{intent:"submit",base:queued.revision,draft:queued.revision+1,baseSharingWithdrawn:false});
+    await expect(readPackageOpportunity(supplier.actor.session,supplier.organizationId,queued.opportunityId)).rejects.toMatchObject({code:"missing"});
+    await app.admin.query("UPDATE supplier_opportunity SET revoked_at=clock_timestamp(),revoked_by=$2 WHERE id=$1",[reserved.opportunityId,operator.id]);
+    await expect(readPackageOpportunity(supplier.actor.session,supplier.organizationId,reserved.opportunityId)).rejects.toMatchObject({code:"missing"});
+    expect(await notificationRecords()).toEqual(retained);
+    expect(email.totalCalls+sms.totalCalls).toBe(0);
+    expect((await app.admin.query(`SELECT 1 FROM supplier_notification_sim_ledger l JOIN supplier_notification_job j ON j.id=l.notification_id
+      WHERE j.opportunity_id=ANY($1::uuid[])`,[ids])).rowCount).toBe(0);
+    console.log("L5.7: zero simulated provider invocations and unchanged retained notification records; authorized in-app access, anonymous quotation, withdrawal, supersession and revocation verified.");
+  } finally {
+    vi.stubEnv("GHUMIOO_HOSTED_TOURS_PILOT_ENABLED",priorMarker.enabled);
+    vi.stubEnv("GHUMIOO_HOSTED_TOURS_PILOT_PROFILE",priorMarker.profile);
+  }
+}, 60_000);

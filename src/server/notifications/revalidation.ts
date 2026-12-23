@@ -98,8 +98,7 @@ async function reserveRateLimitWindows(
 }
 
 /**
- * Authoritative 18-point pre-dispatch revalidation executed inside the short
- * transaction immediately preceding `CLAIMED -> DISPATCHING`.
+ * Authoritative pre-dispatch revalidation used for preparation and invocation.
  * Reuses `lockOrganization`, `lockLiveOpportunity` and `lockLivePackageGrant`
  * so notification eligibility never drifts from portal opportunity authorization.
  */
@@ -107,7 +106,7 @@ export async function revalidateNotificationPreDispatch(
   client: PoolClient,
   job: RevalidationTargetJob,
   config: NotificationWorkerConfig,
-  nowOverride?: Date,
+  options: { now?: Date; rateLimitReserved?: boolean } = {},
 ): Promise<PreDispatchRevalidationResult> {
   // 8. Notification channel permitted by system configuration.
   if (job.channel === "email" && !config.emailEnabled) {
@@ -129,8 +128,17 @@ export async function revalidateNotificationPreDispatch(
     return { decision: "suppress", reason: "supplier_suspended" };
   }
 
+  // Match consent withdrawal's request-row lock. Read consent in a subsequent
+  // statement so a withdrawal committed while waiting is visible to this worker.
+  const request = await client.query(
+    `SELECT q.id FROM supplier_opportunity g JOIN travel_request q ON q.id=g.request_id
+      WHERE (g.id,g.organization_id)=($1,$2) FOR SHARE OF q`,
+    [job.opportunityId,job.organizationId],
+  );
+  if (!request.rowCount) return { decision: "suppress", reason: "policy_closed" };
+
   const { rows: [clock] } = await client.query<{ now: Date }>("SELECT clock_timestamp() AS now");
-  const now = nowOverride ?? clock!.now;
+  const now = options.now ?? clock!.now;
 
   // 3, 10-17. Diagnostic pre-check of opportunity, request, revision, consent, owner generation, historical cutoff, and geographic grant.
   const { rows: [snapshot] } = await client.query<{
@@ -295,7 +303,7 @@ export async function revalidateNotificationPreDispatch(
 
   // 7. Resolve and verify destination securely from authoritative tables at dispatch time.
   // Preserves canonical acyclic lock order:
-  //   supplier_notification_job -> organization -> organization_membership -> "user" ->
+  //   supplier_notification_job -> organization -> request/owner/grant/consent -> organization_membership -> "user" ->
   //   user_contact -> supplier_notification_contact -> supplier_sms_recipient_consent ->
   //   supplier_notification_org_settings -> supplier_opportunity_sms_reservation ->
   //   marketplace_notice_preference.
@@ -457,7 +465,9 @@ export async function revalidateNotificationPreDispatch(
     return { decision: "defer", failureCode: "quiet_hours", nextAttemptAt: quiet.resumeAt };
   }
 
-  // 18b. Multi-worker rate limiting across global, organization, and recipient windows.
+  // 18b. Reserve once, in the durable preparation transaction. Invocation
+  // revalidates authorization without charging the same attempt twice.
+  if (options.rateLimitReserved) return { decision: "allow", destination, effectiveExpiresAt };
   const rate = await reserveRateLimitWindows(client, job.channel, job.organizationId, job.recipientId, config, now);
   if (!rate.allowed) {
     if (rate.nextAttemptAt >= effectiveExpiresAt) {

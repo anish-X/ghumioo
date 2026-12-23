@@ -3,8 +3,13 @@ import { createConnection, createServer, type Socket } from "node:net";
 import { isolatedTestDatabase } from "./test-database";
 
 // Plain PostgreSQL wire protocol on disposable loopback connections only.
-export async function postgresInterruption(value: string | undefined) {
-  const target = isolatedTestDatabase(value);
+export async function postgresInterruption(value: string | undefined, options?: { hostedQuotationRehearsal: true }) {
+  const supplied = options?.hostedQuotationRehearsal && value && URL.canParse(value) ? new URL(value) : null;
+  const rehearsal = supplied && /^\/ghumioo_l512_rehearsal(?:_[a-z]+)?$/.test(supplied.pathname) ? supplied : null;
+  const verified = rehearsal && new URL(rehearsal);
+  if (verified) verified.pathname += "_test";
+  const isolated = isolatedTestDatabase(verified?.href ?? value);
+  const target = rehearsal ?? isolated;
   const sockets = new Set<Socket>();
   let fault: { sql: string; at: "query" | "commit" } | undefined;
   let available = true;

@@ -297,6 +297,19 @@ describe("fail-closed Stage 1 environment isolation gate", () => {
     });
   });
 
+  test.each([
+    { GHUMIOO_HOSTED_TOURS_PILOT_ENABLED: "true" },
+    { GHUMIOO_HOSTED_TOURS_PILOT_ENABLED: "false", GHUMIOO_HOSTED_TOURS_PILOT_PROFILE: '{"state":"revoked"}' },
+    { GHUMIOO_HOSTED_TOURS_PILOT_PROFILE: "malformed retained profile" },
+    { GHUMIOO_HOSTED_TOURS_PILOT_ENABLED: "invalid" },
+  ])("L5.7 closes both request-derived channels under a configured Tours pilot (%j)", marker => {
+    const stale = { ...validEnv, GHUMIOO_NOTIFICATION_EMAIL_ENABLED: "true", GHUMIOO_NOTIFICATION_SMS_ENABLED: "true", ...marker };
+    expect(evaluateNotificationWorkerGate(stale, validLocalConfig)).toEqual({ allowed:false,reason:"tours_pilot_in_app_only" });
+    expect(evaluateNotificationWorkerGate(stale, null)).toEqual({ allowed:false,reason:"tours_pilot_in_app_only" });
+    expect(evaluateNotificationWorkerGate({ ...stale, VERCEL:"1", GHUMIOO_HOSTED_NOTIFICATIONS:"true", GHUMIOO_LIVE_NOTIFICATION_DELIVERY:"true" }, validLocalConfig))
+      .toEqual({ allowed:false,reason:"tours_pilot_in_app_only" });
+  });
+
   test("fails closed on Vercel, hosted flags, live delivery flags, persistent demo, or non-simulated providers", () => {
     expect(evaluateNotificationWorkerGate({ ...validEnv, VERCEL: "1" }, validLocalConfig)).toEqual({
       allowed: false,

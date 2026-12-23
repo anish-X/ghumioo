@@ -729,3 +729,66 @@ test("unverified locations need review and cancelling a queued request suppresse
   expect((await app.admin.query("SELECT status FROM geographic_match_job WHERE request_id=$1", [cancelled])).rows).toEqual([{ status: "suppressed" }]);
   expect((await app.admin.query("SELECT 1 FROM supplier_opportunity WHERE request_id=ANY($1::uuid[])", [[unresolved, cancelled]])).rowCount).toBe(0);
 });
+
+test("L5.7 retains queued and leased legacy deliveries and creates only in-app notices under the pilot restriction", async()=>{
+  const transport=await import("@/server/email/transport");
+  const customer=await identity("Synthetic in-app-only fixture traveller");
+  const carrier=await supplier("Synthetic in-app-only fixture carrier");
+  await branch(carrier,"nearby");
+  vi.stubEnv("GHUMIOO_GEO_FIXTURES","automatic");
+  const priorMarker=process.env.GHUMIOO_HOSTED_TOURS_PILOT_ENABLED;
+  const priorProfile=process.env.GHUMIOO_HOSTED_TOURS_PILOT_PROFILE;
+  const smtp=vi.spyOn(transport,"smtpTransport").mockImplementation(()=>{throw new Error("Unexpected fixture notification transport construction.");});
+  async function issue() {
+    const id=await request(customer);
+    await consent(id,"agree",customer);
+    await drain(id);
+    const {rows:[notice]}=await app.admin.query<{id:string;opportunity_id:string}>(
+      `SELECT n.id,n.opportunity_id FROM marketplace_notice n JOIN supplier_opportunity g ON g.id=n.opportunity_id
+        WHERE g.request_id=$1 AND n.recipient_id=$2`,[id,carrier.id],
+    );
+    expect(notice).toBeDefined();
+    return {requestId:id,notice:notice!};
+  }
+  try {
+    const reserved=await issue();
+    const leases: NonNullable<Awaited<ReturnType<typeof leaseMarketplaceDelivery>>>[]=[];
+    for(let i=0;i<50 && leases.length<2;i++) {
+      const lease=await leaseMarketplaceDelivery();
+      if(!lease) break;
+      if(lease.notice_id===reserved.notice.id) leases.push(lease);
+    }
+    expect(leases.map(lease=>lease.channel).sort()).toEqual(["email","sms"]);
+    const queued=await issue();
+    const ids=[reserved.notice.id,queued.notice.id];
+    const rows=async()=> (await app.admin.query(
+      "SELECT to_jsonb(d) AS delivery FROM marketplace_notice_delivery d WHERE notice_id=ANY($1::uuid[]) ORDER BY notice_id,channel",[ids],
+    )).rows.map(row=>row.delivery);
+    const previous=await rows();
+    expect(previous.filter((row:{state:string})=>row.state==="sending")).toHaveLength(2);
+    expect(previous.filter((row:{state:string})=>row.state==="queued")).toHaveLength(2);
+    vi.stubEnv("GHUMIOO_HOSTED_TOURS_PILOT_ENABLED","false");
+    vi.stubEnv("GHUMIOO_HOSTED_TOURS_PILOT_PROFILE","retained-closed-pilot-profile");
+    expect(await leaseMarketplaceDelivery()).toBeUndefined();
+    for(const lease of leases) expect(await dispatchMarketplaceDelivery(lease)).toBeUndefined();
+    const {runMarketplaceDelivery}=await import("@/server/geographic-matching/notices");
+    await runMarketplaceDelivery();
+    expect(await rows()).toEqual(previous);
+    const fresh=await issue();
+    expect((await app.admin.query("SELECT channel,state FROM marketplace_notice_delivery WHERE notice_id=$1 ORDER BY channel",[fresh.notice.id])).rows).toEqual([{channel:"in_app",state:"delivered"}]);
+    const inbox=await readMarketplaceInbox(carrier.session,carrier.organization);
+    expect(inbox.notices).toEqual(expect.arrayContaining([expect.objectContaining({id:fresh.notice.id,opportunityId:fresh.notice.opportunity_id})]));
+    await expect(readSupplierOpportunity(outside.session,outside.organization,fresh.notice.opportunity_id)).rejects.toMatchObject({code:"missing"});
+    await consent(fresh.requestId,"withdraw",customer);
+    expect((await readMarketplaceInbox(carrier.session,carrier.organization)).notices.find(row=>row.id===fresh.notice.id)?.opportunityId).toBeNull();
+    await expect(readSupplierOpportunity(carrier.session,carrier.organization,fresh.notice.opportunity_id)).rejects.toMatchObject({code:"missing"});
+    expect(await rows()).toEqual(previous);
+    expect(smtp).not.toHaveBeenCalled();
+    expect((await app.admin.query("SELECT 1 FROM marketplace_notice_delivery WHERE notice_id=ANY($1::uuid[]) AND channel IN ('email','sms') AND (attempts>0 OR provider_ref IS NOT NULL)",[ids])).rowCount).toBe(0);
+    console.log("L5.7: zero legacy SMTP constructions or fake-SMS attempts; existing queued and leased deliveries preserved and fresh in-app notice authorized until withdrawal.");
+  } finally {
+    smtp.mockRestore();
+    vi.stubEnv("GHUMIOO_HOSTED_TOURS_PILOT_ENABLED",priorMarker);
+    vi.stubEnv("GHUMIOO_HOSTED_TOURS_PILOT_PROFILE",priorProfile);
+  }
+},60_000);

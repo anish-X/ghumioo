@@ -2,15 +2,19 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { AccountPanel, accountRobots } from "@/components/accounts/account-layout";
 import { MutationForm } from "@/components/accounts/mutation-form";
+import { PrivateLink } from "@/components/authenticated/private-link";
 import { OpportunityTime } from "@/components/opportunities/details";
 import { PackageOfferTerms, PackageRequirements } from "@/components/quotations/package-terms";
 import { Button } from "@/components/ui/button";
 import { quotationMoney } from "@/features/quotations/contract";
+import { customerOfferPath } from "@/features/quotations/customer-comparison";
 import { packageComparisonPath } from "@/features/quotations/package";
 import { requestsPath } from "@/features/travel-requests/planning";
 import { protectedPage } from "@/server/auth/protected-page";
 import { customerPackageDecision } from "@/server/quotations/package-decision-actions";
 import { readPackageComparison } from "@/server/quotations/package-quotations";
+import { readHostedToursPackageComparison } from "@/server/quotations/hosted-tours-traveller-response";
+import { packageQuotationEnabled } from "@/server/quotations/publication-policy";
 
 export const metadata: Metadata = { title:"Compare package quotations · Ghumioo", robots:accountRobots };
 
@@ -27,9 +31,43 @@ const availabilityCopy = {
 export default async function PackageComparison({ params, searchParams }: PageProps<"/account/travel-requests/[id]/package-quotations">) {
   const { id } = await params;
   const path = packageComparisonPath(id);
-  const reviewing = (await searchParams).view === "review";
+  const query = await searchParams;
+  const requestHeaders = await headers();
+  if (!packageQuotationEnabled()) {
+    const comparison = await protectedPage(readHostedToursPackageComparison(requestHeaders,id,query.revision),path);
+    const link = "focus-ring inline-flex min-h-11 items-center text-label font-semibold text-link";
+    return <AccountPanel title="Compare package quotations" wide>
+      <PrivateLink href={`${requestsPath}/${id}`} className={link}>Back to travel request</PrivateLink>
+      {comparison ? <>
+        <section className={panel} aria-labelledby="requested-itinerary">
+          <h2 id="requested-itinerary" className="text-card-title font-title">Requested itinerary</h2>
+          <PackageRequirements trip={comparison.itinerary} compact />
+        </section>
+        <section className="space-y-3" aria-labelledby="current-package-offers">
+          <h2 id="current-package-offers" className="text-card-title font-title">
+            {comparison.offers.length} current {comparison.offers.length === 1 ? "package offer" : "package offers"}
+          </h2>
+          {comparison.offers.length === 0 ? <p className="text-label">No complete package offer is currently available.</p>
+            : <ul className="grid min-w-0 items-start gap-3 md:grid-cols-2">
+              {comparison.offers.map(offer => <li key={offer.reference} className={panel}>
+                <header className="space-y-1 border-b pb-3">
+                  <h3 className="text-label font-semibold">{referenceLabel(offer.reference)}</h3>
+                  <p className="text-title font-bold tabular-nums">{quotationMoney(offer.totalMinor)}</p>
+                  <p className="text-label text-muted-foreground">Version {offer.version} · Expires <OpportunityTime date={offer.validUntil} /></p>
+                </header>
+                <PackageOfferTerms services={offer.services} />
+                <PrivateLink className={link} href={customerOfferPath(id,offer.reference,offer.version)} aria-label={`View quotation, ${referenceLabel(offer.reference)}, version ${offer.version}`}>
+                  View quotation
+                </PrivateLink>
+              </li>)}
+            </ul>}
+        </section>
+      </> : <p className="text-label">Package quotations are unavailable for this request.</p>}
+    </AccountPanel>;
+  }
+  const reviewing = query.view === "review";
   const next = reviewing ? `${path}?view=review` : path;
-  const { package:trip,revision,current,history,selected,accepted } = await protectedPage(readPackageComparison(await headers(),id),next);
+  const { package:trip,revision,current,history,selected,accepted } = await protectedPage(readPackageComparison(requestHeaders,id),next);
   const selectedOffer = current.find(offer => offer.reference === selected?.reference && offer.version === selected.version);
   const review = reviewing && selected?.availability === "ready" ? selectedOffer : undefined;
   const title = accepted ? "Accepted package terms" : review ? "Review complete package" : "Compare package quotations";

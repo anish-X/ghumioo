@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import { MutationForm, type AccountFormState } from "@/components/accounts/mutation-form";
 import { Button } from "@/components/ui/button";
 import {
@@ -8,19 +8,24 @@ import {
 } from "@/components/ui/dialog";
 
 const subscribeToHydration = () => () => {};
+type ChangeResult = AccountFormState & { destination?: string };
 
-export function ConfirmRequestChange({ label, description, confirm, action, destructive }: {
+export function ConfirmRequestChange({ label, description, confirm, action, formAction, destructive, children }: {
   label: string; description: string; confirm: string;
-  action: () => Promise<AccountFormState & { destination?: string }>; destructive?: boolean;
-}) {
+  destructive?: boolean;
+} & (
+  | { action: () => Promise<ChangeResult>; formAction?: never; children?: never }
+  | { action?: never; formAction: (form: FormData) => Promise<ChangeResult>; children: ReactNode }
+)) {
   const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false);
 
-  async function confirmChange() {
-    const result = await action();
+  async function confirmChange(_state: AccountFormState, form: FormData) {
+    const result = await (formAction ? formAction(form) : action());
     if (result.destination) window.location.replace(result.destination);
     return result;
   }
 
+  const goBack = <DialogClose asChild><Button type="button" variant="outline">Go back</Button></DialogClose>;
   return (
     <Dialog>
       <DialogTrigger asChild>
@@ -31,9 +36,12 @@ export function ConfirmRequestChange({ label, description, confirm, action, dest
           <DialogTitle>{label}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
-        <DialogFooter className="items-start">
-          <DialogClose asChild><Button type="button" variant="outline">Go back</Button></DialogClose>
-          <MutationForm action={confirmChange} label={confirm} variant={destructive ? "destructive" : "default"} />
+        <DialogFooter className={children ? "flex-col sm:flex-col" : "items-start"}>
+          {!children && goBack}
+          <MutationForm action={confirmChange} label={confirm} variant={destructive ? "destructive" : "default"}>
+            {children}
+          </MutationForm>
+          {children && goBack}
         </DialogFooter>
       </DialogContent>
     </Dialog>

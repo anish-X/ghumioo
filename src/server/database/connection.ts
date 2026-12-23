@@ -54,7 +54,7 @@ export function database() {
   });
 }
 
-export async function transaction<T>(work: (client: PoolClient) => Promise<T>) {
+export async function transaction<T>(work: (client: PoolClient, assertConnectionCurrent: () => void) => Promise<T>) {
   const pool = database();
   const queuedAt = performance.now();
   let client: PoolClient;
@@ -72,7 +72,11 @@ export async function transaction<T>(work: (client: PoolClient) => Promise<T>) {
   }
   let disconnected = false;
   const onError = () => { disconnected = true; };
+  const assertConnectionCurrent = () => {
+    if (disconnected) throw new Error("The database connection was interrupted before commit.");
+  };
   client.on("error", onError);
+  client.on("end", onError);
   let stage: "begin" | "work" | "commit" | "done" = "begin";
   let destroy = false;
   try {
@@ -81,8 +85,8 @@ export async function transaction<T>(work: (client: PoolClient) => Promise<T>) {
       SET LOCAL lock_timeout = '5s';
       SET LOCAL idle_in_transaction_session_timeout = '15s'`);
     stage = "work";
-    const result = await work(client);
-    if (disconnected) throw new Error("The database connection was interrupted before commit.");
+    const result = await work(client, assertConnectionCurrent);
+    assertConnectionCurrent();
     stage = "commit";
     const committed = await client.query("COMMIT");
     stage = "done";
@@ -112,6 +116,7 @@ export async function transaction<T>(work: (client: PoolClient) => Promise<T>) {
     throw error;
   } finally {
     client.removeListener("error", onError);
+    client.removeListener("end", onError);
     client.release(destroy || disconnected);
     const durationMs = Math.round(performance.now() - startedAt);
     if (durationMs >= 2_000) console.warn("Marketplace database transaction was slow.", { durationMs });

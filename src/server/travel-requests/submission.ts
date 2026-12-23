@@ -1,20 +1,20 @@
 import "server-only";
-import { submissionIssue, type RequestDraft } from "@/features/travel-requests/draft";
-import { consumerRoutingPolicy } from "@/features/travel-requests/routing-policy";
 import { foundationConfig } from "@/server/database/environment";
-import { activeMatchingRuntime } from "@/server/geographic-matching/policy";
+import { realWorldMatchingMode } from "@/server/geographic-matching/policy";
+import { customerQuotationComparisonEnabled } from "@/server/opportunities/policy";
+import { hostedToursPilotFor } from "./hosted-tours-pilot";
 
-export function submissionEnabled() {
-  return process.env.TRAVEL_REQUEST_SUBMISSION_ENABLED === "true" ||
-    (process.env.GHUMIOO_LOCAL_DEMO === "true" && foundationConfig()?.demo === true);
+export function localSubmissionEnabled() {
+  return foundationConfig()?.local === true &&
+    (process.env.TRAVEL_REQUEST_SUBMISSION_ENABLED === "true" || customerQuotationComparisonEnabled());
 }
 
-export function requestSubmissionIssue(draft: RequestDraft) {
-  const issue = submissionIssue(draft, Boolean(activeMatchingRuntime()));
-  if (issue || foundationConfig()?.local) return issue;
+export function replacementEnabled(travellerId?: string) {
+  return customerQuotationComparisonEnabled() || realWorldMatchingMode() === "automatic" ||
+    Boolean(travellerId && hostedToursPilotFor(travellerId));
+}
 
-  const routing = consumerRoutingPolicy(draft.services.map(line => line.category));
-  if (routing.kind !== "independent") {
-    return "Quote requests are unavailable for this service selection. You can keep it as a private draft.";
-  }
+export function submissionCapabilities(travellerId: string) {
+  const hostedPilot = Boolean(hostedToursPilotFor(travellerId));
+  return { hostedPilot, canSubmit: hostedPilot || localSubmissionEnabled() };
 }

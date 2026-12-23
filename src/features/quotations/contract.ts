@@ -31,7 +31,7 @@ export function quotationPriceUnit(category: CategoryId) {
   return quotationUnits[category];
 }
 
-export function quotationRevisionStatus(revision: { withdrawnAt: Date | null; validUntil: Date }, now: Date, current = true) {
+export function quotationRevisionStatus(revision: { withdrawnAt: Date | null; validUntil: Date }, now: Date, current = true): "Withdrawn" | "Superseded" | "Expired" | "Submitted" {
   if (revision.withdrawnAt) return "Withdrawn";
   if (!current) return "Superseded";
   return revision.validUntil <= now ? "Expired" : "Submitted";

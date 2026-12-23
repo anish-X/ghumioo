@@ -308,3 +308,76 @@ GRANT SELECT ON website_content_revision TO :"runtime_role";
 GRANT INSERT (target, version, action, content, selected_version) ON website_content_revision TO :"runtime_role";
 \endif
 \endif
+
+-- The preceding releases can apply this grant file without the additive pilot migration.
+SELECT to_regclass('public.hosted_tours_pilot_authority') IS NOT NULL AS hosted_tours_pilot_schema \gset
+\if :hosted_tours_pilot_schema
+REVOKE ALL ON public.hosted_tours_pilot_authority FROM :"runtime_role";
+REVOKE EXECUTE ON FUNCTION public.provision_hosted_tours_pilot_authority(text, integer, text),
+  public.revoke_hosted_tours_pilot_authority(text, integer),
+  public.protect_hosted_tours_pilot_authority() FROM :"runtime_role";
+GRANT EXECUTE ON FUNCTION public.lock_hosted_tours_pilot_authority(text, integer, text) TO :"runtime_role";
+\endif
+
+-- The geographic admission evidence check is additive; historical releases
+-- keep their existing grants and cannot read the private audit table.
+SELECT to_regprocedure('public.hosted_tours_geographic_evidence(uuid,integer,text,integer,text,text,integer)') IS NOT NULL AS hosted_tours_geographic_schema \gset
+\if :hosted_tours_geographic_schema
+GRANT EXECUTE ON FUNCTION public.hosted_tours_geographic_evidence(uuid, integer, text, integer, text, text, integer) TO :"runtime_role";
+\endif
+
+SELECT to_regclass('public.hosted_tours_package_scope_grant') IS NOT NULL AS hosted_tours_package_schema \gset
+\if :hosted_tours_package_schema
+REVOKE ALL ON public.hosted_tours_package_scope_grant FROM :"runtime_role";
+REVOKE EXECUTE ON FUNCTION public.provision_hosted_tours_package_scope_grant(integer,text),
+  public.revoke_hosted_tours_package_scope_grant(integer,text) FROM :"runtime_role";
+-- The old insert columns remain available for fixture consent. The protected
+-- hosted binding is set only by the admission function.
+REVOKE INSERT ON public.travel_opportunity_consent FROM :"runtime_role";
+GRANT INSERT (request_id,revision,policy_version,granted_by,granted_at,expires_at,withdrawn_at)
+  ON public.travel_opportunity_consent TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION public.record_hosted_tours_package_consent(uuid,integer,text,text,integer,text,text,integer,timestamptz),
+  public.lock_hosted_tours_package_scope_grant(integer,text,uuid,integer),
+  public.materialize_hosted_tours_package_scope(uuid,integer,text,text,integer,text,text,integer) TO :"runtime_role";
+\endif
+
+SELECT to_regclass('public.hosted_tours_matching_grant') IS NOT NULL AS hosted_tours_matching_schema \gset
+\if :hosted_tours_matching_schema
+REVOKE ALL ON public.hosted_tours_matching_grant FROM :"runtime_role";
+REVOKE EXECUTE ON FUNCTION public.provision_hosted_tours_matching_grant(integer,text),
+  public.revoke_hosted_tours_matching_grant(integer,text) FROM :"runtime_role";
+GRANT EXECUTE ON FUNCTION public.admit_hosted_tours_match(uuid,integer,text,text,integer,text),
+  public.claim_hosted_tours_match(text,integer,text),
+  public.lock_hosted_tours_match_execution(uuid,uuid,text,integer,text),
+  public.finish_hosted_tours_match(uuid,uuid,text,integer,text,jsonb),
+  public.fail_hosted_tours_match(uuid,uuid) TO :"runtime_role";
+\endif
+
+SELECT to_regclass('public.hosted_tours_issuance_grant') IS NOT NULL AS hosted_tours_issuance_schema \gset
+\if :hosted_tours_issuance_schema
+REVOKE ALL ON public.hosted_tours_issuance_grant FROM :"runtime_role";
+REVOKE EXECUTE ON FUNCTION public.provision_hosted_tours_issuance_grant(integer,text),
+  public.revoke_hosted_tours_issuance_grant(integer,text) FROM :"runtime_role";
+GRANT EXECUTE ON FUNCTION public.inspect_hosted_tours_issuance(uuid,uuid,uuid,text,text,integer,text),
+  public.issue_hosted_tours_opportunity(uuid,integer,uuid,uuid,uuid,uuid,integer,text,text,integer,text),
+  public.read_hosted_tours_opportunities(uuid,uuid,text,text,integer,text) TO :"runtime_role";
+\endif
+
+SELECT to_regclass('public.hosted_tours_quotation_capability') IS NOT NULL AS hosted_tours_quotation_schema \gset
+\if :hosted_tours_quotation_schema
+REVOKE ALL ON public.hosted_tours_quotation_capability, public.hosted_tours_quote_exception_grant,
+  public.consumer_package_publication_event FROM :"runtime_role";
+GRANT EXECUTE ON FUNCTION public.read_hosted_tours_package_quotation(uuid,uuid,text,text,integer,text,boolean),
+  public.write_hosted_tours_package_quotation(uuid,uuid,text,text,integer,text,text,integer,integer,jsonb,boolean),
+  public.read_hosted_tours_package_offer(uuid,uuid,integer,text,text,integer,text),
+  public.hosted_tours_quote_exception_actor(text,integer),
+  public.hosted_tours_package_exception(uuid,integer,text,text,integer,text,text,boolean) TO :"runtime_role";
+\endif
+
+SELECT to_regclass('public.hosted_tours_package_response_request') IS NOT NULL AS hosted_tours_traveller_response_schema \gset
+\if :hosted_tours_traveller_response_schema
+REVOKE ALL ON public.hosted_tours_package_response_request, public.hosted_tours_package_response_outcome FROM :"runtime_role";
+GRANT EXECUTE ON FUNCTION public.discover_hosted_tours_package_offers(uuid,integer,text,text,integer,text),
+  public.traveller_hosted_tours_package_response(uuid,integer,uuid,integer,text,text,integer,text,text),
+  public.supplier_hosted_tours_package_response(uuid,uuid,integer,text,text,integer,text,text,jsonb) TO :"runtime_role";
+\endif

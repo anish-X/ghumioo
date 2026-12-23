@@ -97,7 +97,8 @@ export const branchActive = `p.verified_at IS NOT NULL AND p.retired_at IS NULL
  *   filtering on `p.latitude` / `p.longitude` using `geographic_place_box` or
  *   `geographic_place_spheroid`.
  */
-export function nearbyBranchQuery(native: boolean, syntheticOnly: boolean) {
+export function nearbyBranchQuery(native: boolean, syntheticOnly: boolean, scopedOrganization = false) {
+  const organizationClause = scopedOrganization ? `AND b.organization_id = $${native ? 6 : 7}` : "";
   if (!syntheticOnly) {
     const nearby = native
       ? `ST_DWithin(ST_SetSRID(ST_MakePoint(b.longitude, b.latitude), 4326)::geography,
@@ -108,7 +109,7 @@ export function nearbyBranchQuery(native: boolean, syntheticOnly: boolean) {
         AND b.location_provenance <> 'reviewed-synthetic-fixture'
         AND p.provenance <> 'reviewed-synthetic-fixture'
         AND p.verified_at <= $2 AND b.approved_at <= $2 AND s.approved_at <= $2
-        AND ${nearby}
+        AND ${nearby} ${organizationClause}
       ORDER BY b.organization_id, b.id`;
   }
 
@@ -121,7 +122,7 @@ export function nearbyBranchQuery(native: boolean, syntheticOnly: boolean) {
       AND b.location_provenance = 'reviewed-synthetic-fixture'
       AND p.provenance = 'reviewed-synthetic-fixture'
       AND p.verified_at <= $2 AND b.approved_at <= $2 AND s.approved_at <= $2
-      AND ${nearby}
+      AND ${nearby} ${organizationClause}
     ORDER BY b.organization_id, b.id`;
 }
 
@@ -132,6 +133,7 @@ export async function nearbyBranches(
   cutoff: Date,
   options?: {
     provenanceMode?: "real_world" | "synthetic";
+    organizationId?: string;
     /** Native PostGIS stays disabled for real-world matching unless explicitly opted in after parity verification. */
     allowNativePostGis?: boolean;
   },
@@ -156,7 +158,8 @@ export async function nearbyBranches(
   }
 
   const bounds = native ? [anchor.longitude, anchor.latitude, radiusMetres + 0.0001] : geographicBox(anchor);
-  const { rows } = await client.query<Branch>(nearbyBranchQuery(native, syntheticOnly), [category, cutoff, ...bounds]);
+  const params = [category, cutoff, ...bounds, ...(options?.organizationId ? [options.organizationId] : [])];
+  const { rows } = await client.query<Branch>(nearbyBranchQuery(native, syntheticOnly, Boolean(options?.organizationId)), params);
   return rows.flatMap((branch) => {
     if (!Number.isFinite(branch.latitude) || !Number.isFinite(branch.longitude) || !isNepalPoint(branch)) {
       return [];

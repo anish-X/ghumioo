@@ -1,6 +1,8 @@
 import { Container, Section, SectionHeading } from "@/components/layout/layout";
 import { MarketplaceResultCard, PriceDisplay } from "@/components/marketplace/listing-cards";
 import { ProductGallery } from "@/features/listings/product-gallery";
+import { Button } from "@/components/ui/button";
+import { newRequestPath, publicPlanHref } from "@/features/travel-requests/planning";
 import type { PublishedSupplierTour } from "@/server/listings/public-supplier-listings";
 import { upcomingTourDates, type SupplierTourContent } from "./supplier-tour";
 
@@ -46,6 +48,13 @@ export function SupplierTourDetail({ tour }: { tour: PublishedSupplierTour }) {
         <h1 className="wrap-anywhere text-title font-title font-semibold">{tour.content.title}</h1>
         <p className="text-label text-muted-foreground">Online booking is currently unavailable.</p>
       </header>
+      <section aria-labelledby="tour-inquiry" className="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-4 sm:p-5">
+        <div className="max-w-2xl space-y-1">
+          <h2 id="tour-inquiry" className="text-card-title font-title">Plan your own itinerary</h2>
+          <p className="text-label text-muted-foreground">Start a private tour request for {tour.destination.label}. Add your trip details and share them for anonymous quotes when submission is available.</p>
+        </div>
+        <Button asChild><a href={publicPlanHref(newRequestPath, { destination: tour.destination.id, service: "tours-experiences" })}>Plan a tour inquiry</a></Button>
+      </section>
       <SupplierTourDetails content={tour.content} />
     </Container>
   </div>;

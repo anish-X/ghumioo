@@ -1,22 +1,26 @@
 import "server-only";
 import { supportsConsumerQuotation } from "@/config/category-capabilities";
-import { quotationScopeIssue } from "@/features/travel-requests/draft";
+import { quotationScopeIssue, submissionIssue } from "@/features/travel-requests/draft";
 import type { PoolClient } from "pg";
 import { z } from "zod";
 import type { TransportSearchParams } from "@/features/catalogue/transport/search";
 import { draftSchema, type RequestDraft } from "@/features/travel-requests/draft";
+import { hostedToursSharingConsent, replacementSharingConfirmation } from "@/features/opportunities/contract";
+import { consumerRoutingPolicy } from "@/features/travel-requests/routing-policy";
 import { requestStatusLabels } from "@/features/travel-requests/planning";
 import { limitAccountOperation } from "@/server/accounts/operation-limit";
 import { audit } from "@/server/database/audit";
-import { FoundationError, withActor } from "@/server/auth/authorization";
+import { foundationConfig } from "@/server/database/environment";
+import { actorSessionMeta, FoundationError, withActor } from "@/server/auth/authorization";
 import { requireVerifiedContacts } from "@/server/auth/contact-authorization";
 import { resolveAndLockRealWorldRequestAnchors } from "@/server/geographic-matching/anchors";
 import { enqueueGeographicMatch } from "@/server/geographic-matching/matcher";
-import { realWorldMatchingMode } from "@/server/geographic-matching/policy";
-import { customerQuotationComparisonEnabled, requireOpportunityOrigin } from "@/server/opportunities/policy";
+import { activeMatchingRuntime, realWorldMatchingMode } from "@/server/geographic-matching/policy";
+import { requireOpportunityOrigin } from "@/server/opportunities/policy";
 import { requestScope } from "@/server/opportunities/requests";
 import { planningSeed } from "./seed";
-import { requestSubmissionIssue, submissionEnabled } from "./submission";
+import { hostedToursPilotFor, requireHostedToursAuthority } from "./hosted-tours-pilot";
+import { localSubmissionEnabled, replacementEnabled, submissionCapabilities } from "./submission";
 
 type Status = keyof typeof requestStatusLabels;
 const stateChange = z.enum(["submit", "cancel"]);
@@ -32,7 +36,11 @@ type RequestHeader = {
   updatedAt: Date;
 };
 
-type RequestRow = RequestHeader & { draft: RequestDraft; replacementRevision: number | null };
+type RequestRow = RequestHeader & ReturnType<typeof submissionCapabilities> & {
+  draft: RequestDraft;
+  canReplace: boolean;
+  replacementRevision: number | null;
+};
 
 const unavailable = () => new FoundationError("missing", "This travel request is unavailable.");
 const stale = () => new FoundationError("conflict", "This request changed in another tab. Reload before making more changes.");
@@ -148,9 +156,10 @@ export function readLatestTravelDraft(headers: Headers) {
 export function readTravelRequest(headers: Headers, id: string): Promise<RequestRow> {
   return withActor(headers, async (client, actor) => {
     const request = await ownedRequest(client, actor.id, id, false);
-    const replacement = customerQuotationComparisonEnabled() && request.status === "submitted"
-      ? await replacementDraft(client, request) : null;
-    return { ...request, draft: await readDraft(client, request), replacementRevision: replacement?.revision ?? null };
+    const canReplace = request.status === "submitted" && replacementEnabled(actor.id);
+    const replacement = canReplace ? await replacementDraft(client, request) : null;
+    return { ...request, ...submissionCapabilities(actor.id), draft: await readDraft(client, request),
+      canReplace, replacementRevision: replacement?.revision ?? null };
   });
 }
 
@@ -185,10 +194,12 @@ async function assertPackageRequestEditable(client: PoolClient, requestId: strin
 }
 
 export async function saveTravelRequest(headers: Headers, id: string, value: unknown, expected: unknown, baseValue?: unknown) {
-  if (baseValue !== undefined) requireReplacementAccess(headers);
   return withActor(headers, async (client, actor) => {
     const request = await ownedRequest(client, actor.id, id, true);
-    if (baseValue !== undefined) await assertPackageRequestEditable(client,request.id);
+    if (baseValue !== undefined) {
+      requireReplacementAccess(actor.id, headers);
+      await assertPackageRequestEditable(client,request.id);
+    }
     const working = baseValue === undefined
       ? (request.status === "draft" ? request : undefined)
       : (request.status === "submitted" && request.revision === parse(version, baseValue) ? await replacementDraft(client, request) : undefined);
@@ -208,34 +219,103 @@ export async function saveTravelRequest(headers: Headers, id: string, value: unk
   });
 }
 
-async function persistRealWorldSubmission(
+async function prepareSubmission(
+  client: PoolClient,
+  actor: Parameters<typeof audit>[1],
+  headers: Headers,
+  request: RequestHeader,
+  consent: unknown,
+  replacement = false,
+) {
+  const pilot = hostedToursPilotFor(actor.id);
+  if (!pilot && !localSubmissionEnabled()) {
+    throw new FoundationError("forbidden", "Request submission is currently closed.");
+  }
+  if (pilot) {
+    requireOpportunityOrigin(headers);
+    if (consent !== hostedToursSharingConsent) {
+      throw new FoundationError("invalid", "Confirm sharing consent for this revision before submitting.");
+    }
+  }
+  await requireVerifiedContacts(client, actor);
+  const saved = await readDraft(client, request);
+  const draft = pilot || replacement ? parse(draftSchema, saved) : saved;
+  const issue = submissionIssue(draft, !pilot && Boolean(activeMatchingRuntime()));
+  if (issue) throw new FoundationError("invalid", issue);
+  if (pilot) {
+    const routing = consumerRoutingPolicy(draft.services.map(line => line.category));
+    if (routing.kind !== "tour" && routing.kind !== "package") {
+      throw new FoundationError("invalid", "The pilot requires a Tours & Experiences service. Your draft is saved.");
+    }
+    const anchors = await resolveAndLockRealWorldRequestAnchors(client, request.id, request.revision);
+    if (anchors.kind !== "package" ||
+        !pilot.tripStarts.some(({ key, revision }) => key === anchors.anchor.key && revision === anchors.anchor.revision)) {
+      throw new FoundationError("invalid", "This trip starting location is outside the pilot area. Your draft is saved.");
+    }
+    // Hold the shared approval lock through consent, audit and commit.
+    await requireHostedToursAuthority(client, pilot);
+    return { kind: "hosted" as const, pilot, anchors };
+  }
+  if (realWorldMatchingMode()) {
+    return { kind: "local-matching" as const, anchors: await resolveAndLockRealWorldRequestAnchors(client, request.id, request.revision) };
+  }
+}
+
+type PreparedSubmission = Awaited<ReturnType<typeof prepareSubmission>>;
+
+async function assertHostedAdmissionCurrent(
+  submission: PreparedSubmission,
+  travellerId: string,
+  assertSessionCurrent: () => Promise<void>,
+) {
+  if (submission?.kind !== "hosted") return;
+  await assertSessionCurrent();
+  // The database row remains locked. This separately rechecks the runtime's eligibility window and configuration.
+  if (hostedToursPilotFor(travellerId)?.fingerprint !== submission.pilot.fingerprint) {
+    throw new FoundationError("forbidden", "Request submission is currently closed.");
+  }
+}
+
+async function persistSubmission(
   client: PoolClient,
   actor: Parameters<typeof audit>[1],
   requestId: string,
   revision: number,
-  anchors: Awaited<ReturnType<typeof resolveAndLockRealWorldRequestAnchors>>,
+  submission: NonNullable<PreparedSubmission>,
 ) {
+  const { anchors } = submission;
   const submitted = await requestScope(client, requestId, false, actor.id);
-  if (!submitted.open) {
+  if (!submitted.open || submitted.revision !== revision) {
     throw new FoundationError("conflict", "This request deadline is no longer open for submission.");
   }
+  if (submission.kind === "hosted") {
+    const session = actorSessionMeta(client, actor);
+    const { pilot, anchors } = submission;
+    if (!session || Date.now() < pilot.validFrom) {
+      throw new FoundationError("forbidden", "Request submission is currently closed.");
+    }
+    const deadline = new Date(Math.min(+submitted.deadline, pilot.expiresAt));
+    const { rows: [consent] } = await client.query<{ recorded: boolean }>(
+      `SELECT public.record_hosted_tours_package_consent($1,$2,$3,$4,$5,$6,$7,$8,$9) AS recorded`,
+      [requestId, revision, session.sessionId, pilot.id, pilot.generation, pilot.fingerprint,
+        anchors.anchor.key, anchors.anchor.revision, deadline],
+    );
+    if (!consent?.recorded) {
+      throw new FoundationError("conflict", "Consent could not be recorded for this submitted revision.");
+    }
+    return;
+  }
+  const deadline = submitted.deadline;
   const { rowCount } = await client.query(
     `INSERT INTO travel_opportunity_consent (request_id, revision, policy_version, granted_by, granted_at, expires_at)
-     SELECT $1, $2, $3, $4, statement_timestamp(), $5::timestamptz WHERE $5 > statement_timestamp()`,
-    [requestId, revision, anchors.consentPolicy, actor.id, submitted.deadline],
+     SELECT $1, $2, $3, $4, statement_timestamp(), $5::timestamptz
+      WHERE $5 > statement_timestamp()`,
+    [requestId, revision, anchors.consentPolicy, actor.id, deadline],
   );
   if (!rowCount) {
     throw new FoundationError("conflict", "Consent could not be recorded for this submitted revision.");
   }
-  await enqueueGeographicMatch(
-    client,
-    requestId,
-    revision,
-    anchors.consentPolicy,
-    submitted.deadline,
-    actor.id,
-    anchors,
-  );
+  await enqueueGeographicMatch(client, requestId, revision, anchors.consentPolicy, deadline, actor.id, anchors);
   await audit(client, actor, {
     type: "opportunity_consent",
     action: "granted",
@@ -244,32 +324,30 @@ async function persistRealWorldSubmission(
   });
 }
 
-export function transitionTravelRequest(headers: Headers, id: string, operation: unknown, expected: unknown) {
-  return withActor(headers, async (client, actor) => {
+export function transitionTravelRequest(headers: Headers, id: string, operation: unknown, expected: unknown, consent?: unknown) {
+  return withActor(headers, async (client, actor, assertSessionCurrent) => {
     const request = await ownedRequest(client, actor.id, id, true);
     const action = parse(stateChange, operation);
     if (action === "cancel" && request.status === "submitted") await assertPackageRequestEditable(client,request.id);
     const next = action === "submit" ? "submitted" : "cancelled";
-    if (request.status === next) return request.id;
+    if (request.status === next) {
+      if (action === "submit" && foundationConfig()?.local !== true) {
+        if (request.revision !== parse(version, expected)) throw stale();
+        const submission = await prepareSubmission(client, actor, headers, request, consent);
+        await assertHostedAdmissionCurrent(submission, actor.id, assertSessionCurrent);
+      }
+      return request.id;
+    }
     if (request.revision !== parse(version, expected)) throw stale();
     if (request.status === "cancelled" || (action === "submit" && request.status !== "draft")) {
       throw new FoundationError("conflict", "This request cannot change to that status.");
     }
-    let realWorldAnchors: Awaited<ReturnType<typeof resolveAndLockRealWorldRequestAnchors>> | undefined;
+    const submission = action === "submit" ? await prepareSubmission(client, actor, headers, request, consent) : undefined;
     if (action === "submit") {
-      if (!submissionEnabled()) throw new FoundationError("forbidden", "Request submission is currently closed.");
-      await requireVerifiedContacts(client, actor);
-      const issue = requestSubmissionIssue(await readDraft(client, request));
-      if (issue) throw new FoundationError("invalid", issue);
-      if (realWorldMatchingMode()) {
-        realWorldAnchors = await resolveAndLockRealWorldRequestAnchors(client, request.id, request.revision);
-      }
       await limitAccountOperation(client, actor.id, "travel_request_submit", 4, "Too many changes. Try again in a minute.");
     }
     await client.query("UPDATE travel_request SET status = $2, updated_at = clock_timestamp() WHERE id = $1", [request.id, next]);
-    if (action === "submit" && realWorldAnchors) {
-      await persistRealWorldSubmission(client, actor, request.id, request.revision, realWorldAnchors);
-    }
+    if (submission) await persistSubmission(client, actor, request.id, request.revision, submission);
     if (action === "cancel" && request.status === "submitted") {
       await client.query("DELETE FROM travel_request_replacement WHERE request_id = $1", [request.id]);
     }
@@ -277,12 +355,13 @@ export function transitionTravelRequest(headers: Headers, id: string, operation:
       type: "travel_request", action: next, id: request.id,
       metadata: { from: request.status, to: next, revision: request.revision },
     });
+    await assertHostedAdmissionCurrent(submission, actor.id, assertSessionCurrent);
     return request.id;
   });
 }
 
-function requireReplacementAccess(headers?: Headers) {
-  if (!customerQuotationComparisonEnabled()) throw unavailable();
+function requireReplacementAccess(travellerId: string, headers?: Headers) {
+  if (!replacementEnabled(travellerId)) throw unavailable();
   if (headers) requireOpportunityOrigin(headers);
 }
 
@@ -304,24 +383,28 @@ async function replacementDraft(client: PoolClient, request: RequestHeader) {
 }
 
 export async function readReplacementDraft(headers: Headers, id: string) {
-  requireReplacementAccess();
   return withActor(headers, async (client, actor) => {
     const request = await ownedRequest(client, actor.id, id, false);
+    requireReplacementAccess(actor.id);
     const replacement = request.status === "submitted" ? await replacementDraft(client, request) : null;
     if (!replacement) throw unavailable();
-    return { ...replacement, baseRevision: request.revision, draft: await readDraft(client, replacement) };
+    const baseScope = await requestScope(client, request.id, false, actor.id);
+    return { ...replacement, ...submissionCapabilities(actor.id), baseRevision: request.revision,
+      baseSharingWithdrawn: baseScope.hasTours && baseScope.consent === "withdrawn",
+      draft: await readDraft(client, replacement) };
   });
 }
 
 const replacementCommand = z.discriminatedUnion("intent", [
   z.strictObject({ intent: z.literal("start"), base: version }),
-  z.strictObject({ intent: z.enum(["discard", "submit"]), base: version, draft: version }),
+  z.strictObject({ intent: z.literal("discard"), base: version, draft: version }),
+  z.strictObject({ intent: z.literal("submit"), base: version, draft: version, baseSharingWithdrawn: z.boolean().optional() }),
 ]);
 
-export async function changeReplacementDraft(headers: Headers, id: unknown, value: unknown) {
-  requireReplacementAccess(headers);
-  return withActor(headers, async (client, actor) => {
+export async function changeReplacementDraft(headers: Headers, id: unknown, value: unknown, consent?: unknown, reconfirmation?: unknown) {
+  return withActor(headers, async (client, actor, assertSessionCurrent) => {
     const request = await ownedRequest(client, actor.id, id, true);
+    requireReplacementAccess(actor.id, headers);
     const command = parse(replacementCommand, value);
     if (request.status !== "submitted" || request.revision !== command.base) throw stale();
     if (command.intent !== "discard") await assertPackageRequestEditable(client,request.id);
@@ -340,25 +423,29 @@ export async function changeReplacementDraft(headers: Headers, id: unknown, valu
     if (!current || current.revision !== command.draft) throw stale();
 
     if (command.intent === "submit") {
-      if (!submissionEnabled()) throw new FoundationError("forbidden", "Request submission is currently closed.");
-      await requireVerifiedContacts(client, actor);
-      const issue = requestSubmissionIssue(parse(draftSchema, await readDraft(client, current)));
-      if (issue) throw new FoundationError("invalid", issue);
-      const realWorldAnchors = realWorldMatchingMode()
-        ? await resolveAndLockRealWorldRequestAnchors(client, request.id, current.revision)
-        : undefined;
+      const baseScope = await requestScope(client, request.id, false, actor.id);
+      const withdrawn = baseScope.hasTours && baseScope.consent === "withdrawn";
+      if (withdrawn !== Boolean(command.baseSharingWithdrawn)) {
+        throw new FoundationError("conflict", "Sharing consent changed. Reload the replacement draft and review it before submitting.");
+      }
+      if (withdrawn && reconfirmation !== replacementSharingConfirmation && consent !== hostedToursSharingConsent) {
+        throw new FoundationError("invalid", "Confirm the new revision’s sharing choice before submitting.");
+      }
+    }
+
+    const submission = command.intent === "submit" ? await prepareSubmission(client, actor, headers, current, consent, true) : undefined;
+    if (command.intent === "submit") {
       await limitAccountOperation(client, actor.id, "travel_request_submit", 4, "Too many changes. Try again in a minute.");
       // Consent, grants, offers and preferences are tied to the former active revision.
       // Switching the pointer closes all of them in the same commit.
       await client.query("UPDATE travel_request SET revision = $2, updated_at = clock_timestamp() WHERE id = $1", [request.id, current.revision]);
-      if (realWorldAnchors) {
-        await persistRealWorldSubmission(client, actor, request.id, current.revision, realWorldAnchors);
-      }
+      if (submission) await persistSubmission(client, actor, request.id, current.revision, submission);
     }
     await client.query("DELETE FROM travel_request_replacement WHERE request_id = $1", [request.id]);
     await audit(client, actor, {
       type: "travel_request", action: command.intent === "submit" ? "revision_replaced" : "revision_discarded",
       id: request.id, metadata: { base: command.base, revision: current.revision },
     });
+    await assertHostedAdmissionCurrent(submission, actor.id, assertSessionCurrent);
   });
 }

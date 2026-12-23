@@ -4,11 +4,14 @@ import type { PoolClient } from "pg";
 import type { DestinationId } from "@/config/destinations";
 import { evaluateSupplier, projectionSchema, opportunityPolicies, type OpportunityProjection } from "@/features/opportunities/contract";
 import { quotationRevisionStatus } from "@/features/quotations/contract";
-import { withActor } from "@/server/auth/authorization";
+import { FoundationError, withActor } from "@/server/auth/authorization";
+import { requireVerifiedContacts } from "@/server/auth/contact-authorization";
 import { organizationContext, organizationId, parse } from "@/server/organizations/policy";
+import { hostedToursPackageQuotation, hostedToursQuotationPilot } from "@/server/quotations/hosted-tours-package";
 import { packageActivity } from "@/server/quotations/package-quotations";
 import { quotationScope } from "@/server/quotations/authorization";
 import { testOpportunityAccessEnabled } from "./policy";
+import { hostedToursIssuancePilot, hostedToursSupplierOpportunities } from "./hosted-tours-issuance";
 import { liveGrantOwnerSql, projectRequestLine, requestDeadlineSql, requestProjectionColumns, unavailable, type RequestLineInput, type RequestProjectionInput } from "./requests";
 
 type QuotationVersionSummary = {
@@ -24,6 +27,8 @@ export type SupplierOpportunitySummary = {
   id: string;
   projection: OpportunityProjection;
   isPackage?: boolean;
+  readOnly?: boolean;
+  hosted?: boolean;
   packageDecision?: "Availability requested" | "Package accepted" | "Package request closed";
   matchingLocation?: DestinationId;
   expiresAt: Date;
@@ -55,11 +60,40 @@ type CurrentRow = RequestLineInput & RequestProjectionInput & {
   now: Date;
 };
 
-export function readSupplierActivity(headers: Headers, orgValue: unknown) {
+export function readSupplierActivity(headers: Headers, orgValue: unknown, scope?: "opportunities") {
   return withActor(headers, async (client, actor, assertSessionCurrent) => {
     const orgId = organizationId(orgValue);
     const { org, role } = await organizationContext(client, actor, orgId, "read");
     if (org.type !== "supplier" || role === "member") throw unavailable();
+    const quotationPilot = hostedToursQuotationPilot();
+    const pilot = scope === "opportunities" ? hostedToursIssuancePilot() : quotationPilot;
+    if (pilot) {
+      await requireVerifiedContacts(client, actor).catch(error => {
+        if (error instanceof FoundationError && error.code === "contact_verification_required") throw unavailable();
+        throw error;
+      });
+      const { rows, checkedAt } = await hostedToursSupplierOpportunities(client, actor, org, pilot);
+      const results: SupplierOpportunitySummary[] = [];
+      for (const row of rows) {
+        const tour = row.package.services.find(service => service.category === "tours-experiences")!;
+        const current = quotationPilot && await hostedToursPackageQuotation(client,actor,org,pilot,row.id);
+        const quote = current ? current.quote : undefined;
+        if (!scope && !quote?.editVersion) continue;
+        const latest = quote?.versions[0];
+        results.push({
+          id:row.id,projection:{ ...tour,destinations:row.package.destinations },matchingLocation:row.package.start,
+          expiresAt:row.expiresAt,sharedAt:row.sharedAt,isPackage:true,hosted:true,readOnly:!quote,automatic:false,unread:false,
+          quotation:quote?.updatedAt ? { hasDraft:Boolean(quote.draft),updatedAt:quote.updatedAt,
+            latest:latest && latest.status!=="Superseded" ? {
+              version:latest.version,status:latest.status,validUntil:latest.validUntil,submittedAt:latest.submittedAt,
+              withdrawnAt:latest.withdrawnAt,totalMinor:latest.totalMinor,
+            } : null } : null,
+        });
+      }
+      await assertSessionCurrent();
+      return { organization:org.display_name,available:true,checkedAt,
+        rows:results.sort((a,b) => +b.sharedAt - +a.sharedAt || a.id.localeCompare(b.id)) };
+    }
     if (!testOpportunityAccessEnabled()) {
       return { organization: org.display_name, available: false, rows: [] as SupplierOpportunitySummary[], checkedAt: new Date() };
     }
@@ -147,7 +181,7 @@ export async function readEligibleOpportunityRows(client: PoolClient, orgId: str
 
 export async function listSupplierOpportunities(headers: Headers, orgValue: unknown, after?: unknown) {
   const cursor = after === undefined ? undefined : parse(z.uuid(), after);
-  const { organization, rows } = await readSupplierActivity(headers, orgValue);
+  const { organization, rows } = await readSupplierActivity(headers, orgValue, "opportunities");
   const ordered = rows.filter(({ id }) => !cursor || id > cursor).sort((a, b) => a.id.localeCompare(b.id));
   return {
     organization, hasNext: ordered.length > 20,

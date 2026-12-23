@@ -13,7 +13,7 @@ export async function fixtureUserId(db: Pool, email: string) {
 }
 
 export async function approveFixtureSupplier(db: Pool, owner: string, name: string, profiles: Profile[], options?: {
-  legacy?: boolean; eligible?: boolean; organizationId?: string;
+  legacy?: boolean; eligible?: boolean; organizationId?: string; reviewerId?: string;
 }) {
   const client = await db.connect();
   const organization = options?.organizationId ?? randomUUID();
@@ -47,7 +47,7 @@ export async function approveFixtureSupplier(db: Pool, owner: string, name: stri
     }
     await client.query(
       `INSERT INTO supplier_application_event (application_id, version, revision, actor_id, action, from_status, to_status, feedback)
-       VALUES ($1, 4, 1, $2, 'approve', 'under_review', 'approved', 'Approved test fixture')`, [application, owner],
+       VALUES ($1, 4, 1, $2, 'approve', 'under_review', 'approved', 'Approved test fixture')`, [application, options?.reviewerId ?? owner],
     );
     await client.query("COMMIT");
     return organization;

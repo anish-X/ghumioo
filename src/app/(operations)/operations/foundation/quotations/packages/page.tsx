@@ -1,3 +1,6 @@
+import { MutationForm } from "@/components/accounts/mutation-form";
+import { hostedToursQuotationPilot, hostedToursPackageExceptions } from "@/server/quotations/hosted-tours-package";
+import { decideHostedToursPackageException } from "@/server/quotations/hosted-tours-package-actions";
 import { headers } from "next/headers";
 import { OpportunityTime } from "@/components/opportunities/details";
 import { OperationsPage, OperationsPageLinks, OperationsPanel, OperationsStatus, operationLink } from "@/components/operations/layout";
@@ -9,6 +12,28 @@ import { publicationPath } from "@/server/quotations/publication";
 
 export default async function PackageOversight({ searchParams }: PageProps<"/operations/foundation/quotations/packages">) {
   const path = `${publicationPath}/packages`;
+  if (hostedToursQuotationPilot()) {
+    const rows = await protectedPage(hostedToursPackageExceptions(await headers()),path);
+    return <OperationsPage title="Package quotation exceptions" intro="Review held versions for the active Tours pilot.">
+      <OperationsPanel>
+        {rows.length === 0 ? <p className="text-label text-muted-foreground">No held package quotations are available.</p> :
+          <ul className="divide-y">
+            {rows.map(row => <li key={row.reference} className="space-y-3 py-3">
+              <p className="font-semibold">Offer {row.reference.slice(0,8).toUpperCase()} · Version {row.version}</p>
+              <p className="text-label">Valid until <OpportunityTime date={row.validUntil} /></p>
+              {row.terms && <>
+                <p className="font-semibold">{quotationMoney(row.terms.totalMinor)}</p>
+                <PackageOfferTerms services={row.terms.services} />
+              </>}
+              <div className="flex flex-wrap gap-3">
+                {row.terms && <MutationForm action={decideHostedToursPackageException.bind(null,row.reference,row.version,"release")} label="Release anonymous version" />}
+                <MutationForm action={decideHostedToursPackageException.bind(null,row.reference,row.version,"reject")} label="Reject version" />
+              </div>
+            </li>)}
+          </ul>}
+      </OperationsPanel>
+    </OperationsPage>;
+  }
   const { rows,page,hasNext } = await protectedPage(readPackageQuotationOversight(await headers(),(await searchParams).page),path);
   return <OperationsPage title="Submitted package quotations" intro="Submitted versions from the isolated fixture."
     back={<a className={operationLink} href={publicationPath}>Back to quotation oversight</a>}>

@@ -14,6 +14,7 @@ import {
 import {
   buildNotificationWorkerConfig,
   evaluateNotificationWorkerGate,
+  toursPilotExternalDeliveryClosed,
 } from "@/features/notifications/policy";
 import { transaction } from "@/server/database/connection";
 import { foundationConfig } from "@/server/database/environment";
@@ -22,6 +23,11 @@ import { hostedWorkerSimulationPool } from "@/server/database/hosted-worker-simu
 export const notificationPipelineKey = "real_world_supplier_opportunity_v1" as const;
 
 export function assertNotificationWorkerAllowed(env: Readonly<Record<string, string | undefined>> = process.env) {
+  // The runtime's pilot restriction takes precedence over a retained worker
+  // configuration and the separately scoped staging simulation exception.
+  if (toursPilotExternalDeliveryClosed(process.env) || toursPilotExternalDeliveryClosed(env)) {
+    throw new Error("Stage 1 supplier notification worker is disabled (tours_pilot_in_app_only).");
+  }
   if (hostedWorkerSimulationPool()) return;
   const gate = evaluateNotificationWorkerGate(env, foundationConfig());
   if (!gate.allowed) {

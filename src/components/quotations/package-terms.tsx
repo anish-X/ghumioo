@@ -35,7 +35,7 @@ export function PackageRequirements({ trip, compact = false }: { trip: PackagePr
 }
 
 export function PackageOfferTerms({ services, confirmed = false, schedules }: {
-  services: ReturnType<typeof packageServiceTerms>; confirmed?: boolean; schedules?: Record<string, ServiceDateRange> | null;
+  services: (Omit<ReturnType<typeof packageServiceTerms>[number], "allocation"> & { allocation?: number })[]; confirmed?: boolean; schedules?: Record<string, ServiceDateRange> | null;
 }) {
   const conditional = !confirmed && services.some(line => line.availability === "conditional");
   const itemized = services.some(line => line.allocation !== undefined);

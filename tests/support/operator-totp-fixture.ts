@@ -1,16 +1,19 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import type { Pool } from "pg";
 import { sealTotpSecret } from "@/server/auth/operator-totp-crypto";
 import { readOperatorTotpKeys } from "@/server/auth/operator-totp-keys";
-import type { startFoundation } from "./foundation";
 
 // Domain suites control assurance age in their disposable database. The operator
 // security suite exercises the actual QR enrollment and verification endpoints.
 export async function seedOperatorTotpAssurance(
-  app: Awaited<ReturnType<typeof startFoundation>>, userId: string, verifiedSecondsAgo = 10,
+  app: { baseURL: string; admin: Pool; env: { OPERATOR_TOTP_KEYS?: string } },
+  userId: string, verifiedSecondsAgo = 10,
+  productionShapedOrigin?: "https://ghumioo.com",
 ) {
-  const origin = new URL(app.baseURL);
+  const localOrigin = new URL(app.baseURL);
+  const origin = new URL(productionShapedOrigin ?? app.baseURL);
   const key = readOperatorTotpKeys(app.env.OPERATOR_TOTP_KEYS)?.entries().next().value;
-  if (origin.hostname !== "localhost" || !key) throw new Error("Use the isolated localhost TOTP fixture.");
+  if (localOrigin.hostname !== "localhost" || !key) throw new Error("Use the isolated localhost TOTP fixture.");
   const [keyId, encryptionKey] = key;
   const { rows: [current] } = await app.admin.query<{ sessionId: string; grantId: string; generation: number; credentialId: string | null }>(
     `SELECT s.id AS "sessionId", p.grant_id AS "grantId", u.decision_auth_generation AS generation, t.id AS "credentialId"

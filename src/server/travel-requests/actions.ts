@@ -35,10 +35,10 @@ export async function saveRequest(id: string, revision: number, draft: unknown, 
   }
 }
 
-export async function changeRequestStatus(id: string, revision: number, operation: "submit" | "cancel") {
+export async function changeRequestStatus(id: string, revision: number, operation: "submit" | "cancel", form?: FormData) {
   let resolvedId;
   try {
-    resolvedId = await transitionTravelRequest(await headers(), id, operation, revision);
+    resolvedId = await transitionTravelRequest(await headers(), id, operation, revision, form?.get("sharingConsent"));
   } catch (error) {
     return { message: errorMessage(error), error: true };
   }
@@ -46,9 +46,10 @@ export async function changeRequestStatus(id: string, revision: number, operatio
   redirect(`${requestsPath}/${resolvedId}`);
 }
 
-export async function updateReplacement(id: string, command: { intent: "start"; base: number } | { intent: "discard" | "submit"; base: number; draft: number }) {
+export async function updateReplacement(id: string, command: { intent: "start"; base: number } | { intent: "discard"; base: number; draft: number }
+    | { intent: "submit"; base: number; draft: number; baseSharingWithdrawn?: boolean }, form?: FormData) {
   try {
-    await changeReplacementDraft(await headers(), id, command);
+    await changeReplacementDraft(await headers(), id, command, form?.get("sharingConsent"), form?.get("replacementSharingConfirmation"));
   } catch (error) {
     return { message: errorMessage(error), error: true };
   }

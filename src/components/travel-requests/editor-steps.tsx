@@ -81,15 +81,15 @@ function AdditionalPlaces({ label, places, limit, change }: {
   </div>;
 }
 
-export function EssentialsStep({ draft, update, today, serviceMatching }: {
-  draft: RequestDraft; update: Patch; today: string; serviceMatching: boolean;
+export function EssentialsStep({ draft, update, today, startingLocationOptional }: {
+  draft: RequestDraft; update: Patch; today: string; startingLocationOptional: boolean;
 }) {
   return (
     <div className="space-y-6">
       <section className="space-y-3" aria-labelledby="trip-locations">
         <h3 id="trip-locations" className="text-card-title font-title">Where are you going?</h3>
         <div className="grid gap-3 sm:grid-cols-2">
-          <PlaceField label={serviceMatching ? "Starting location (optional)" : "Starting location"} value={draft.startingLocation}
+          <PlaceField label={startingLocationOptional ? "Starting location (optional)" : "Starting location"} value={draft.startingLocation}
             change={(startingLocation) => update({ startingLocation })} />
           <PlaceField label="Primary destination" value={draft.destination} change={(destination) => update({ destination })} />
         </div>

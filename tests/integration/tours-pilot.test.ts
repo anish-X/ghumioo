@@ -5,6 +5,7 @@ import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { blankApplication } from "@/features/supplier-onboarding/application";
 import { supplierCatalogueIdentity } from "@/features/listings/supplier-listing";
 import { blankDraft, blankService } from "@/features/travel-requests/draft";
+import { newRequestPath, publicPlanHref } from "@/features/travel-requests/planning";
 import { packageConsentNotice, packageOpportunityPolicy } from "@/features/opportunities/contract";
 import { changeApplicantApplication, createApplication, readApplicantApplication, reviewApplication, saveApplication } from "@/server/supplier-onboarding/applications";
 import { reviewSupplier } from "@/server/organizations/administration";
@@ -14,7 +15,10 @@ import { reviewReferencePlace, reviewSupplierBranch, saveSupplierBranchDraft, su
 import { runGeographicMatch } from "@/server/geographic-matching/matcher";
 import { readPackageOpportunity } from "@/server/opportunities/packages";
 import { readPackageComparison, readPackageQuotation, writePackageQuotation } from "@/server/quotations/package-quotations";
-import { createTravelRequest, saveTravelRequest, transitionTravelRequest } from "@/server/travel-requests/requests";
+import { writeCustomerPackageDecision } from "@/server/quotations/package-acceptance";
+import { changeReplacementDraft, createTravelRequest, readReplacementDraft, readTravelRequest, saveTravelRequest, transitionTravelRequest } from "@/server/travel-requests/requests";
+import { replacementEnabled } from "@/server/travel-requests/submission";
+import { localDemo } from "@/server/database/environment-config";
 import { startFoundation } from "../support/foundation";
 import { seedOperatorTotpAssurance } from "../support/operator-totp-fixture";
 import { fixtureUserId } from "../support/opportunities";
@@ -73,7 +77,7 @@ async function drain(requestId: string) {
   throw new Error("The package match did not finish.");
 }
 
-test("a reviewed Tours supplier publishes a listing and receives an anonymous complete-itinerary inquiry", async () => {
+test("a reviewed Tours supplier publishes a listing and a catalogue handoff receives an anonymous complete-itinerary quotation", async () => {
   const [supplier, operator, traveller, outsider] = await Promise.all([
     identity("Synthetic Tours Supplier"), identity("Synthetic Independent Reviewer"),
     identity("Synthetic Private Traveller"), identity("Synthetic Unrelated Traveller"),
@@ -120,7 +124,11 @@ test("a reviewed Tours supplier publishes a listing and receives an anonymous co
   await reviewSupplierListing(reviewer, listing, 1, "published", "");
   const published = await fetch(app.baseURL + listingPath);
   expect(published.status).toBe(200);
-  expect(await published.text()).toContain(title);
+  const publishedHtml = await published.text();
+  expect(publishedHtml).toContain(title);
+  const inquiry = publicPlanHref(newRequestPath, { destination: "pokhara", service: "tours-experiences" });
+  expect(publishedHtml).toContain(`href="${inquiry.replaceAll("&", "&amp;")}"`);
+  const handoff = Object.fromEntries(new URL(inquiry, app.baseURL).searchParams);
   expect(await (await fetch(app.baseURL + "/categories/tours-experiences")).text()).toContain(title);
 
   // Import a synthetic reference record into the isolated real-world review path.
@@ -144,8 +152,22 @@ test("a reviewed Tours supplier publishes a listing and receives an anonymous co
     dateMode: "exact" as const, departure: date, departureTime: "08:00", returnDate: date, adults: 2, children: 0,
     notes: "Synthetic private itinerary notes", budgetMinor: 300_000, services: [{ ...blankService("tours-experiences"), quantity: 2,
       matchingLocation: { known: "pokhara", custom: "" }, schedule: { dates: { mode: "exact" as const, start: date, end: "", time: "09:00" }, party: { adults: 2, children: 0 } } }], step: 4 };
+  const unverified = await app.provision(undefined, "Synthetic traveller without verified mobile", {}, { verifyPhone: false });
+  const noMobile = headersFor({ ...unverified, id: await fixtureUserId(app.admin, unverified.email) });
+  const privateDraft = await createTravelRequest(noMobile, randomUUID(), handoff);
+  const savedPrivateDraft = await saveTravelRequest(noMobile, privateDraft, draft, 1);
+  await expect(transitionTravelRequest(noMobile, privateDraft, "submit", savedPrivateDraft.revision))
+    .rejects.toMatchObject({ code: "contact_verification_required" });
+  expect((await readTravelRequest(noMobile, privateDraft)).status).toBe("draft");
+  expect((await app.admin.query("SELECT 1 FROM travel_opportunity_consent WHERE request_id=$1", [privateDraft])).rowCount).toBe(0);
   async function submitRequest() {
-    const id = await createTravelRequest(customer, randomUUID(), {});
+    const id = await createTravelRequest(customer, randomUUID(), handoff);
+    const seeded = await readTravelRequest(customer, id);
+    expect(seeded).toMatchObject({ source: "planner", sourceListingId: null, status: "draft", draft: {
+      destination: { known: "pokhara", custom: "" }, startingLocation: { known: "", custom: "" },
+      budgetMinor: null, departure: "", services: [{ category: "tours-experiences", quantity: 1 }],
+    } });
+    expect((await app.admin.query("SELECT 1 FROM travel_opportunity_consent WHERE request_id=$1", [id])).rowCount).toBe(0);
     const saved = await saveTravelRequest(customer, id, draft, 1);
     const editor = await fetch(`${app.baseURL}/account/travel-requests/${id}/edit`, { headers: customer });
     expect(editor.status).toBe(200);
@@ -183,12 +205,16 @@ test("a reviewed Tours supplier publishes a listing and receives an anonymous co
   expect(JSON.stringify(projection)).not.toContain(traveller.email);
   expect(JSON.stringify(projection)).not.toContain(draft.notes);
   await expect(readPackageOpportunity(other, organization, opportunity)).rejects.toMatchObject({ code: "missing" });
-  await writePackageQuotation(owner, { organizationId: organization, opportunityId: opportunity, intent: "start" });
-  const started = await readPackageQuotation(owner, organization, opportunity);
-  const quote = { ...started!.draft!, total: "3000", services: started!.draft!.services.map(line => ({ ...line, availability: "confirmed" as const })) };
-  await writePackageQuotation(owner, { organizationId: organization, opportunityId: opportunity, intent: "review", editVersion: started!.editVersion!, draft: quote });
-  const reviewed = await readPackageQuotation(owner, organization, opportunity);
-  await writePackageQuotation(owner, { organizationId: organization, opportunityId: opportunity, intent: "submit", editVersion: reviewed!.editVersion!, complete: true });
+  async function publishQuotation(opportunityId: string) {
+    const target = { organizationId: organization, opportunityId };
+    await writePackageQuotation(owner, { ...target, intent: "start" });
+    const started = await readPackageQuotation(owner, organization, opportunityId);
+    const quote = { ...started!.draft!, total: "3000", services: started!.draft!.services.map(line => ({ ...line, availability: "confirmed" as const })) };
+    await writePackageQuotation(owner, { ...target, intent: "review", editVersion: started!.editVersion!, draft: quote });
+    const reviewed = await readPackageQuotation(owner, organization, opportunityId);
+    await writePackageQuotation(owner, { ...target, intent: "submit", editVersion: reviewed!.editVersion!, complete: true });
+  }
+  await publishQuotation(opportunity);
   const comparison = await readPackageComparison(customer, request);
   expect(comparison.current).toHaveLength(1);
   expect(comparison.current[0]).toMatchObject({ totalMinor: 300000, version: 1 });
@@ -202,6 +228,40 @@ test("a reviewed Tours supplier publishes a listing and receives an anonymous co
   expect(html).not.toContain(businessName);
   expect(html).not.toContain(supplier.email);
 
+  const base = comparison.revision;
+  await expect(changeReplacementDraft(other, request, { intent: "start", base })).rejects.toMatchObject({ code: "missing" });
+  for (const mode of [undefined, "shadow", "unsupported"]) {
+    vi.stubEnv("GHUMIOO_REAL_WORLD_MATCHING_TEST", mode);
+    try {
+      await expect(changeReplacementDraft(customer, request, { intent: "start", base })).rejects.toMatchObject({ code: "missing" });
+      await expect(readReplacementDraft(customer, request)).rejects.toMatchObject({ code: "missing" });
+    } finally {
+      vi.stubEnv("GHUMIOO_REAL_WORLD_MATCHING_TEST", "automatic");
+    }
+  }
+  await changeReplacementDraft(customer, request, { intent: "start", base });
+  await expect(readReplacementDraft(other, request)).rejects.toMatchObject({ code: "missing" });
+  const replacement = await readReplacementDraft(customer, request);
+  const updated = await saveTravelRequest(customer, request, { ...draft, notes: "Revised private itinerary notes" }, replacement.revision, base);
+  expect((await readPackageComparison(customer, request)).current).toEqual(comparison.current);
+  await changeReplacementDraft(customer, request, { intent: "submit", base, draft: updated.revision });
+  const replaced = await readPackageComparison(customer, request);
+  expect(replaced.revision).toBe(updated.revision);
+  expect(replaced.current).toEqual([]);
+  await expect(readPackageOpportunity(owner, organization, opportunity)).rejects.toMatchObject({ code: "missing" });
+  await expect(readPackageQuotation(owner, organization, opportunity)).rejects.toMatchObject({ code: "missing" });
+  await expect(writeCustomerPackageDecision(customer, {
+    intent: "select", requestId: request, revision: base, version: 1, reference: comparison.current[0]!.reference,
+  })).rejects.toMatchObject({ code: "conflict" });
+  expect((await app.admin.query("SELECT version FROM consumer_package_quotation_version WHERE opportunity_id=$1", [opportunity])).rows)
+    .toEqual([{ version: 1 }]);
+  await drain(request);
+  const { rows: replacementGrants } = await app.admin.query<{ id: string }>(
+    "SELECT id FROM supplier_opportunity WHERE request_id=$1 AND revision=$2 AND organization_id=$3", [request, updated.revision, organization]);
+  expect(replacementGrants).toHaveLength(1);
+  await publishQuotation(replacementGrants[0]!.id);
+  expect((await readPackageComparison(customer, request)).current).toHaveLength(1);
+
   await seedOperatorTotpAssurance(app, operator.id);
   expect(qualify("revoke", operator, organization, application, approved.revision)).toContain("qualification revoked");
   expect((await readPackageComparison(customer, request)).current).toHaveLength(0);
@@ -209,3 +269,23 @@ test("a reviewed Tours supplier publishes a listing and receives an anonymous co
   const { rows: audits } = await app.admin.query("SELECT action FROM audit_event WHERE resource_type='consumer_package_provider' AND resource_id=$1 ORDER BY id", [application]);
   expect(audits.map(row => row.action)).toEqual(["consumer_package_provider.approved", "consumer_package_provider.revoked"]);
 }, 120_000);
+
+test("replacement access preserves the persistent demo gate without opening hosted profiles", () => {
+  const original = process.env;
+  const credentials = { BETTER_AUTH_SECRET: "a".repeat(40), AUTH_MAIL_KEY: "b".repeat(64) };
+  try {
+    // Evaluate configuration only. These synthetic URLs are never used for connections.
+    process.env = { ...credentials, NODE_ENV: "development", GHUMIOO_LOCAL_DEMO: "true",
+      DATABASE_URL: `postgresql://${localDemo.runtimeRole}:fixture@${localDemo.databaseHost}${localDemo.databasePath}`,
+      BETTER_AUTH_URL: localDemo.origin, SMTP_URL: localDemo.smtp, AUTH_FROM_EMAIL: "accounts@example.test" };
+    expect(replacementEnabled()).toBe(true);
+    process.env = { ...credentials, NODE_ENV: "production", VERCEL: "1", VERCEL_TARGET_ENV: "preview",
+      DATABASE_URL: "postgresql://fixture@database.example.invalid/fixture_test?sslmode=verify-full",
+      BETTER_AUTH_URL: "https://app.example.invalid", SMTP_URL: "smtps://fixture:fixture@mail.example.invalid",
+      AUTH_FROM_EMAIL: "accounts@example.com", CRON_SECRET: "c".repeat(40),
+      AUTH_LOCAL_TEST_MODE: "true", OPPORTUNITY_ISOLATED_TEST_ENABLED: "true", GHUMIOO_REAL_WORLD_MATCHING_TEST: "automatic" };
+    expect(replacementEnabled()).toBe(false);
+  } finally {
+    process.env = original;
+  }
+});

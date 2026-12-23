@@ -2,6 +2,7 @@ import "server-only";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { Pool } from "pg";
+import { toursPilotExternalDeliveryClosed } from "@/features/notifications/policy";
 import { foundationConfig } from "./environment";
 
 const scope = new AsyncLocalStorage<Pool>();
@@ -33,6 +34,7 @@ export function authorizeHostedWorkerRequest(request: Request, env: NodeJS.Proce
 }
 
 export async function runHostedWorkerRequest<T>(request: Request, isolated: boolean, work: () => Promise<T>) {
+  if (isolated && toursPilotExternalDeliveryClosed(process.env)) return { status: "closed" } as const;
   const authorization = authorizeHostedWorkerRequest(request);
   if (!authorization) return { status: "closed" } as const;
 

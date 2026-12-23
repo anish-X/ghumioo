@@ -22,8 +22,12 @@ export function hotelQuotationPublicationEnabled() {
 
 // Package quotation activation is limited to disposable fixture databases.
 export function packageQuotationEnabled() {
+  if (process.env.AUTH_LOCAL_TEST_MODE !== "true" || process.env.OPPORTUNITY_ISOLATED_TEST_ENABLED !== "true") return false;
   const config = foundationConfig();
-  return process.env.AUTH_LOCAL_TEST_MODE === "true" && process.env.OPPORTUNITY_ISOLATED_TEST_ENABLED === "true" &&
-    Boolean(config?.local && !config.demo && /^\/[a-z0-9_]+_test$/i.test(config.database.pathname)) &&
+  return Boolean(config?.local && !config.demo && /^\/[a-z0-9_]+_test$/i.test(config.database.pathname)) &&
     packageMatchingEnabled() && automaticQuotationPublicationEnabled();
+}
+
+export function hostedToursQuotationPublicationEnabled() {
+  return process.env.GHUMIOO_HOSTED_TOURS_QUOTATION_PUBLICATION_ENABLED === "true";
 }

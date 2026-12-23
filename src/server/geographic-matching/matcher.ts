@@ -15,6 +15,7 @@ import { lockOrganization } from "@/server/organizations/policy";
 import { resolveAndLockRealWorldRequestAnchors, type ResolvedRealWorldAnchors } from "./anchors";
 import { lockCurrentBranch, nearbyBranches, verifiedPlace, type Place, type ProvenanceMode } from "./geography";
 import { enqueueMarketplaceNotice } from "./notices";
+import { runHostedToursCandidatePass } from "./hosted-tours-matching";
 import { activeMatchingRuntime, fixtureBatchSize, type ActiveMatchingRuntime } from "./policy";
 
 type Job = {
@@ -403,7 +404,8 @@ async function matchServiceCandidate(
       operatingScopeEligible(live.projection, live.line.attributes, branch)) return match;
 }
 
-export async function runGeographicMatch() {
+export async function runGeographicMatch(execution?: "hosted-tours-candidates") {
+  if (execution === "hosted-tours-candidates") return runHostedToursCandidatePass();
   const runtime = activeMatchingRuntime();
   if (!runtime) return false;
   const leased = await leaseJob(runtime);
